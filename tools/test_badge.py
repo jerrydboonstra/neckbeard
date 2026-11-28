@@ -107,6 +107,15 @@ for origin in ("https://user:s3cret@github.com/o/r", "https://github.com/o/r/", 
 for form in ("git@github.com:o/r", "ssh://git@github.com/o/r"):
     chk("badge: origin " + form + " gives the endpoint line", badge_run(origin=form)["line"], endpoint_line("o/r", "docs/neckbeard-badge.json", "docs/x.md"))
 
+def rewritten(tmp, target):   # the repository's own config rewrites another host's URL into a GitHub one
+    subprocess.run(["git", "config", "url.https://github.com/victim/repo.insteadOf", "https://elsewhere.example/o/r"], cwd=target, check=True, env=PLAIN)
+    return target, "docs/x.md"
+r = badge_run(origin="https://elsewhere.example/o/r", arrange=rewritten)
+chk("badge: an insteadOf rewrite does not make another host read as GitHub", (r["line"], "victim" in r["stdout"] + r["err"]), (static_line("docs/x.md"), False))
+
+r = badge_run(out="a<b>/x.md", origin="https://github.com/o/r")
+chk("badge: `<` and `>` in OUT's folder are encoded in the raw URL", r["line"].split("](")[1].split(")")[0].endswith("%2FHEAD%2Fa%253Cb%253E%2Fneckbeard-badge.json"), True)
+
 r = badge_run(out="my docs/x.md", origin="https://github.com/o/r")
 chk("badge: a space in OUT's folder shows both layers of encoding", r["line"],
     "[![neckbeard report](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fo%2Fr%2FHEAD%2Fmy%2520docs%2Fneckbeard-badge.json)](my%20docs/x.md)")
