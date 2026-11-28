@@ -239,7 +239,7 @@ def waited(**env):
     env.setdefault("CI_WAIT", "5")   # a wait that never ends stops itself: the run's timeout would leave it looping
     code, out, log = run(home, work, **env)
     got = (code, out, log.count("args=api"), tags(home, "mirror") == ["v1.1.0"])
-    shutil.rmtree(home)
+    shutil.rmtree(home, ignore_errors=True)   # a wait that timed out may still be writing
     return got
 
 
@@ -285,9 +285,10 @@ chk("an active run does not hold back a passing one", (code, looks, released), (
 code, out, looks, released = waited(FAKE_CODEQL="none", CI_GRACE="1000", CI_WAIT="0")
 chk("CI_WAIT shorter than CI_GRACE still bounds the wait for a missing workflow",
     (code, released, line(out, "CodeQL on", "hasn't finished")), (1, False, True))
-code, out, looks, released = waited(FAKE_CODEQL="running", CI_WAIT="1", CI_POLL="1")
+# 4s over looks 2s apart: one look never takes 4s, so a clock restarted at each look cannot reach CI_WAIT and times out
+code, out, looks, released = waited(FAKE_CODEQL="running", CI_WAIT="4", CI_POLL="2")
 chk("CI_WAIT counts from the start of the whole wait, not from each look",
-    (code, looks <= 3, released, line(out, "CodeQL on", "hasn't finished")), (1, True, False, True))
+    (code, looks >= 2, released, line(out, "CodeQL on", "hasn't finished")), (1, True, False, True))
 
 print("-- the workflows --")
 
