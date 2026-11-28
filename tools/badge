@@ -46,7 +46,7 @@ def root_of(folder):
 
 
 def named(owner, repo):
-    ok = all(re.fullmatch(PART, p) and p not in (".", "..") for p in (owner, repo))
+    ok = all(re.fullmatch(PART, p) and p not in (".", "..", ".git") for p in (owner, repo))
     return "%s/%s" % (owner, repo) if ok else None
 
 
@@ -61,7 +61,7 @@ def origin_of(root):
 def repository(out, target, repo):
     """(owner/repo or None, the JSON's percent-encoded path in OUT's repository or None). --repo names the target's repository, so it
     counts only for a report written into that one."""
-    folder = os.path.dirname(os.path.realpath(out))
+    folder = os.path.realpath(os.path.dirname(os.path.abspath(out)))   # not OUT itself: vet replaces a linked report, and the JSON lands beside it
     root = root_of(folder)
     if root is None:
         return None, None
