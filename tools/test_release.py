@@ -285,6 +285,9 @@ chk("an active run does not hold back a passing one", (code, looks, released), (
 code, out, looks, released = waited(FAKE_CODEQL="none", CI_GRACE="1000", CI_WAIT="0")
 chk("CI_WAIT shorter than CI_GRACE still bounds the wait for a missing workflow",
     (code, released, line(out, "CodeQL on", "hasn't finished")), (1, False, True))
+code, out, looks, released = waited(FAKE_CODEQL="running", CI_WAIT="1", CI_POLL="1")
+chk("CI_WAIT counts from the start of the whole wait, not from each look",
+    (code, looks <= 3, released, line(out, "CodeQL on", "hasn't finished")), (1, True, False, True))
 
 print("-- the workflows --")
 
