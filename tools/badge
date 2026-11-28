@@ -51,20 +51,21 @@ def named(owner, repo):
 
 
 def origin_of(root):
-    """owner/repo of ROOT's origin on GitHub, else None. `remote get-url` runs nothing a config names."""
-    r = subprocess.run(["git", "-C", root, "remote", "get-url", "origin"], capture_output=True, text=True, errors="replace")
-    m = ORIGIN.fullmatch(r.stdout.rstrip("\n")) if r.returncode == 0 else None
+    """owner/repo of ROOT's origin on GitHub, else None. The URL as the config holds it: `remote get-url` would apply the
+    repository's own insteadOf rewrites, which can turn any host into a GitHub one. `config --get-all` runs nothing."""
+    r = subprocess.run(["git", "-C", root, "config", "--get-all", "remote.origin.url"], capture_output=True, text=True, errors="replace")
+    m = ORIGIN.fullmatch(r.stdout.split("\n")[0]) if r.returncode == 0 else None
     return named(*m.groups()) if m else None
 
 
 def repository(out, target, repo):
-    """(owner/repo or None, the JSON's path in OUT's repository or None). --repo names the target's repository, so it
+    """(owner/repo or None, the JSON's percent-encoded path in OUT's repository or None). --repo names the target's repository, so it
     counts only for a report written into that one."""
     folder = os.path.dirname(os.path.realpath(out))
     root = root_of(folder)
     if root is None:
         return None, None
-    path = os.path.relpath(os.path.join(folder, NAME), root).replace(os.sep, "/")
+    path = quote(os.path.relpath(os.path.join(folder, NAME), root).replace(os.sep, "/"), safe="/")
     if repo and root == root_of(target):
         parts = repo[len("https://github.com/"):].split("/")
         return named(parts[0], parts[1].removesuffix(".git") if len(parts) > 1 else ""), path
@@ -72,7 +73,8 @@ def repository(out, target, repo):
 
 
 def endpoint_url(name, path, safe=""):
-    raw = "https://raw.githubusercontent.com/%s/HEAD/%s" % (name, quote(path, safe="/<>"))
+    """PATH is already encoded for a URL, or is the placeholder to fill in."""
+    raw = "https://raw.githubusercontent.com/%s/HEAD/%s" % (name, path)
     return "https://img.shields.io/endpoint?url=" + quote(raw, safe=safe)
 
 

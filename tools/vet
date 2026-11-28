@@ -542,7 +542,7 @@ if [ "$facts" = yes ]; then
     [ "$p" = / ] && continue
     grep -qF -- "$p" "$work/facts.md" && die "the facts report names a local path ($p), so $out was not written"
   done
-  mv "$work/badge.json" "$badge_file" && mv "$work/facts.md" "$out" || die "couldn't write $out"
+  mv "$work/facts.md" "$out" && mv "$work/badge.json" "$badge_file" || die "couldn't write $out and its badge file"   # the report first: no JSON without it
   echo "vet: facts report $out" >&2
   printf '%s\n' "$badge"
   exit 0
