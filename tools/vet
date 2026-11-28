@@ -535,6 +535,7 @@ if [ "$facts" = yes ]; then
   badge_file=${out%/*}/neckbeard-badge.json
   # casefold: a case-insensitive disk holds NECKBEARD-BADGE.JSON and the badge file as one, so the JSON would replace the report
   python3 -c 'import sys; sys.exit(sys.argv[1].casefold() == "neckbeard-badge.json")' "${out##*/}" || die "$out_given is the badge's own file name, so no report was written"
+  [ ! -d "$out" ] || die "$out_given is a folder, so no report was written"   # the move would put the report inside it
   [ ! -d "$badge_file" ] || die "a folder named neckbeard-badge.json is beside $out_given, so no report was written"
   python3 "$nb/tools/badge" json "$work/badge.json" || die "couldn't write the badge file"
   badge=$(python3 "$nb/tools/badge" line "$out_given" "$out" "$target" ${repo:+"$repo"}) || die "couldn't write the badge line"

@@ -109,6 +109,9 @@ chk("badge: a symlinked report's line names the JSON beside the link, where it l
 r = badge_run(origin="https://github.com/g/.git")
 chk("badge: a repository named only '.git' is unknown", r["line"], static_line("docs/x.md"))
 
+r = badge_run(out="docs/d", older={"docs/d/": "", "docs/d/facts.md": "mine"})
+chk("badge: OUT naming a folder is refused, and nothing in it is replaced", (r["rc"], "is a folder" in r["err"], r["kept"]["docs/d/facts.md"], r["stdout"].strip()), (1, True, b"mine", ""))
+
 r = badge_run(older={"docs/neckbeard-badge.json/": "", "docs/x.md": "old report"})
 chk("badge: a folder where the JSON goes is refused, and the older report stays", (r["rc"], "a folder named neckbeard-badge.json" in r["err"], r["kept"]["docs/x.md"], r["stdout"].strip()), (1, True, b"old report", ""))
 r = badge_run(leak=True, older={"docs/x.md": "old report", "docs/neckbeard-badge.json": "old"})
