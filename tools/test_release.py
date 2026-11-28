@@ -20,18 +20,23 @@ def ls(*a):
 with open(os.path.join(home, "gh.log"), "a") as f:
     rel = ls("rev-parse", "-q", "--verify", "refs/heads/release/v1.1.0")
     f.write("main=" + ls("rev-parse", "refs/heads/main") + " tags=" + ls("tag") + " rel=" + rel + " args=" + " ".join(sys.argv[1:]) + "\n")
-mode = os.environ.get("FAKE_CI", "success")
-if mode == "later":   # a run that is going on the first look and has passed on the second
-    seen = os.path.join(home, "looks")
-    n = len(open(seen).read()) if os.path.exists(seen) else 0
-    open(seen, "a").write("x")
-    mode = "success" if n >= 1 else "running"
-if mode == "running":
-    print("in_progress\t\thttps://example.com/run/3")
-elif mode == "success":
-    print("completed\tsuccess\thttps://example.com/run/1")
-elif mode == "failure":
-    print("completed\tfailure\thttps://example.com/run/2")
+# like the real API through --jq: only the workflows the filter names, with a name column when the filter asks for one.
+# FAKE_CI and FAKE_CODEQL are each "none", "+"-joined runs (success, failure, running), "later" (running on the first
+# look, passed on the second) or "late" (no run on the first look, passed on the second).
+jq = sys.argv[sys.argv.index("--jq") + 1]
+for name, var in (("CI", "FAKE_CI"), ("CodeQL", "FAKE_CODEQL")):
+    if '"%s"' % name not in jq:
+        continue
+    mode = os.environ.get(var, "success")
+    if mode in ("later", "late"):
+        seen = os.path.join(home, "looks-" + name)
+        n = len(open(seen).read()) if os.path.exists(seen) else 0
+        open(seen, "a").write("x")
+        mode = "success" if n >= 1 else {"later": "running", "late": "none"}[mode]
+    for i, state in enumerate([] if mode == "none" else mode.split("+")):
+        status, conclusion = ("in_progress", "") if state == "running" else ("completed", state)
+        row = [status, conclusion, "https://example.com/%s/%s-%d" % (name, state, i)]
+        print("\t".join(([name] if "[.name," in jq else []) + row))
 '''
 
 fail = checks = 0
@@ -82,7 +87,8 @@ def run(home, work, **env):
     # a top-level environment, as in tools/test_make_hooks.py: under `make check` MAKELEVEL and MAKEFLAGS are set
     base = {k: v for k, v in os.environ.items() if k not in ("MAKELEVEL", "MAKEFLAGS", "MFLAGS")}
     e = dict(base, FAKE_HOME=home, PATH=os.path.join(home, "bin") + os.pathsep + os.environ["PATH"],
-             CI_POLL="0", CI_GRACE="0", CI_REPO="o/r", VERSION="1.1.0", REMOTES="origin mirror", **ident, **env)
+             CI_POLL="0", CI_REPO="o/r", VERSION="1.1.0", REMOTES="origin mirror", **ident)
+    e.update(dict({"CI_GRACE": "0"}, **env))
     try:
         r = subprocess.run(["bash", os.path.join(work, "tools", "release-push")], cwd=work, env=e, capture_output=True, text=True, timeout=30)
     except subprocess.TimeoutExpired:   # a wait with no bound never ends
@@ -224,10 +230,75 @@ chk("origin refusing main after a green CI stops the release: exit 1, nothing on
     (code, tags(home, "mirror"), head(home, "mirror"), branch(home, "origin") != ""), (1, [], before, True))
 shutil.rmtree(home)
 
-print("-- the workflow --")
-wf = open(os.path.join(HERE, "..", ".github", "workflows", "self-check.yml")).read()
-m = re.search(r"^on:\n  push:\n    branches: \[([^\]]*)\]", wf, re.M)
-chk("CI runs on a push to main and to release/**", sorted(x.strip().strip("'\"") for x in m.group(1).split(",")) if m else None, ["main", "release/**"])
+print("-- the wait for CI and CodeQL --")
+
+
+def waited(**env):
+    """One release against a fresh world: exit code, output, looks taken, and whether the tag reached the mirror."""
+    home, work = world()
+    code, out, log = run(home, work, **env)
+    got = (code, out, log.count("args=api"), tags(home, "mirror") == ["v1.1.0"])
+    shutil.rmtree(home)
+    return got
+
+
+def line(out, *words):
+    return any(all(w in l for w in words) for l in out.splitlines())
+
+
+code, out, looks, released = waited()
+chk("both passed: the wait passes in one look", (code, looks, released), (0, 1, True))
+chk("each workflow gets its own ok line with its run URL",
+    (line(out, "ok", "CI passed", "/CI/success-0"), line(out, "ok", "CodeQL passed", "/CodeQL/success-0")), (True, True))
+code, out, looks, released = waited(FAKE_CODEQL="later")
+chk("CI passed and CodeQL running: it waits, and passes once CodeQL has", (code, looks, released), (0, 2, True))
+chk("the wait for CodeQL names it and its run URL", line(out, "waiting", "CodeQL", "/CodeQL/running-0"), True)
+code, out, looks, released = waited(FAKE_CODEQL="failure")
+chk("CodeQL failing fails the release, naming CodeQL and its run URL",
+    (code, released, "CodeQL didn't pass" in out, "/CodeQL/failure-0" in out), (1, False, True, True))
+code, out, looks, released = waited(FAKE_CODEQL="none")
+chk("CodeQL never appearing fails after CI_GRACE with CodeQL's own hint",
+    (code, released, "no CodeQL run" in out, "CodeQL starts when the release branch is pushed" in out, "codeql.yml" in out),
+    (1, False, True, True, True))
+code, out, looks, released = waited(FAKE_CI="none")
+chk("CI never appearing names CI and CI's hint", (code, "no CI run" in out, "CI starts when the release branch is pushed" in out), (1, True, True))
+code, out, looks, released = waited(FAKE_CODEQL="late", CI_GRACE="1000")
+chk("a CodeQL run that appears inside CI_GRACE is waited for", (code, looks, released), (0, 2, True))
+code, out, looks, released = waited(FAKE_CODEQL="running", CI_WAIT="0")
+chk("CodeQL still running at CI_WAIT fails, naming CodeQL as not finished",
+    (code, released, line(out, "CodeQL", "hasn't finished", "/CodeQL/running-0"), "CI on" in out and line(out, "CI on", "hasn't finished")),
+    (1, False, True, False))
+code, out, looks, released = waited(FAKE_CI="running", FAKE_CODEQL="running", CI_WAIT="0")
+chk("the CI_WAIT timeout names every workflow not finished", (code, line(out, "CI on", "hasn't finished"), line(out, "CodeQL on", "hasn't finished")), (1, True, True))
+code, out, looks, released = waited(FAKE_CI="failure", FAKE_CODEQL="running")
+chk("CI failing while CodeQL runs fails at once, naming CI", (code, looks, released, "CI didn't pass" in out), (1, 1, False, True))
+code, out, looks, released = waited(FAKE_CI="running", FAKE_CODEQL="failure")
+chk("CodeQL failing while CI runs fails at once, naming CodeQL", (code, looks, released, "CodeQL didn't pass" in out), (1, 1, False, True))
+code, out, looks, released = waited(FAKE_CODEQL="failure+success")
+chk("a passing CodeQL run beside a failed one passes", (code, released), (0, True))
+code, out, looks, released = waited(FAKE_CODEQL="failure+running", CI_WAIT="0")
+chk("an active retry postpones a CodeQL failure: it ends as not finished, not as failed",
+    (code, released, line(out, "CodeQL on", "hasn't finished"), "didn't pass" in out), (1, False, True, False))
+code, out, looks, released = waited(FAKE_CODEQL="success+running")
+chk("an active run does not hold back a passing one", (code, looks, released), (0, 1, True))
+code, out, looks, released = waited(FAKE_CODEQL="none", CI_GRACE="1000", CI_WAIT="0")
+chk("CI_WAIT shorter than CI_GRACE still bounds the wait for a missing workflow",
+    (code, released, line(out, "CodeQL on", "hasn't finished")), (1, False, True))
+
+print("-- the workflows --")
+
+
+def triggers(name):
+    """The workflow's whole `on:` block, comments and blank lines left out."""
+    text = open(os.path.join(HERE, "..", ".github", "workflows", name)).read()
+    m = re.search(r"^on:\n((?:[ #].*\n|\n)+)", text, re.M)
+    return [l.rstrip() for l in m.group(1).splitlines() if l.strip() and not l.lstrip().startswith("#")] if m else None
+
+
+PUSH_PR = ["  push:", "    branches: ['release/**']", "  pull_request:", "    branches: [main]"]
+chk("CI runs on a push to release/** only, and on pull requests to main as before", triggers("self-check.yml"), PUSH_PR)
+chk("CodeQL runs on a push to release/** only; pull requests, the weekly run and on demand as before",
+    triggers("codeql.yml"), PUSH_PR + ["  schedule:", '    - cron: "17 5 * * 1"', "  workflow_dispatch:"])
 
 print(f"\n{checks - fail} passed, {fail} failed")
 sys.exit(1 if fail else 0)
