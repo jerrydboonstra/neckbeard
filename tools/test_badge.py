@@ -95,6 +95,20 @@ for what, kw in (("a missing origin", {}), ("a non-GitHub origin", {"origin": "h
 # refusals the spec does not name: nothing is written and older files stay
 r = badge_run(out="docs/neckbeard-badge.json", older={"docs/neckbeard-badge.json": "old"})
 chk("badge: OUT named as the badge file is refused, and the older file stays", (r["rc"], "badge's own file name" in r["err"], r["kept"], r["stdout"].strip()), (1, True, {"docs/neckbeard-badge.json": b"old"}, ""))
+for spelled in ("NECKBEARD-BADGE.JSON", "Neckbeard-Badge.json", "neckbeard-badge.j\u017fon"):   # a case-insensitive disk holds one file for these
+    r = badge_run(out="docs/" + spelled, older={"docs/neckbeard-badge.json": "old"})
+    chk("badge: OUT spelled " + ascii(spelled) + " is the badge's file too, and is refused", (r["rc"], "badge's own file name" in r["err"], r["kept"], r["stdout"].strip()), (1, True, {"docs/neckbeard-badge.json": b"old"}, ""))
+
+def linked_report(tmp, target):   # the report is a link into another folder: the move replaces the link, so the JSON stays beside it
+    for d in ("docs", "other"): os.makedirs(os.path.join(target, d), exist_ok=True)
+    open(os.path.join(target, "other", "x.md"), "w").write("old")
+    os.symlink("../other/x.md", os.path.join(target, "docs", "y.md"))
+    return target, "docs/y.md"
+r = badge_run(repo="https://github.com/o/r", arrange=linked_report)
+chk("badge: a symlinked report's line names the JSON beside the link, where it lands", (r["rc"], r["line"], r["json"]), (0, endpoint_line("o/r", "docs/neckbeard-badge.json", "docs/y.md"), BADGE_JSON))
+r = badge_run(origin="https://github.com/g/.git")
+chk("badge: a repository named only '.git' is unknown", r["line"], static_line("docs/x.md"))
+
 r = badge_run(older={"docs/neckbeard-badge.json/": "", "docs/x.md": "old report"})
 chk("badge: a folder where the JSON goes is refused, and the older report stays", (r["rc"], "a folder named neckbeard-badge.json" in r["err"], r["kept"]["docs/x.md"], r["stdout"].strip()), (1, True, b"old report", ""))
 r = badge_run(leak=True, older={"docs/x.md": "old report", "docs/neckbeard-badge.json": "old"})
@@ -144,7 +158,8 @@ chk("badge 3: the report header still names the date, the plugin's version and n
 r = badge_run(out="my docs/r(1).md", git=False)
 chk("badge: spaces and parens in OUT are escaped in the link", r["line"], static_line("my%20docs/r%281%29.md"))
 chk("badge: the report path line goes to stderr", ("vet: facts report " in r["stdout"], "vet: facts report " in r["err"]), (False, True))
-chk("badge: the judged path prints no badge and writes no JSON", "img.shields.io" in run("badge-judged")["stdout"], False)
+judged = run("badge-judged")
+chk("badge: the judged path prints no badge and writes no JSON", (judged["report"], "img.shields.io" in judged["stdout"], "neckbeard-badge.json" in judged["side_left"]), (True, False, False))
 
 # 2. this repo's own badge
 readme = open(os.path.join(NB, "README.md"), encoding="utf-8").read()
