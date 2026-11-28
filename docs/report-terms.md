@@ -9,6 +9,7 @@ What the words in the [README](../README.md) and in a neckbeard report mean.
 - **Injects:** the text a plugin adds to the model's context.
 - **Hook-injected text:** the text a plugin's hooks add.
 - **Persistence candidates:** scripts that might write files outside your project. In neckbeard's own report these are the skill's own scripts, which write only the report you name and temporary folders, as [SECURITY.md](../SECURITY.md) says, and the repo's build, deploy, test and measurement tools.
+- **Card markers:** in "What it adds", a round marker says how much of a card neckbeard read. The square on "State it may leave" takes the colour of the Leaves state row in "How it affects you", and that card says in words when its list was not read in full.
 - **MCP servers:** programs a plugin can start to give Claude extra tools. [live-mcp.md](live-mcp.md) says how neckbeard can start one, and what it records.
 
 A fit verdict needs your rules, so a facts report gives none. The [README](../README.md) says how to get one.

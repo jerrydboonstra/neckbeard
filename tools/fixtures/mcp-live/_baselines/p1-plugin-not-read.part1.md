@@ -1,6 +1,6 @@
 ## What it adds
 
-🟢 read in full · 🟡 partly read · 🔴 something unread
+🟢 read in full · 🟡 partly read · 🔴 something unread · the State card shows its summary row's colour
 
 <details><summary>🔴 <b>Injects</b> · not read</summary>
 
@@ -23,7 +23,7 @@
 
 </details>
 
-<details><summary>🔴 <b>State it may leave</b> · not read</summary>
+<details><summary>🟨 <b>State it may leave</b> · not read (something unread)</summary>
 
 - Persistence candidates: not read: persistence_candidates: could not be read (not valid JSON)
 

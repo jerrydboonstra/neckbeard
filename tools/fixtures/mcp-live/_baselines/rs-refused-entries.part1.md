@@ -1,6 +1,6 @@
 ## What it adds
 
-🟢 read in full · 🟡 partly read · 🔴 something unread
+🟢 read in full · 🟡 partly read · 🔴 something unread · the State card shows its summary row's colour
 
 <details><summary>🔴 <b>Injects</b> · hook text read in full</summary>
 
@@ -23,7 +23,7 @@
 
 </details>
 
-<details><summary>🟡 <b>State it may leave</b></summary>
+<details><summary>🟨 <b>State it may leave</b> · (partly read)</summary>
 
 - Persistence candidates: partly read
   - not read: CLAUDE.md: resolves outside the target tree; not scanned; agents/a.md: resolves outside the target tree; not scanned; commands/c.md: resolves outside the target tree; not scanned; skills/x/SKILL.md: resolves outside the target tree; not scanned

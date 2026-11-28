@@ -1,6 +1,6 @@
 ## What it adds
 
-🟢 read in full · 🟡 partly read · 🔴 something unread
+🟢 read in full · 🟡 partly read · 🔴 something unread · the State card shows its summary row's colour
 
 <details><summary>🟢 <b>Injects</b> · hook text read in full</summary>
 
@@ -24,7 +24,7 @@
 
 </details>
 
-<details><summary>🟢 <b>State it may leave</b></summary>
+<details><summary>🟩 <b>State it may leave</b></summary>
 
 - Persistence candidates: not applicable
 

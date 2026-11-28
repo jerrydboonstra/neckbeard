@@ -300,8 +300,9 @@ for case, setup, state, colour in (("read", None, "read in full", "brightgreen")
     sec_ = b["text"].split("## What it adds\n", 1)[1].split("\nLoad timing is", 1)[0]
     summ_ = "".join(l for l in sec_.split("\n") if l.startswith("<details><summary>"))   # the legend line holds all three markers
     word_ = "something unread" if "\U0001F534" in summ_ else "partly read" if "\U0001F7E1" in summ_ else "read in full"
-    chk("badge: " + case + ": the badge word equals the overall read state of the cards in the report it wrote", (state, word_, len(re.findall(r"<details><summary>[\U0001F7E2\U0001F7E1\U0001F534] <b>", sec_))), (state, state, 6))
-    chk("badge: " + case + ": the cards hold no judgement square (\U0001F7E9\U0001F7E8\U0001F7E7\U0001F7E5)", [q in sec_ for q in "\U0001F7E9\U0001F7E8\U0001F7E7\U0001F7E5"], [False] * 4)
+    chk("badge: " + case + ": the badge word equals the overall read state of the cards in the report it wrote", (state, word_, len(re.findall(r"<details><summary>[\U0001F7E2\U0001F7E1\U0001F534] <b>", sec_))), (state, state, 5))   # the sixth, State it may leave, shows a square
+    other_ = "\n".join(l for l in sec_.split("\n") if "<b>State it may leave</b>" not in l)
+    chk("badge: " + case + ": no card but State it may leave holds a judgement square (\U0001F7E9\U0001F7E8\U0001F7E7\U0001F7E5)", [q in other_ for q in "\U0001F7E9\U0001F7E8\U0001F7E7\U0001F7E5"], [False] * 4)
 # inventory cannot yield a read hooks section with an untraced injected text (it marks that section partial), so the hsec
 # rule that changes the badge word is shown here instead: vet's word is whatever `tools/part1 --read-state` prints, never its own
 FAKE_P1 = ("if __name__ == '__main__':\n    import sys\n    if sys.argv[1] == '--read-state':\n        print('%s')\n        sys.exit(0)\n"

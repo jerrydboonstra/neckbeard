@@ -1,6 +1,6 @@
 ## What it adds
 
-🟢 read in full · 🟡 partly read · 🔴 something unread
+🟢 read in full · 🟡 partly read · 🔴 something unread · the State card shows its summary row's colour
 
 <details><summary>🟢 <b>Injects</b> · 0 skills · ~0 tokens on demand · ~0 chars of skill descriptions every session · hook text read in full</summary>
 
@@ -23,7 +23,7 @@
 
 </details>
 
-<details><summary>🟡 <b>State it may leave</b></summary>
+<details><summary>🟨 <b>State it may leave</b> · (partly read)</summary>
 
 - Persistence candidates: partly read
   - not read: scripts/x.sh: could not be read; not scanned
