@@ -23,9 +23,9 @@ skills/neckbeard/SKILL.md test_carrying_cost test_selfcheck test_vet test_vet_ju
 # Tools
 tools/vet test_vet test_vet_judge test_vet_session test_vet_stability test_vet_report test_vet_layers test_carrying_cost test_slim test_vet_target_git
 tools/badge-logo test_vet test_vet_judge test_slim
-tools/part1 test_part1 test_part1_cards test_summary test_vet test_vet_session test_mcp_live test_hook_inline_require test_positions_layer test_mod_inventory test_vet_layers test_skill_md test_slim
-tools/cards.py test_part1_cards test_summary test_part1 test_vet test_vet_session test_mcp_live test_positions_layer test_vet_layers test_slim
-tools/summary test_summary test_vet_layers test_vet_session test_skill_md test_slim
+tools/part1 test_part1 test_part1_cards test_summary test_vet test_vet_session test_mcp_live test_hook_inline_require test_positions_layer test_mod_inventory test_vet_layers test_skill_md test_slim test_state_card
+tools/cards.py test_part1_cards test_summary test_part1 test_vet test_vet_session test_mcp_live test_positions_layer test_vet_layers test_slim test_state_card
+tools/summary test_summary test_vet_layers test_vet_session test_skill_md test_slim test_state_card
 tools/vet-repeat test_vet_stability
 tools/vet-stability test_vet_stability
 tools/positions test_positions test_positions_layer test_vet_session test_slim
@@ -115,3 +115,4 @@ tools/test_vet_target_git.py test_vet_target_git
 tools/test_persist_scan.py test_persist_scan
 tools/test_persist_tiers.py test_persist_tiers
 tools/test_special_files.py test_special_files
+tools/test_state_card.py test_state_card
