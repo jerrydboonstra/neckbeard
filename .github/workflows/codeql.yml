@@ -1,10 +1,11 @@
 # CodeQL analysis of neckbeard's Python (skills/neckbeard/*.py and tools/) and of its GitHub Actions workflows (.github/workflows/).
-# Runs on push to main, on pull requests, weekly, and on demand (Actions tab, or `gh workflow run codeql.yml`).
+# Runs on pushes to release/**, on pull requests, weekly, and on demand (Actions tab, or `gh workflow run codeql.yml`), not on
+# pushes to main: one run per release, on the commit main then moves to (tools/release-push waits for it).
 name: CodeQL
 
 on:
   push:
-    branches: [main]
+    branches: ['release/**']
   pull_request:
     branches: [main]
   schedule:

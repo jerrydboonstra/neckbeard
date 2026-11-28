@@ -1,11 +1,13 @@
 # Runs neckbeard's self-check: every case in it has been seen to fail with the
 # code it guards broken, so a green run means something. Standard library only;
 # nothing to install.
+# Runs on pushes to release/** and on pull requests to main, not on pushes to main: one run per release, on the
+# commit main then moves to (tools/release-push).
 name: CI
 
 on:
   push:
-    branches: [main, 'release/**']
+    branches: ['release/**']
   pull_request:
     branches: [main]
 
