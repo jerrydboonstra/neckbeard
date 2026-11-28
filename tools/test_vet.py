@@ -301,7 +301,7 @@ def init(folder, origin=None):
     subprocess.run(["git", "init", "-q"], cwd=folder, check=True, env=PLAIN)
     if origin:
         subprocess.run(["git", "remote", "add", "origin", origin], cwd=folder, check=True, env=PLAIN)
-def badge_run(out="docs/x.md", git=True, origin=None, repo=None, gallery=None, setup=None, version="1.0.0"):
+def badge_run(out="docs/x.md", git=True, origin=None, repo=None, gallery=None, setup=None, version="1.0.0", leak=False):
     """vet --facts on a made plugin. OUT is relative to the target, or to a second repository when GALLERY (its origin, or "") is set."""
     tmp = tempfile.mkdtemp()
     try:
@@ -317,7 +317,15 @@ def badge_run(out="docs/x.md", git=True, origin=None, repo=None, gallery=None, s
         given = out
         if gallery is not None: given = os.path.join(base, out)
         env = dict(PLAIN, HOME=tmp, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
-        p = subprocess.run([VET, target, given, "--facts", *(["--repo", repo] if repo else [])], cwd=target, env=env, capture_output=True, text=True)
+        vet = VET
+        if leak:   # a copy of the tools whose summary layer prints $HOME, so vet's local-path check refuses the report
+            fake = os.path.join(tmp, "nb"); os.makedirs(os.path.join(fake, "tools"))
+            for f_ in os.listdir(HERE):
+                if f_ not in ("vet", "summary", "__pycache__"): os.symlink(os.path.join(HERE, f_), os.path.join(fake, "tools", f_))
+            for link in ("skills", "examples", ".claude-plugin"): os.symlink(os.path.join(NB, link), os.path.join(fake, link))
+            vet = os.path.join(fake, "tools", "vet"); shutil.copy(VET, vet)
+            open(os.path.join(fake, "tools", "summary"), "w").write("import os\nprint('see ' + os.environ['HOME'] + '/x')\n")
+        p = subprocess.run([vet, target, given, "--facts", *(["--repo", repo] if repo else [])], cwd=target, env=env, capture_output=True, text=True)
         full = os.path.join(target, given)
         beside = os.path.join(os.path.dirname(full), "neckbeard-badge.json")
         read = lambda f, mode="rb": open(f, mode).read() if os.path.isfile(f) else None
@@ -351,9 +359,7 @@ for what, kw in (("a missing origin", {}), ("a non-GitHub origin", {"origin": "h
     chk("badge 2: " + what + ": the static blue line, alt 'neckbeard report'", (r["rc"], r["line"]), (0, static_line(link)))
     chk("badge 2: " + what + ": one stderr line names the endpoint form", (len(hints(r)), "img.shields.io/endpoint?url=" in " ".join(hints(r)), "<owner>" in " ".join(hints(r))), (1, True, True))
 
-def names_local(target):   # a rule that quotes the target's own path: the facts report is refused
-    open(os.path.join(target, "skills", "demo", "SKILL.md"), "a").write("Always read %s/notes before you commit.\n" % os.path.realpath(target))
-r = badge_run(setup=names_local)
+r = badge_run(leak=True)
 chk("badge: a refused report leaves no JSON and prints no badge", (r["rc"] != 0, "local path" in r["err"], r["json"], "img.shields.io" in r["stdout"]), (True, True, None, False))
 
 whole, partial, failed = badge_run(), badge_run(setup=big_skill), badge_run(setup=bad_mcp)
