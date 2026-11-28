@@ -58,7 +58,8 @@ chk("3 files read in full: the gist adds no read words", cards(d)[STATE][1] == "
 
 d = dossier(state="partial")
 chk("nothing found, scan partial: the card and the row are yellow", both(d) == (Y, Y), both(d))
-chk("nothing found, scan partial: the gist ends ' (partly read)'", f" · {cards(d)[STATE][1]}".endswith(" (partly read)") or cards(d)[STATE][1] == "(partly read)", cards(d)[STATE])
+line = next(l for l in part1.render(d, None).split("\n") if "<b>" + STATE + "</b>" in l)
+chk("nothing found, scan partial: the card's line ends ' (partly read)'", line.endswith(" (partly read)</summary>"), line)
 
 d = dossier(files=3, state="partial")
 chk("3 files, scan partial: orange on both, and the gist says partly read",
@@ -89,10 +90,20 @@ got = {n: m for n, (m, _) in cards(dossier(files=3, edit=other_states)).items() 
 chk("every other card's marker is its read marker",
     got == {"Injects": READ, "Hooks": READ, "Subagents and commands": PARTLY, "Reaches outside the session": UNREAD, "Source": READ}, got)
 
-# a dossier with nothing the row can read keeps the read marker
+d = dossier(files=2, state="failed")
+chk("2 files, scan failed: orange on both, and the gist says something unread",
+    both(d) == (O, O) and cards(d)[STATE][1].endswith(" (something unread)"), (both(d), cards(d)[STATE]))
+
+# older shapes: the row still prints for these, so the card still agrees with it
+d = dossier(edit=lambda t: t.pop("persistence_candidates"))
+chk("no persistence_candidates, its section read: green on both", both(d) == (G, G), both(d))
+d = dossier(files=1, edit=lambda t: t["read_status"].pop("persistence_candidates"))
+chk("a list with no read_status for it: orange on both, something unread",
+    both(d) == (O, O) and cards(d)[STATE][1].endswith(" (something unread)"), (both(d), cards(d)[STATE]))
 d = dossier(edit=lambda t: (t.pop("persistence_candidates"), t["read_status"].pop("persistence_candidates")))
-chk("no persistence_candidates and no read_status for them: the card keeps its read marker and gist",
-    cards(d)[STATE] == (UNREAD, "not read"), cards(d)[STATE])
+chk("neither the list nor its read_status: yellow on both", both(d) == (Y, Y), (both(d), cards(d)[STATE]))
+
+# an empty read_status, which summary refuses, has no row: the card keeps its read marker
 d = dossier(edit=lambda t: t.update(read_status={}))
 chk("an empty read_status, which summary refuses: the card keeps its read marker", cards(d)[STATE][0] == UNREAD, cards(d)[STATE])
 
