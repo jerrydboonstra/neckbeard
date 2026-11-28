@@ -2,7 +2,7 @@
 
 # neckbeard
 
-[![CI](https://github.com/jerrydboonstra/neckbeard/actions/workflows/self-check.yml/badge.svg?branch=main)](https://github.com/jerrydboonstra/neckbeard/actions/workflows/self-check.yml) [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![release](https://img.shields.io/github/v/release/jerrydboonstra/neckbeard)](https://github.com/jerrydboonstra/neckbeard/releases/latest) [![CodeQL](https://github.com/jerrydboonstra/neckbeard/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/jerrydboonstra/neckbeard/actions/workflows/codeql.yml) [![neckbeard report](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fjerrydboonstra%2Fneckbeard%2FHEAD%2Fdocs%2Fneckbeard-badge.json)](docs/neckbeard-report.md)
+[![CI](https://github.com/jerrydboonstra/neckbeard/actions/workflows/self-check.yml/badge.svg?branch=release/v2.0.5)](https://github.com/jerrydboonstra/neckbeard/actions/workflows/self-check.yml) [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![release](https://img.shields.io/github/v/release/jerrydboonstra/neckbeard)](https://github.com/jerrydboonstra/neckbeard/releases/latest) [![CodeQL](https://github.com/jerrydboonstra/neckbeard/actions/workflows/codeql.yml/badge.svg?branch=release/v2.0.5)](https://github.com/jerrydboonstra/neckbeard/actions/workflows/codeql.yml) [![neckbeard report](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fjerrydboonstra%2Fneckbeard%2FHEAD%2Fdocs%2Fneckbeard-badge.json)](docs/neckbeard-report.md)
 
 What changed in each release: [CHANGELOG.md](./CHANGELOG.md), newest first.
 

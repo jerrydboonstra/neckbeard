@@ -57,6 +57,7 @@ tools/release-push test_release test_vet
 tools/ci-wait.sh test_release
 tools/test_release.py test_release test_layout
 .github/workflows/self-check.yml test_release
+.github/workflows/codeql.yml test_release
 tools/test_layout.py test_layout
 tools/test_mcp_live.py test_mcp_live
 tools/test_skill_budget.py test_skill_budget
@@ -99,7 +100,7 @@ docs/publish-your-report.md test_layout test_readme
 .claude-plugin/plugin.json test_layout test_slim
 examples/** test_selfcheck test_vet test_vet_judge test_vet_stability test_readme test_slim
 CHANGELOG.md test_selfcheck
-README.md test_selfcheck test_deploy test_readme test_excerpts test_vet test_slim test_badge
+README.md test_selfcheck test_deploy test_readme test_excerpts test_vet test_slim test_badge test_layout
 CONTRIBUTING.md test_layout
 CASE-STUDIES.md test_layout test_readme
 SECURITY.md test_layout test_readme test_slim

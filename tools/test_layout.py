@@ -97,6 +97,15 @@ check("docs/publish-your-report.md pins the clone to the manifest version", _gui
 check("the guide check fails when the manifest version moves on (seen to fail)", not _guide_pins(_guide, _ver + ".1"))
 check("the guide check fails on a guide that pins an older tag (seen to fail)", not _guide_pins(_guide.replace("--branch v" + _ver, "--branch v0.0.1"), _ver))
 
+# The README's CI and CodeQL badges read the release branch's runs, so each version bump edits both.
+def _run_badges(line, version):
+    base = "https://github.com/jerrydboonstra/neckbeard/actions/workflows/"
+    return all(f"[![{label}]({base}{wf}/badge.svg?branch=release/v{version})]({base}{wf})" in line
+               for label, wf in (("CI", "self-check.yml"), ("CodeQL", "codeql.yml")))
+_line5 = (ROOT / "README.md").read_text().split("\n")[4]
+check("README line 5's CI and CodeQL badges name release/v<manifest version>", _run_badges(_line5, _ver))
+check("the badge check fails when the manifest version moves on (seen to fail)", not _run_badges(_line5, _ver + ".1"))
+
 # The guide tells a reader who vetted someone else's plugin how to invite its author.
 check("docs/publish-your-report.md has an \"Invite an author\" section", "\n## Invite an author\n" in _guide)
 

@@ -2,11 +2,11 @@
 # release-push: the push half of `make release`, after its checks. Env: VERSION, REMOTES (GitHub's remote first, then any
 # mirrors; `make` sets both). In order:
 #   1. refuse an unbumped version (v$VERSION exists on an older commit) before anything is pushed
-#   2. push HEAD to GitHub alone as release/v$VERSION, fast-forward only, never force (CI runs on release/** pushes)
-#   3. wait for CI on that exact commit (tools/ci-wait.sh)
+#   2. push HEAD to GitHub alone as release/v$VERSION, fast-forward only, never force (CI and CodeQL run on release/** pushes)
+#   3. wait for CI and CodeQL on that exact commit (tools/ci-wait.sh)
 #   4. only then create the tag (if absent) on that commit, push main to GitHub (fast-forward only), push main and the tag
 #      to every remote (GitHub again, then the mirrors), and delete the release branch on GitHub (a failed delete is a warning)
-# A failed CI leaves public main, the tag and the mirrors untouched; release/v$VERSION holds the commit, so the fix goes on
+# A failed CI or CodeQL leaves public main, the tag and the mirrors untouched; release/v$VERSION holds the commit, so the fix goes on
 # top of it and the release runs again.
 set -u
 version=${VERSION:?release-push: VERSION is not set}
@@ -21,12 +21,12 @@ if git rev-parse -q --verify "refs/tags/$tag" >/dev/null && [ "$(git rev-parse "
   echo "release: $tag already exists on an older commit; bump the version (plugin.json and marketplace.json), then release again"
   exit 1
 fi
-echo "== $first: $branch, ahead of CI"
+echo "== $first: $branch, ahead of CI and CodeQL"
 git push "$first" "$sha:refs/heads/$branch" || {
   echo "release: $first refused $branch (a network or auth error, or the branch holds a commit this release doesn't build on). Never force from here. Fix on top of that commit, or delete the stale branch by hand (git push $first :refs/heads/$branch), then release again. Main is untouched."
   exit 1
 }
-bash "$here/ci-wait.sh" "$sha" || { echo "release: CI did not pass on ${sha:0:7}; public main untouched, no tag made, no other remote pushed. $first's $branch holds the commit, so fix on top of it and release again."; exit 1; }
+bash "$here/ci-wait.sh" "$sha" || { echo "release: CI and CodeQL did not both pass on ${sha:0:7}; public main untouched, no tag made, no other remote pushed. $first's $branch holds the commit, so fix on top of it and release again."; exit 1; }
 git rev-parse -q --verify "refs/tags/$tag" >/dev/null || git tag -a "$tag" -m "neckbeard $version" "$sha" || exit 1
 echo "== $first: main"
 git push "$first" "$sha:refs/heads/main" || { echo "release: $first refused a fast-forward of main; the tag is local only and no mirror was pushed. Never force from here."; exit 1; }
