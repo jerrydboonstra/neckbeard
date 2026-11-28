@@ -7,8 +7,11 @@ dossier are byte-identical. tools/vet puts it in the report as the second layer,
 
 Each card is one collapsible block made by tools/cards.py's card(): a summary line (read marker, name, then a gist computed
 from the dossier) and under it one `- <label>:` line per section, in the state target.read_status gives. The legend line
-`🟢 read in full · 🟡 partly read · 🔴 something unread` comes before the first card. A card's marker is the read state of
-its own line states: something unread if any is failed (a section missing from read_status or not a dict is failed), else read in
+`🟢 read in full · 🟡 partly read · 🔴 something unread · the State card shows its summary row's colour` comes before the first
+card. The State it may leave card's marker is not a read marker: it is the colour of tools/summary's Leaves state row, from
+leaves_state() (🟧 🟨 🟩), and its gist ends `(partly read)` or `(something unread)` when the list was not read in full.
+Every other card's marker, and the State card's under an empty read_status (tools/summary prints no row then), is the read state
+of its own line states: something unread if any is failed (a section missing from read_status or not a dict is failed), else read in
 full if each is read or not-applicable, else partly read (partial and any other word). `part1 --read-state DOSSIER` prints the
 overall read state on one line: the read state of every card's line states and every read_status section no card uses.
   read, entries     the label's line, then each entry on its own `  - ` line (no state word)
@@ -366,7 +369,8 @@ def first_word(command):
     return safe(os.path.basename(w[0])) if w else "command"
 
 
-LEGEND = "\U0001F7E2 read in full \u00b7 \U0001F7E1 partly read \u00b7 \U0001F534 something unread"
+LEGEND = ("\U0001F7E2 read in full \u00b7 \U0001F7E1 partly read \u00b7 \U0001F534 something unread"
+          " \u00b7 the State card shows its summary row's colour")
 MARKER = {"read in full": "\U0001F7E2", "partly read": "\U0001F7E1", "something unread": "\U0001F534"}
 CARD_SECTIONS = {"skills", "rule_files", "hooks", "agents", "commands", "persistence_candidates", "mcp_servers", "plugin_json", "marketplace"}
 
@@ -403,6 +407,17 @@ def card_states(t):
     mods = {"Claude Code mods": st("hooks")} if isinstance(hooks.get("mods"), list) else {}   # a seventh card, only when a hooks file lists mods
     return {"Injects": st("skills", "rule_files") + [hooks_sec(sec, hooks)[0]], "Hooks": st("hooks"), **mods, "Subagents and commands": st("agents", "commands"),
             "State it may leave": st("persistence_candidates"), "Reaches outside the session": st("mcp_servers"), "Source": st("plugin_json", "marketplace")}
+
+
+def leaves_state(t, sec):
+    """(colour, read state) of what a tool may leave behind: the one rule behind tools/summary's Leaves state row and the
+    "State it may leave" card's marker. 🟧 files that may write state; else 🟩 on a full read, 🟨 on any other. A
+    persistence_candidates that is not a list counts as unread."""
+    pc = t.get("persistence_candidates")
+    state = read_state([sec("persistence_candidates")[0]] + (["failed"] if pc is not None and not isinstance(pc, list) else []))
+    if as_list(pc):
+        return "\U0001F7E7", state
+    return ("\U0001F7E9" if state == "read in full" else "\U0001F7E8"), state
 
 
 def overall_read_state(t):
@@ -504,6 +519,9 @@ def render(d, commit):
     mod_entries = [(safe(m.get("path"), root) or "(unnamed)") + (" (outside the plugin, not opened)" if m.get("refused") else " (not found)" if m.get("exists") is False else "")
                    if isinstance(m, dict) else "(unreadable entry)" for m in as_list(mod_list)]
     shown, ptail = cap_entries(persist)
+    # the State card shows the Leaves state row's colour; tools/summary refuses an empty read_status, so there is no row to
+    # agree with then and the card keeps its read marker
+    leaves_colour, leaves_read = leaves_state(t, sec) if rs else (None, "read in full")
     skills_ok = counted(sec("skills")[0], len(skills))
     readable = [s_ for s_ in as_list(t.get("skills")) if not unread(s_)]
     on_call = sum(1 for s_ in readable if not loads_every_session(s_))
@@ -543,7 +561,12 @@ def render(d, commit):
         lines["Source"] += [f"- Declared fixtures: {', '.join(decl)} (files there that the hooks and persistence scans can't read don't count against the badge)"]
     out = ["## What it adds", "", LEGEND, ""]
     for cname in states:
-        out += card(marker(cname), cname, "not read" if nots(cname) else gists[cname], lines[cname]) + [""]
+        mark, text = marker(cname), "not read" if nots(cname) else gists[cname]
+        if cname == "State it may leave" and leaves_colour:
+            mark = leaves_colour
+            if leaves_read != "read in full":
+                text = f"{text} ({leaves_read})" if text else f"({leaves_read})"
+        out += card(mark, cname, text, lines[cname]) + [""]
     out += [FOOTER]
     return "\n".join(out) + "\n"
 
