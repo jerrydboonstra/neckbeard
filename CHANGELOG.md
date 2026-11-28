@@ -6,10 +6,14 @@ What each round cost the tool is written up in `CASE-STUDIES.md`. This file is t
 
 ## 2.0.6 (2026-11-28)
 
-### The herd
-- The report's "State it may leave" card now shows the same colour as its Leaves state row, and says when its list was only partly read or something was unread.
-- The neckbeard badge now reads "neckbeard | report", with no version or read state, served from a neckbeard-badge.json that tools/vet --facts writes beside the report. Paste the new badge line once and commit that file with the report.
-- CI and CodeQL now run once per release, on release/v<version> instead of on pushes to main, and make release waits for both before main moves. The README's CI and CodeQL badges show the release runs.
+### Report
+
+- **The badge now reads "neckbeard | report".** It no longer shows a version or how much was read, so it stays the same from one run to the next. `tools/vet --facts` writes `neckbeard-badge.json` beside the report, and the badge is drawn from it. To switch, paste the new badge line into your README once and commit the JSON file with the report (`docs/publish-your-report.md`).
+- **The "State it may leave" card matches its state row.** It shows the same colour as the Leaves row, and says when its list was only partly read or a file was left unread.
+
+### Releases
+
+- **CI and CodeQL run once per release.** They run on the `release/v<version>` branch instead of on every push to `main`, and `make release` waits for both to pass before `main` moves. The README's CI and CodeQL badges show those release runs.
 
 ## 2.0.5 (2026-11-28)
 
