@@ -31,7 +31,12 @@ shields.io reads the badge from this file, which `tools/vet` writes (the logo's 
 }
 ```
 
-Commit both files, the report and `neckbeard-badge.json`; if your repo ignores `*.json`, add the file with `git add -f`. `tools/vet` rewrites the JSON on each run and the line never changes, so a later change to the badge's design needs no edit of yours. The badge shows once the file is pushed and the repo is public. When `tools/vet` knows no GitHub repository for the report, it prints a fixed badge with the same words instead, and says on stderr which line to use later.
+**Commit both files, the report and `neckbeard-badge.json`.**
+
+- **Ignored JSON:** if your repo ignores `*.json`, add the file with `git add -f`.
+- **Later changes:** `tools/vet` rewrites the JSON on each run and the line never changes, so a later change to the badge's design needs no edit of yours.
+- **When it shows:** once the file is pushed and the repo is public.
+- **No GitHub repository:** when `tools/vet` knows none for the report, it prints a fixed badge with the same words instead, and says on stderr which line to use later.
 
 Read completeness, how much of the plugin neckbeard could read, is in the report's summary, not on the badge.
 
