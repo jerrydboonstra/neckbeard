@@ -236,6 +236,7 @@ print("-- the wait for CI and CodeQL --")
 def waited(**env):
     """One release against a fresh world: exit code, output, looks taken, and whether the tag reached the mirror."""
     home, work = world()
+    env.setdefault("CI_WAIT", "5")   # a wait that never ends stops itself: the run's timeout would leave it looping
     code, out, log = run(home, work, **env)
     got = (code, out, log.count("args=api"), tags(home, "mirror") == ["v1.1.0"])
     shutil.rmtree(home)
