@@ -5,7 +5,8 @@ the fake `claude` and the helpers both share are in tools/vet_harness.py.
 
     python3 tools/test_vet.py
 """
-import json, os, re, shutil, subprocess, sys, tempfile
+import base64, json, os, re, shutil, subprocess, sys, tempfile
+from urllib.parse import quote, unquote
 
 import vet_harness
 from vet_harness import *
@@ -283,51 +284,88 @@ try:
 finally:
     shutil.rmtree(tmp)
 
-# 10. the badge line: stdout's last line when --facts writes OUT
+# 10. the badge: stdout's last line when --facts writes OUT, and neckbeard-badge.json beside it. No version, no read state.
 LOGO = open(os.path.join(HERE, "badge-logo"), encoding="utf-8").read().strip()
-def badge_of(res):
-    lines = [l for l in res["stdout"].split("\n") if l.strip()]
-    return lines[-1] if lines else ""
+SVG = base64.b64decode(unquote(LOGO).split(",", 1)[1]).decode("utf-8")
+BADGE_JSON = (json.dumps({"schemaVersion": 1, "label": "neckbeard", "message": "report", "color": "blue", "logoSvg": SVG}, indent=2) + "\n").encode()
+PLAIN = {k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR" and not k.startswith("GIT_")}
+def static_line(link): return "[![neckbeard report](https://img.shields.io/badge/neckbeard-report-blue?logo=%s)](%s)" % (LOGO, link)
+def raw_url(repo, path): return "https://raw.githubusercontent.com/%s/HEAD/%s" % (repo, path)
+def endpoint_line(repo, path, link): return "[![neckbeard report](https://img.shields.io/endpoint?url=%s)](%s)" % (quote(raw_url(repo, path), safe=""), link)
 def big_skill(target):   # a SKILL.md past the read limit: the skills section is read in part
     open(os.path.join(target, "skills", "demo", "SKILL.md"), "a").write("x" * 250000 + "\n")
 def bad_mcp(target):     # an .mcp.json that is not JSON: the mcp_servers section failed
     open(os.path.join(target, ".mcp.json"), "w").write("{not json")
-for case, setup, state, colour in (("read", None, "read in full", "brightgreen"), ("partial", big_skill, "partly read", "yellow"), ("failed", bad_mcp, "something unread", "red")):
-    b = run("badge-" + case, extra=("--facts",), fake_body=NO_CLAUDE, setup=setup)
-    msg = "1.0.0%20%C2%B7%20" + state.replace(" ", "%20")
-    want_url = "https://img.shields.io/badge/neckbeard-" + msg + "-" + colour + "?logo=" + LOGO
-    chk("badge: " + case + " reads " + state + ", " + colour, (b["rc"], badge_of(b).startswith("[![neckbeard: 1.0.0 \u00b7 " + state + "](" + want_url + ")]")), (0, True))
-    sec_ = b["text"].split("## What it adds\n", 1)[1].split("\nLoad timing is", 1)[0]
-    summ_ = "".join(l for l in sec_.split("\n") if l.startswith("<details><summary>"))   # the legend line holds all three markers
-    word_ = "something unread" if "\U0001F534" in summ_ else "partly read" if "\U0001F7E1" in summ_ else "read in full"
-    chk("badge: " + case + ": the badge word equals the overall read state of the cards in the report it wrote", (state, word_, len(re.findall(r"<details><summary>[\U0001F7E2\U0001F7E1\U0001F534] <b>", sec_))), (state, state, 5))   # the sixth, State it may leave, shows a square
-    other_ = "\n".join(l for l in sec_.split("\n") if "<b>State it may leave</b>" not in l)
-    chk("badge: " + case + ": no card but State it may leave holds a judgement square (\U0001F7E9\U0001F7E8\U0001F7E7\U0001F7E5)", [q in other_ for q in "\U0001F7E9\U0001F7E8\U0001F7E7\U0001F7E5"], [False] * 4)
-# inventory cannot yield a read hooks section with an untraced injected text (it marks that section partial), so the hsec
-# rule that changes the badge word is shown here instead: vet's word is whatever `tools/part1 --read-state` prints, never its own
-FAKE_P1 = ("if __name__ == '__main__':\n    import sys\n    if sys.argv[1] == '--read-state':\n        print('%s')\n        sys.exit(0)\n"
-           "    print('## What it adds\\n\\n<details><summary>\\U0001F7E2 <b>Injects</b></summary>\\n\\n- x\\n\\n</details>\\n')\n")
-for word_, colour_ in (("something unread", "red"), ("partly read", "yellow"), ("read in full", "brightgreen")):
-    r = vet_with_tool("part1", REAL_PART1 + FAKE_P1 % word_, extra=("--facts",), fake_body=NO_CLAUDE)
-    chk("badge: vet takes the word from `tools/part1 --read-state` (" + word_ + "), whatever the cards say",
-        (r["rc"], "neckbeard: 1.0.0 \u00b7 " + word_ + "](" in badge_of(r), "-" + colour_ + "?logo=" in badge_of(r)), (0, True, True))
-vet_src = open(VET, encoding="utf-8").read()
-chk("badge: tools/vet computes no state from read_status itself: it holds neither `not-applicable` nor `\"failed\"`, and takes the word from tools/part1 --read-state", ("not-applicable" in vet_src, '"failed"' in vet_src, "--read-state" in vet_src), (False, False, True))
-chk("badge: linked to OUT's path as given", badge_of(b).endswith("](" + b["outpath"] + ")"), True)
-tmp = tempfile.mkdtemp()
-try:
-    os.makedirs(os.path.join(tmp, ".claude-plugin"))
-    json.dump({"name": "demo", "version": "1.0.0"}, open(os.path.join(tmp, ".claude-plugin", "plugin.json"), "w"))
-    rel = subprocess.run([VET, ".", "docs/neckbeard-report.md", "--facts"], cwd=tmp, capture_output=True, text=True)
-    odd = subprocess.run([VET, ".", "my docs/r(1).md", "--facts"], cwd=tmp, capture_output=True, text=True)
-    chk("badge: spaces and parens in OUT are escaped in the link", (odd.returncode, odd.stdout.rstrip("\n").endswith("](my%20docs/r%281%29.md)")), (0, True))
-    chk("badge: a relative OUT stays relative in the link", (rel.returncode, rel.stdout.rstrip("\n").endswith("](docs/neckbeard-report.md)")), (0, True))
-finally:
-    shutil.rmtree(tmp)
-chk("badge: the report path line moved to stderr", ("vet: facts report " in b["stdout"], "vet: facts report " in b["out"]), (False, True))
-b = run("badge-escape", extra=("--facts",), fake_body=NO_CLAUDE, version="1.2.3-rc_1")
-chk("badge: a version 1.2.3-rc_1 is escaped 1.2.3--rc__1", "badge/neckbeard-1.2.3--rc__1%20%C2%B7%20read%20in%20full-brightgreen?logo=" in badge_of(b), True)
-chk("badge: the judged path prints no badge", "img.shields.io" in run("badge-judged")["stdout"], False)
+def init(folder, origin=None):
+    os.makedirs(folder, exist_ok=True)
+    subprocess.run(["git", "init", "-q"], cwd=folder, check=True, env=PLAIN)
+    if origin:
+        subprocess.run(["git", "remote", "add", "origin", origin], cwd=folder, check=True, env=PLAIN)
+def badge_run(out="docs/x.md", git=True, origin=None, repo=None, gallery=None, setup=None, version="1.0.0"):
+    """vet --facts on a made plugin. OUT is relative to the target, or to a second repository when GALLERY (its origin, or "") is set."""
+    tmp = tempfile.mkdtemp()
+    try:
+        target = os.path.join(tmp, "demo")
+        os.makedirs(os.path.join(target, ".claude-plugin")); os.makedirs(os.path.join(target, "skills", "demo"))
+        json.dump({"name": "demo", "version": version}, open(os.path.join(target, ".claude-plugin", "plugin.json"), "w"))
+        open(os.path.join(target, "skills", "demo", "SKILL.md"), "w").write("---\nname: demo\ndescription: A demo skill.\n---\n\nAlways run the tests before you commit.\n")
+        if setup: setup(target)
+        if git: init(target, origin)
+        base = target
+        if gallery is not None:
+            base = os.path.join(tmp, "gallery"); init(base, gallery or None)
+        given = out
+        if gallery is not None: given = os.path.join(base, out)
+        env = dict(PLAIN, HOME=tmp, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        p = subprocess.run([VET, target, given, "--facts", *(["--repo", repo] if repo else [])], cwd=target, env=env, capture_output=True, text=True)
+        full = os.path.join(target, given)
+        beside = os.path.join(os.path.dirname(full), "neckbeard-badge.json")
+        read = lambda f, mode="rb": open(f, mode).read() if os.path.isfile(f) else None
+        lines = [l for l in p.stdout.split("\n") if l.strip()]
+        return {"rc": p.returncode, "line": lines[-1] if lines else "", "stdout": p.stdout, "err": p.stderr, "given": given,
+                "json": read(beside), "report": (read(full) or b"").decode()}
+    finally:
+        shutil.rmtree(tmp)
+hints = lambda r: [l for l in r["err"].split("\n") if "neckbeard-badge.json" in l]
+
+one = badge_run()
+two = badge_run(version="2.0.0", setup=bad_mcp)
+chk("badge 1: neckbeard-badge.json beside OUT holds the five keys, logoSvg the raw SVG", (one["rc"], one["json"], SVG.startswith("<svg")), (0, BADGE_JSON, True))
+chk("badge 1: another version and read state give the same bytes", (two["rc"], two["json"] == one["json"] is not None), (0, True))
+
+r = badge_run(origin="https://github.com/o/r-dev.git", repo="https://github.com/o/r")
+chk("badge 2: --repo in the target's own repo gives the endpoint line, whatever origin says", (r["rc"], r["line"]), (0, endpoint_line("o/r", "docs/neckbeard-badge.json", "docs/x.md")))
+chk("badge 2: and one stderr line says commit, push and public", (len(hints(r)), all(w in " ".join(hints(r)) for w in ("commit", "push", "public"))), (1, True))
+r = badge_run(out="plugins/p/docs/x.md", repo="https://github.com/o/r")
+chk("badge 2: a nested report's JSON path is relative to the repository root", r["line"], endpoint_line("o/r", "plugins/p/docs/neckbeard-badge.json", "plugins/p/docs/x.md"))
+r = badge_run(out="reports/x.md", repo="https://github.com/o/r", gallery="git@github.com:g/h.git")
+chk("badge 2: a report written into another repository uses that repository's origin, not --repo", r["line"], endpoint_line("g/h", "reports/neckbeard-badge.json", r["given"]))
+for form in ("https://github.com/o/r", "https://github.com/o/r.git", "git@github.com:o/r.git", "ssh://git@github.com/o/r.git"):
+    r = badge_run(origin=form)
+    chk("badge 2: with no --repo, origin " + form + " gives the endpoint line", r["line"], endpoint_line("o/r", "docs/neckbeard-badge.json", "docs/x.md"))
+for what, kw in (("a missing origin", {}), ("a non-GitHub origin", {"origin": "https://gitlab.com/o/r.git"}),
+                 ("OUT outside any git worktree", {"git": False, "repo": "https://github.com/o/r"}),
+                 ("another repository with no origin", {"out": "x.md", "gallery": "", "repo": "https://github.com/o/r"})):
+    r = badge_run(**kw)
+    link = r["given"]
+    chk("badge 2: " + what + ": the static blue line, alt 'neckbeard report'", (r["rc"], r["line"]), (0, static_line(link)))
+    chk("badge 2: " + what + ": one stderr line names the endpoint form", (len(hints(r)), "img.shields.io/endpoint?url=" in " ".join(hints(r)), "<owner>" in " ".join(hints(r))), (1, True, True))
+
+def names_local(target):   # a rule that quotes the target's own path: the facts report is refused
+    open(os.path.join(target, "skills", "demo", "SKILL.md"), "a").write("Always read %s/notes before you commit.\n" % os.path.realpath(target))
+r = badge_run(setup=names_local)
+chk("badge: a refused report leaves no JSON and prints no badge", (r["rc"] != 0, "local path" in r["err"], r["json"], "img.shields.io" in r["stdout"]), (True, True, None, False))
+
+whole, partial, failed = badge_run(), badge_run(setup=big_skill), badge_run(setup=bad_mcp)
+chk("badge 3: partly read and something unread give the line and JSON of read in full",
+    ([x["line"] for x in (partial, failed)], [x["json"] == whole["json"] is not None for x in (partial, failed)]), ([whole["line"]] * 2, [True] * 2))
+chk("badge 3: the report header still names the date, the plugin's version and neckbeard's",
+    all(re.fullmatch(r"`\d{4}-\d\d-\d\d` · demo 1\.0\.0 · made by neckbeard " + re.escape(NBV), x["report"].split("\n")[2]) for x in (whole, partial, failed)), True)
+
+r = badge_run(out="my docs/r(1).md", git=False)
+chk("badge: spaces and parens in OUT are escaped in the link", r["line"], static_line("my%20docs/r%281%29.md"))
+chk("badge: the report path line goes to stderr", ("vet: facts report " in r["stdout"], "vet: facts report " in r["err"]), (False, True))
+chk("badge: the judged path prints no badge and writes no JSON", "img.shields.io" in run("badge-judged")["stdout"], False)
 
 # 11. make report-check: the tagged report must name the tagged version
 def report_check(report_version, tag_after=False, at="`v1.2.0`", old=False, tagged=True):
@@ -336,7 +374,9 @@ def report_check(report_version, tag_after=False, at="`v1.2.0`", old=False, tagg
         for d in (".claude-plugin", "docs", "tools"):
             os.makedirs(os.path.join(tmp, d))
         shutil.copy(os.path.join(NB, "Makefile"), tmp)
-        shutil.copy(VET, os.path.join(tmp, "tools", "vet"))
+        for tool in ("vet", "badge", "badge-logo"):
+            if os.path.exists(os.path.join(HERE, tool)): shutil.copy(os.path.join(HERE, tool), os.path.join(tmp, "tools", tool))
+        if os.path.exists(os.path.join(HERE, "badge")): subprocess.run([os.path.join(tmp, "tools", "badge"), "json", os.path.join(tmp, "docs", "neckbeard-badge.json")], check=True)
         json.dump({"name": "demo", "version": "1.2.0"}, open(os.path.join(tmp, ".claude-plugin", "plugin.json"), "w"))
         open(os.path.join(tmp, "docs", "neckbeard-report.md"), "w", encoding="utf-8").write(
             ("# \U0001F50D demo\n\n`2026-11-12` \u00b7 demo %s @ %s \u00b7 made by neckbeard 2.0.0\n" if not old else "# \U0001F50D demo %s \u00b7 what it adds\n\n`2026-11-12` \u00b7 neckbeard 1.17.0 \u00b7 demo %s @ %s\n") % ((report_version, at) if not old else (report_version, report_version, at)))
@@ -364,13 +404,13 @@ release = makefile.split("\nrelease:", 1)[1].split("\ndeploy:", 1)[0]
 chk("release runs report-check, on the tag or on HEAD when there is no tag yet, before tools/release-push, and stops when it fails",
     (len(re.findall(r"report-check( REF=HEAD)? \|\| \{ [^}]*exit 1; \}", release)), release.find("report-check") < release.find("tools/release-push") != -1), (2, True))
 readme = open(os.path.join(NB, "README.md"), encoding="utf-8").read()
-chk("README: the neckbeard badge links the published report, with the logo the code uses", ("[![neckbeard: " in readme, "](docs/neckbeard-report.md)" in readme, "logo=" + LOGO in readme), (True, True, True))
+chk("README: the neckbeard badge is the endpoint line for this repo, linked to the published report",
+    endpoint_line("jerrydboonstra/neckbeard", "docs/neckbeard-badge.json", "docs/neckbeard-report.md") in readme.split("\n")[4], True)
+committed = os.path.join(NB, "docs", "neckbeard-badge.json")
+chk("docs/neckbeard-badge.json holds what vet writes", os.path.isfile(committed) and open(committed, "rb").read(), BADGE_JSON)
 badge_line = readme.split("\n")[4]
-chk("README line 5: badges read CI, license, release, CodeQL, neckbeard", [re.sub(r":.*", "", a) for a in re.findall(r"\[!\[([^\]]*)\]", badge_line)], ["CI", "license", "release", "CodeQL", "neckbeard"])
+chk("README line 5: badges read CI, license, release, CodeQL, neckbeard", [re.sub(r":.*", "", a) for a in re.findall(r"\[!\[([^\]]*)\]", badge_line)], ["CI", "license", "release", "CodeQL", "neckbeard report"])
 chk("the logo is URL-encoded: none of + & # ( ) [ ] = or a space raw", [c for c in "+&#()[]= " if c in LOGO], [])
-b = run("badge-precedence", extra=("--facts",), fake_body=NO_CLAUDE, setup=lambda t: (big_skill(t), bad_mcp(t)))
-chk("badge: a partial and a failed section give red, not yellow", "-red?logo=" in badge_of(b), True)
-
 # 12. the header's label names what was read: "+ uncommitted changes" on a dirty checkout, the tag under --release-tag
 def dirty(target):   # a commit, then a tracked file changed after it
     for c in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x"]):
@@ -410,5 +450,43 @@ chk("--release-tag with a backtick, a slash, a space or a newline: a usage error
 chk("--release-tag with no value or an empty one: a usage error", [subprocess.run([VET, ".", "/dev/null", "--facts", "--release-tag", *a], capture_output=True, text=True).returncode for a in ([], [""])], [2, 2])
 report = makefile.split("\nreport:", 1)[1].split("\nreport-check:", 1)[0]
 chk("make report passes --release-tag v$(VERSION)", "--release-tag v$(VERSION)" in report, True)
+
+# 13. make report on a copy of this repo: README line 5 and the JSON follow vet, and report-check holds the JSON
+tmp = tempfile.mkdtemp()
+try:
+    copy = os.path.join(tmp, "repo")
+    names = subprocess.run(["git", "ls-files", "-z", "-co", "--exclude-standard"], cwd=NB, capture_output=True, check=True, env=PLAIN).stdout.decode().split("\0")
+    for name in filter(None, names):
+        src = os.path.join(NB, name)
+        if os.path.isfile(src) and name != "docs/neckbeard-badge.json":
+            os.makedirs(os.path.dirname(os.path.join(copy, name)), exist_ok=True)
+            shutil.copy(src, os.path.join(copy, name))
+    before = open(os.path.join(copy, "README.md"), encoding="utf-8").read().split("\n")
+    before[4] = re.sub(r"\[!\[neckbeard[^\]]*\]\([^()\s]*\)\]\(docs/neckbeard-report\.md\)", "[![neckbeard: old](https://img.shields.io/badge/old)](docs/neckbeard-report.md)", before[4])
+    open(os.path.join(copy, "README.md"), "w", encoding="utf-8").write("\n".join(before))
+    env = {k: v for k, v in PLAIN.items() if k not in ("MAKELEVEL", "MAKEFLAGS", "MFLAGS")}
+    env.update(HOME=tmp, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    def sh(*cmd): return subprocess.run(list(cmd), cwd=copy, env=env, capture_output=True, text=True)
+    def commit(): sh("git", "add", "-A"); sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x")
+    sh("git", "init", "-q"); commit()
+    made = sh("make", "--no-print-directory", "report")
+    line = endpoint_line("jerrydboonstra/neckbeard", "docs/neckbeard-badge.json", "docs/neckbeard-report.md")
+    after = open(os.path.join(copy, "README.md"), encoding="utf-8").read().split("\n")[4]
+    chk("badge 4: make report rewrites README line 5's neckbeard badge to the endpoint line and keeps the other four", (made.returncode, after), (0, before[4][:before[4].find("[![neckbeard")] + line))
+    chk("badge 4: vet's badge line is make report's last output", made.stdout.rstrip("\n").split("\n")[-1], line)
+    path = os.path.join(copy, "docs", "neckbeard-badge.json")
+    chk("badge 4: docs/neckbeard-badge.json exists and is not ignored", (os.path.isfile(path), sh("git", "check-ignore", "docs/neckbeard-badge.json").returncode), (True, 1))
+    commit()
+    ok = sh("make", "--no-print-directory", "report-check", "REF=HEAD")
+    chk("badge 4: report-check passes on what make report wrote", (ok.returncode, ok.stdout[-300:] + ok.stderr[-300:] if ok.returncode else ""), (0, ""))
+    if os.path.isfile(path):
+        open(path, "a").write("\n"); commit()
+        bad = sh("make", "--no-print-directory", "report-check", "REF=HEAD")
+        chk("badge 4: report-check fails on a changed JSON", (bad.returncode != 0, "neckbeard-badge.json" in bad.stdout + bad.stderr), (True, True))
+        os.remove(path); commit()
+        bad = sh("make", "--no-print-directory", "report-check", "REF=HEAD")
+        chk("badge 4: report-check fails on a missing JSON", (bad.returncode != 0, "neckbeard-badge.json" in bad.stdout + bad.stderr), (True, True))
+finally:
+    shutil.rmtree(tmp)
 
 sys.exit(vet_harness.summary("test_vet"))
