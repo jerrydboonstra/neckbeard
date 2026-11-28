@@ -182,13 +182,15 @@ chk("every relative link in its README names a file in it", (bool(links), [t for
 sample = os.path.join(tmp, "sample")
 put(sample, ".claude-plugin/plugin.json", '{"name": "sample", "version": "0.1.0"}\n')
 put(sample, "skills/hello/SKILL.md", "---\nname: hello\ndescription: Says hello.\n---\n\nAlways say hello first.\n")
-reports = []
+reports, badges = [], []
 for i, checkout in enumerate((full, tree)):
     out_path = os.path.join(tmp, f"out{i}", "report.md")
     if os.path.isfile(os.path.join(checkout, "tools", "vet")):
-        subprocess.run([os.path.join(checkout, "tools", "vet"), sample, out_path, "--facts"], capture_output=True, text=True, timeout=300)
+        r = subprocess.run([os.path.join(checkout, "tools", "vet"), sample, out_path, "--facts"], capture_output=True, text=True, timeout=300)
+        badges.append(r.stdout.replace(out_path, "OUT"))
     text = open(out_path, encoding="utf-8").read() if os.path.exists(out_path) else f"no report from {i}"
     reports.append(re.sub(r"`\d{4}-\d{2}-\d{2}`", "`DATE`", text))
+chk("and prints the same badge line from both", (len(badges), badges[0].startswith("[![neckbeard report]("), badges[-1] == badges[0]), (2, True, True))
 chk("tools/vet --facts writes the same report from the slim tree as from the full repo, the date aside", reports[1] == reports[0] and reports[0].startswith("# "), True)
 
 if shutil.which("claude"):

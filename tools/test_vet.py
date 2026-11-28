@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """tools/vet, the headless gallery method, run end to end against a fake `claude`: the --units prototype, part 1, the
-report checks, --facts, --reader, the badge and report-check. The judge and login checks are in tools/test_vet_judge.py;
+report checks, --facts, --reader and report-check (the badge is tools/test_badge.py). The judge and login checks are in tools/test_vet_judge.py;
 the fake `claude` and the helpers both share are in tools/vet_harness.py.
 
     python3 tools/test_vet.py
@@ -283,51 +283,7 @@ try:
 finally:
     shutil.rmtree(tmp)
 
-# 10. the badge line: stdout's last line when --facts writes OUT
-LOGO = open(os.path.join(HERE, "badge-logo"), encoding="utf-8").read().strip()
-def badge_of(res):
-    lines = [l for l in res["stdout"].split("\n") if l.strip()]
-    return lines[-1] if lines else ""
-def big_skill(target):   # a SKILL.md past the read limit: the skills section is read in part
-    open(os.path.join(target, "skills", "demo", "SKILL.md"), "a").write("x" * 250000 + "\n")
-def bad_mcp(target):     # an .mcp.json that is not JSON: the mcp_servers section failed
-    open(os.path.join(target, ".mcp.json"), "w").write("{not json")
-for case, setup, state, colour in (("read", None, "read in full", "brightgreen"), ("partial", big_skill, "partly read", "yellow"), ("failed", bad_mcp, "something unread", "red")):
-    b = run("badge-" + case, extra=("--facts",), fake_body=NO_CLAUDE, setup=setup)
-    msg = "1.0.0%20%C2%B7%20" + state.replace(" ", "%20")
-    want_url = "https://img.shields.io/badge/neckbeard-" + msg + "-" + colour + "?logo=" + LOGO
-    chk("badge: " + case + " reads " + state + ", " + colour, (b["rc"], badge_of(b).startswith("[![neckbeard: 1.0.0 \u00b7 " + state + "](" + want_url + ")]")), (0, True))
-    sec_ = b["text"].split("## What it adds\n", 1)[1].split("\nLoad timing is", 1)[0]
-    summ_ = "".join(l for l in sec_.split("\n") if l.startswith("<details><summary>"))   # the legend line holds all three markers
-    word_ = "something unread" if "\U0001F534" in summ_ else "partly read" if "\U0001F7E1" in summ_ else "read in full"
-    chk("badge: " + case + ": the badge word equals the overall read state of the cards in the report it wrote", (state, word_, len(re.findall(r"<details><summary>[\U0001F7E2\U0001F7E1\U0001F534] <b>", sec_))), (state, state, 5))   # the sixth, State it may leave, shows a square
-    other_ = "\n".join(l for l in sec_.split("\n") if "<b>State it may leave</b>" not in l)
-    chk("badge: " + case + ": no card but State it may leave holds a judgement square (\U0001F7E9\U0001F7E8\U0001F7E7\U0001F7E5)", [q in other_ for q in "\U0001F7E9\U0001F7E8\U0001F7E7\U0001F7E5"], [False] * 4)
-# inventory cannot yield a read hooks section with an untraced injected text (it marks that section partial), so the hsec
-# rule that changes the badge word is shown here instead: vet's word is whatever `tools/part1 --read-state` prints, never its own
-FAKE_P1 = ("if __name__ == '__main__':\n    import sys\n    if sys.argv[1] == '--read-state':\n        print('%s')\n        sys.exit(0)\n"
-           "    print('## What it adds\\n\\n<details><summary>\\U0001F7E2 <b>Injects</b></summary>\\n\\n- x\\n\\n</details>\\n')\n")
-for word_, colour_ in (("something unread", "red"), ("partly read", "yellow"), ("read in full", "brightgreen")):
-    r = vet_with_tool("part1", REAL_PART1 + FAKE_P1 % word_, extra=("--facts",), fake_body=NO_CLAUDE)
-    chk("badge: vet takes the word from `tools/part1 --read-state` (" + word_ + "), whatever the cards say",
-        (r["rc"], "neckbeard: 1.0.0 \u00b7 " + word_ + "](" in badge_of(r), "-" + colour_ + "?logo=" in badge_of(r)), (0, True, True))
-vet_src = open(VET, encoding="utf-8").read()
-chk("badge: tools/vet computes no state from read_status itself: it holds neither `not-applicable` nor `\"failed\"`, and takes the word from tools/part1 --read-state", ("not-applicable" in vet_src, '"failed"' in vet_src, "--read-state" in vet_src), (False, False, True))
-chk("badge: linked to OUT's path as given", badge_of(b).endswith("](" + b["outpath"] + ")"), True)
-tmp = tempfile.mkdtemp()
-try:
-    os.makedirs(os.path.join(tmp, ".claude-plugin"))
-    json.dump({"name": "demo", "version": "1.0.0"}, open(os.path.join(tmp, ".claude-plugin", "plugin.json"), "w"))
-    rel = subprocess.run([VET, ".", "docs/neckbeard-report.md", "--facts"], cwd=tmp, capture_output=True, text=True)
-    odd = subprocess.run([VET, ".", "my docs/r(1).md", "--facts"], cwd=tmp, capture_output=True, text=True)
-    chk("badge: spaces and parens in OUT are escaped in the link", (odd.returncode, odd.stdout.rstrip("\n").endswith("](my%20docs/r%281%29.md)")), (0, True))
-    chk("badge: a relative OUT stays relative in the link", (rel.returncode, rel.stdout.rstrip("\n").endswith("](docs/neckbeard-report.md)")), (0, True))
-finally:
-    shutil.rmtree(tmp)
-chk("badge: the report path line moved to stderr", ("vet: facts report " in b["stdout"], "vet: facts report " in b["out"]), (False, True))
-b = run("badge-escape", extra=("--facts",), fake_body=NO_CLAUDE, version="1.2.3-rc_1")
-chk("badge: a version 1.2.3-rc_1 is escaped 1.2.3--rc__1", "badge/neckbeard-1.2.3--rc__1%20%C2%B7%20read%20in%20full-brightgreen?logo=" in badge_of(b), True)
-chk("badge: the judged path prints no badge", "img.shields.io" in run("badge-judged")["stdout"], False)
+# 10. the badge line and its JSON file: tools/test_badge.py.
 
 # 11. make report-check: the tagged report must name the tagged version
 def report_check(report_version, tag_after=False, at="`v1.2.0`", old=False, tagged=True):
@@ -336,7 +292,9 @@ def report_check(report_version, tag_after=False, at="`v1.2.0`", old=False, tagg
         for d in (".claude-plugin", "docs", "tools"):
             os.makedirs(os.path.join(tmp, d))
         shutil.copy(os.path.join(NB, "Makefile"), tmp)
-        shutil.copy(VET, os.path.join(tmp, "tools", "vet"))
+        for tool in ("vet", "badge", "badge-logo"):
+            if os.path.exists(os.path.join(HERE, tool)): shutil.copy(os.path.join(HERE, tool), os.path.join(tmp, "tools", tool))
+        if os.path.exists(os.path.join(HERE, "badge")): subprocess.run([os.path.join(tmp, "tools", "badge"), "json", os.path.join(tmp, "docs", "neckbeard-badge.json")], check=True)
         json.dump({"name": "demo", "version": "1.2.0"}, open(os.path.join(tmp, ".claude-plugin", "plugin.json"), "w"))
         open(os.path.join(tmp, "docs", "neckbeard-report.md"), "w", encoding="utf-8").write(
             ("# \U0001F50D demo\n\n`2026-11-12` \u00b7 demo %s @ %s \u00b7 made by neckbeard 2.0.0\n" if not old else "# \U0001F50D demo %s \u00b7 what it adds\n\n`2026-11-12` \u00b7 neckbeard 1.17.0 \u00b7 demo %s @ %s\n") % ((report_version, at) if not old else (report_version, report_version, at)))
@@ -364,13 +322,8 @@ release = makefile.split("\nrelease:", 1)[1].split("\ndeploy:", 1)[0]
 chk("release runs report-check, on the tag or on HEAD when there is no tag yet, before tools/release-push, and stops when it fails",
     (len(re.findall(r"report-check( REF=HEAD)? \|\| \{ [^}]*exit 1; \}", release)), release.find("report-check") < release.find("tools/release-push") != -1), (2, True))
 readme = open(os.path.join(NB, "README.md"), encoding="utf-8").read()
-chk("README: the neckbeard badge links the published report, with the logo the code uses", ("[![neckbeard: " in readme, "](docs/neckbeard-report.md)" in readme, "logo=" + LOGO in readme), (True, True, True))
 badge_line = readme.split("\n")[4]
-chk("README line 5: badges read CI, license, release, CodeQL, neckbeard", [re.sub(r":.*", "", a) for a in re.findall(r"\[!\[([^\]]*)\]", badge_line)], ["CI", "license", "release", "CodeQL", "neckbeard"])
-chk("the logo is URL-encoded: none of + & # ( ) [ ] = or a space raw", [c for c in "+&#()[]= " if c in LOGO], [])
-b = run("badge-precedence", extra=("--facts",), fake_body=NO_CLAUDE, setup=lambda t: (big_skill(t), bad_mcp(t)))
-chk("badge: a partial and a failed section give red, not yellow", "-red?logo=" in badge_of(b), True)
-
+chk("README line 5: badges read CI, license, release, CodeQL, neckbeard", [re.sub(r":.*", "", a) for a in re.findall(r"\[!\[([^\]]*)\]", badge_line)], ["CI", "license", "release", "CodeQL", "neckbeard report"])
 # 12. the header's label names what was read: "+ uncommitted changes" on a dirty checkout, the tag under --release-tag
 def dirty(target):   # a commit, then a tracked file changed after it
     for c in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x"]):

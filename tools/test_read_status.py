@@ -355,8 +355,9 @@ check("DF 6. this repo's own tree: every section read or not-applicable, declare
 _out7 = Path(tempfile.mkdtemp(prefix="read-status-vet-")); TEMPS.append(_out7)
 _r7 = subprocess.run([str(ROOT / "tools" / "vet"), str(ROOT), str(_out7 / "r.md"), "--facts"], capture_output=True, text=True,
                      env={"PATH": os.environ["PATH"], "HOME": EMPTY})
-check("DF 6. tools/vet --facts on this repo: the badge line says read in full",
-      _r7.returncode == 0 and "read in full" in (_r7.stdout.strip().splitlines() or [""])[-1], (_r7.stdout[-300:] + _r7.stderr[-300:]))
+check("DF 6. tools/vet --facts on this repo: the badge line is the 'neckbeard | report' one, with no read state",
+      _r7.returncode == 0 and (_r7.stdout.strip().splitlines() or [""])[-1].startswith("[![neckbeard report](https://img.shields.io/badge/neckbeard-report-blue?logo="),
+      (_r7.stdout[-300:] + _r7.stderr[-300:]))
 
 
 SITES = {

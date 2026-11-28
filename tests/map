@@ -21,8 +21,9 @@ skills/neckbeard/mcp_live.py test_mcp_live test_selfcheck test_read_status test_
 skills/neckbeard/selfcheck.py test_selfcheck test_mutate_selfcheck test_slim
 skills/neckbeard/SKILL.md test_carrying_cost test_selfcheck test_vet test_vet_judge test_vet_stability test_mcp_live test_skill_budget test_skill_md test_slim
 # Tools
-tools/vet test_vet test_vet_judge test_vet_session test_vet_stability test_vet_report test_vet_layers test_carrying_cost test_slim test_vet_target_git
-tools/badge-logo test_vet test_vet_judge test_slim
+tools/vet test_vet test_vet_judge test_vet_session test_vet_stability test_vet_report test_vet_layers test_carrying_cost test_slim test_vet_target_git test_read_status test_badge
+tools/badge test_vet test_vet_judge test_read_status test_slim test_vet_target_git test_badge
+tools/badge-logo test_vet test_vet_judge test_slim test_read_status test_badge
 tools/part1 test_part1 test_part1_cards test_summary test_vet test_vet_session test_mcp_live test_hook_inline_require test_positions_layer test_mod_inventory test_vet_layers test_skill_md test_slim test_state_card
 tools/cards.py test_part1_cards test_summary test_part1 test_vet test_vet_session test_mcp_live test_positions_layer test_vet_layers test_slim test_state_card
 tools/summary test_summary test_vet_layers test_vet_session test_skill_md test_slim test_state_card
@@ -81,28 +82,30 @@ tools/fixtures/read-status/** test_read_status test_hook_echo test_hook_inline_r
 tools/test_test_parallel.py test_test_parallel
 tools/test_units.py test_units
 tools/test_carrying_cost.py test_carrying_cost
+tools/test_badge.py test_badge test_layout
 tools/test_vet.py test_vet test_layout
 tools/test_vet_judge.py test_vet_judge
-tools/vet_harness.py test_vet test_vet_judge test_vet_session test_vet_report test_vet_layers
+tools/vet_harness.py test_vet test_vet_judge test_vet_session test_vet_report test_vet_layers test_badge
 tools/test_vet_stability.py test_vet_stability
 tools/test_vet_session.py test_vet_session test_layout
 tests/map test_test_parallel
 # Manifests, docs and the rest
 .claude-plugin/** test_selfcheck test_vet test_vet_session test_vet_judge test_deploy test_slim
-Makefile test_deploy test_release test_vet test_vet_judge test_make_hooks test_guard test_slim
+Makefile test_deploy test_release test_vet test_vet_judge test_make_hooks test_guard test_slim test_badge
+docs/neckbeard-badge.json test_badge
 docs/** test_vet test_vet_judge test_readme
 docs/publish-your-report.md test_layout test_readme
 .claude-plugin/icon.png test_layout test_slim
 .claude-plugin/plugin.json test_layout test_slim
 examples/** test_selfcheck test_vet test_vet_judge test_vet_stability test_readme test_slim
 CHANGELOG.md test_selfcheck
-README.md test_selfcheck test_deploy test_readme test_excerpts test_vet test_slim
+README.md test_selfcheck test_deploy test_readme test_excerpts test_vet test_slim test_badge
 CONTRIBUTING.md test_layout
 CASE-STUDIES.md test_layout test_readme
 SECURITY.md test_layout test_readme test_slim
 ATTRIBUTION.md test_layout test_readme
 LICENSE test_layout test_slim
-.gitignore test_layout
+.gitignore test_layout test_badge
 .github/** test_layout
 assets/** test_layout test_slim
 tools/test_nested_plugin.py test_nested_plugin
