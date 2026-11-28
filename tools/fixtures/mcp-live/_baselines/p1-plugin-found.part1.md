@@ -1,6 +1,6 @@
 ## What it adds
 
-🟢 read in full · 🟡 partly read · 🔴 something unread
+🟢 read in full · 🟡 partly read · 🔴 something unread · the State card shows its summary row's colour
 
 <details><summary>🟢 <b>Injects</b> · 2 skills · ~375 tokens on demand · ~22 chars of skill descriptions every session · hook text read in full</summary>
 
@@ -32,7 +32,7 @@
 
 </details>
 
-<details><summary>🟢 <b>State it may leave</b> · 2 files that may write state</summary>
+<details><summary>🟧 <b>State it may leave</b> · 2 files that may write state</summary>
 
 - Persistence candidates:
   - hooks/run.sh

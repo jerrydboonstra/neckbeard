@@ -81,9 +81,10 @@ def state_of(entry):
 every = sorted(f[: -len(".dossier.json")] for f in os.listdir(FX) if f.endswith(".dossier.json") and f != "old-dossier.dossier.json")
 
 # ---------------------------------------------------------------- part1-colour-rules: collapsible cards with a read marker and a gist
-LEGEND = "\U0001F7E2 read in full \u00b7 \U0001F7E1 partly read \u00b7 \U0001F534 something unread"
+LEGEND = "\U0001F7E2 read in full \u00b7 \U0001F7E1 partly read \u00b7 \U0001F534 something unread \u00b7 the State card shows its summary row's colour"
 G, Y, R = "\U0001F7E2", "\U0001F7E1", "\U0001F534"
-SUMMARY = re.compile(r"^<details><summary>(" + G + "|" + Y + "|" + R + r") <b>(.*?)</b>(?: \u00b7 (.*))?</summary>$")
+SQUARE = "\U0001F7E9|\U0001F7E8|\U0001F7E7"   # the State card's marker is its summary row's colour (tools/test_state_card.py)
+SUMMARY = re.compile(r"^<details><summary>(" + G + "|" + Y + "|" + R + "|" + SQUARE + r") <b>(.*?)</b>(?: \u00b7 (.*))?</summary>$")
 
 
 def cards(out):
@@ -101,8 +102,16 @@ def cards(out):
     return got
 
 
+def read_marker(c):
+    """A card's read state as a marker: its own, or for the State card, whose marker is a colour, what its gist says."""
+    if c[1] != "State it may leave":
+        return c[0]
+    gist_ = c[2] or ""
+    return R if gist_.endswith("(something unread)") else Y if gist_.endswith("(partly read)") else G
+
+
 def markers(out):
-    return [c[0] for c in cards(out)]
+    return [read_marker(c) for c in cards(out)]
 
 
 def card_gist(out, name):
@@ -136,7 +145,7 @@ chk("CR1. no agents, no MCP servers and no marketplace read as words in the gist
     and (card_gist(none_out, "Source") or "").endswith("\u00b7 no marketplace"), [card_gist(none_out, n) for n in HEADINGS])
 cap_out = render(fx("persist-capped"))[1]
 chk("CR1. a long persistence list adds `\u00b7 <k> named` (the paths the card lists), and leaves it out when it lists them all",
-    card_gist(cap_out, "State it may leave") == "18 files that may write state \u00b7 10 named"
+    card_gist(cap_out, "State it may leave") == "18 files that may write state \u00b7 10 named (partly read)"
     and "named" not in (card_gist(render(fx("plugin-found"))[1], "State it may leave") or "named"), card_gist(cap_out, "State it may leave"))
 
 # Done when 2: each card's marker is the read state of its own line states, per card
@@ -157,7 +166,7 @@ for sec_, state_, card_i, mark_ in (("agents", "failed", 2, R), ("mcp_servers", 
     chk(f"CR2. plugin-found with {sec_} {state_}: only card {HEADINGS[card_i]} changes, to {mark_}",
         markers(render(p)[1]) == [mark_ if i == card_i else G for i in range(6)], markers(render(p)[1]))
 chk("CR2. a card whose every section failed has the gist `not read`; one with a read section keeps its computed gist",
-    {c[1]: c[2] for c in cards(render(fx("plugin-not-read"))[1])} == {h: "not read" for h in HEADINGS}
+    {c[1]: c[2] for c in cards(render(fx("plugin-not-read"))[1])} == {h: "not read (something unread)" if h == "State it may leave" else "not read" for h in HEADINGS}
     and (card_gist(render(fx("hooks-note"))[1], "Injects") or "").endswith("hook text something unread"), card_gist(render(fx("hooks-note"))[1], "Injects"))
 got = parse(render(fx("hooks-note"))[1])
 chk("CR2. a hooks section read with an untraced injected text: Injects' line is not read, Hooks' line follows read_status.hooks",
@@ -230,7 +239,8 @@ for what, arg, msg in (("a missing path", os.path.join(tmp(), "nope.json"), "can
     chk(f"CR5. --read-state on {what} exits 2 with part1's own message ({msg!r}), printing no word", (r.returncode, r.stdout, msg in r.stderr), (2, "", True))
 
 # Done when 7: card() is the only place card markup is written, and no judgement square sits in a facts card
-chk("CR7. a facts report's cards hold no \U0001F7E9\U0001F7E8\U0001F7E7\U0001F7E5 square", not any(sq in render(fx(f))[1] for f in every if f != "hostile" for sq in "\U0001F7E9\U0001F7E8\U0001F7E7\U0001F7E5"), "")   # hostile plants a square on purpose
+other_cards = "\n".join(l for f in every if f != "hostile" for l in render(fx(f))[1].split("\n") if "<b>State it may leave</b>" not in l)   # hostile plants a square on purpose
+chk("CR7. a facts report's cards hold no \U0001F7E9\U0001F7E8\U0001F7E7\U0001F7E5 square but the State card's marker", not any(sq in other_cards for sq in "\U0001F7E9\U0001F7E8\U0001F7E7\U0001F7E5"), "")
 found = []
 for top in ("tools", "skills"):
     for dp, dn, fn in os.walk(os.path.join(NB, top)):

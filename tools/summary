@@ -182,12 +182,11 @@ def reach(t, sec, hooks):
 
 
 def leaves(t, sec):
-    pc = t.get("persistence_candidates")
-    files = as_list(pc)
-    states = [sec("persistence_candidates")[0]] + (["failed"] if pc is not None and not isinstance(pc, list) else [])
+    colour, state = part1.leaves_state(t, sec)   # the State card's marker is this colour too
+    files = as_list(t.get("persistence_candidates"))
     if files:
-        return O, f"{many(len(files), 'file')} that may write state"
-    return finish(G, "nothing found", states)
+        return colour, f"{many(len(files), 'file')} that may write state"
+    return colour, "nothing found" + ("" if state == "read in full" else " (not read in full)")
 
 
 def live(t, sec, hooks):
