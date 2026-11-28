@@ -51,14 +51,18 @@ mutate: ## break the inventory*.py modules a few hundred ways and list the self-
 excerpts: ## rewrite the report excerpts in README.md and CASE-STUDIES.md from the reports they quote
 	$(PYTHON) tools/excerpts
 
-report: ## regenerate docs/neckbeard-report.md, neckbeard's own published report (no reader, no verdict, no model call), and print its badge line (and refresh the README excerpt of it)
-	tools/vet . docs/neckbeard-report.md --facts --release-tag v$(VERSION) --repo https://github.com/$(GITHUB_REPO)
-	@$(PYTHON) tools/excerpts >/dev/null   # the README's excerpt of this report, so the badge line stays the last output
+report: ## regenerate docs/neckbeard-report.md, neckbeard's own published report (no reader, no verdict, no model call), its badge file and README badge, and print the badge line
+	@line=$$(tools/vet . docs/neckbeard-report.md --facts --release-tag v$(VERSION) --repo https://github.com/$(GITHUB_REPO)) && \
+	  $(PYTHON) tools/badge readme README.md "$$line" && \
+	  $(PYTHON) tools/excerpts >/dev/null && \
+	  printf '%s\n' "$$line"   # the README's badge and excerpt first, so the badge line stays the last output
 
-report-check: ## fail unless the report in the tagged tree names the tagged version (a tag set before the report commit is refused); REF=HEAD checks the tree before the tag exists
+report-check: ## fail unless the report in the tagged tree names the tagged version and its badge file is vet's (a tag set before the report commit is refused); REF=HEAD checks the tree before the tag exists
 	@if [ -z "$(REF)" ]; then git rev-parse -q --verify "refs/tags/v$(VERSION)" >/dev/null || { echo "report-check: no tag v$(VERSION)"; exit 1; }; fi
 	@d=$$(mktemp -d) && trap '[ -n "$$d" ] && rm -rf "$$d"' EXIT && git archive "$(or $(REF),v$(VERSION))" | tar -x -C "$$d" && \
 	  tools/vet --check "$$d/docs/neckbeard-report.md" "$$d" && \
+	  $(PYTHON) tools/badge json "$$d/badge.expected" && \
+	  { cmp -s "$$d/badge.expected" "$$d/docs/neckbeard-badge.json" || { echo "report-check: docs/neckbeard-badge.json is missing or is not what tools/vet writes; make report and commit it"; exit 1; }; } && \
 	  { grep -E '^`[0-9]{4}-[0-9]{2}-[0-9]{2}` · .* · made by neckbeard ' "$$d/docs/neckbeard-report.md" | head -1 | grep -qF ' @ `v$(VERSION)`' || { echo "report-check: the header of the tagged report must name the tag, @ \`v$(VERSION)\`, not a commit or another tag"; exit 1; }; }
 
 release-notes: ## print this version's CHANGELOG entry, the notes its GitHub Release will carry

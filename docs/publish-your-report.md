@@ -13,15 +13,27 @@ git clone --depth 1 --branch v2.0.5 https://github.com/jerrydboonstra/neckbeard 
 
 The report is the title `# 🔍 <name>`, a header line (date, source, its version, commit or release tag, then "made by neckbeard" and its version), a contents list, three layers, and one closing line saying no reader's rules were read. Code writes each layer from the dossier: "How it affects you" (five summary rows, each coloured by a written rule), "What it adds" (what the plugin loads, injects and may leave on disk) and "Where it takes a position" (every place it tells the model what to do, by topic, in its own words). A published report carries no verdict and no fit. If the session's checkout is a private copy of your plugin, add `--repo https://github.com/<you>/<plugin>` so the report links the public repo. `--facts` takes `--repo` and `--release-tag`, and no other option. neckbeard's own report names its release tag in the header, with `--release-tag`, because a file cannot name the commit that contains it. For a plugin you vet from a checkout with uncommitted changes, the header says "+ uncommitted changes" after the commit.
 
-It also prints one Markdown badge line as the last line of its output, linked to the report's path as you gave it. Paste it into your README. The message is your plugin's version and how much of the plugin neckbeard could read, from the dossier's read states alone:
+It also writes `neckbeard-badge.json` beside the report, and prints one Markdown badge line as the last line of its output, linked to the report's path as you gave it. The badge reads "neckbeard | report" in blue. Paste the line into your README once. With the report in a GitHub repository, it looks like this:
 
-| the badge says | colour | when |
-|---|---|---|
-| neckbeard \| 1.2.3 · read in full | brightgreen | every section was read or does not apply |
-| neckbeard \| 1.2.3 · partly read | yellow | at least one section was read in part, and none failed |
-| neckbeard \| 1.2.3 · something unread | red | at least one section could not be read |
+```markdown
+[![neckbeard report](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2F<you>%2F<plugin>%2FHEAD%2Fdocs%2Fneckbeard-badge.json)](docs/neckbeard-report.md)
+```
 
-Every gap counts toward the colour, whether the gap is neckbeard's limit or the plugin's own. The report behind the badge lists each one, so a reader can tell which it is.
+shields.io reads the badge from this file, which `tools/vet` writes (the logo's SVG text is shortened here):
+
+```json
+{
+  "schemaVersion": 1,
+  "label": "neckbeard",
+  "message": "report",
+  "color": "blue",
+  "logoSvg": "<svg ...>"
+}
+```
+
+Commit both files, the report and `neckbeard-badge.json`; if your repo ignores `*.json`, add the file with `git add -f`. `tools/vet` rewrites the JSON on each run and the line never changes, so a later change to the badge's design needs no edit of yours. The badge shows once the file is pushed and the repo is public. When `tools/vet` knows no GitHub repository for the report, it prints a fixed badge with the same words instead, and says on stderr which line to use later.
+
+Read completeness, how much of the plugin neckbeard could read, is in the report's summary, not on the badge.
 
 A release can leave the report describing an older version. `tools/vet --check REPORT TARGET` catches that: it compares the version in the report's header with the one in your `plugin.json` and fails when they differ. It needs only python3, so it fits in CI. As a GitHub Actions job, with the neckbeard tag pinned:
 
@@ -44,9 +56,9 @@ A fit report is built by a **judge**, a separate Claude session that does the co
 
 For a private copy of the plugin, add `--repo https://github.com/<you>/<plugin>` so the report links the public repo, and `--note "..."` for a sentence of your own before the verdict's disclaimer, such as saying you wrote both. `tools/vet` sets the title, so a fit report's title ends with the reader it judged against (`· against the sample reader`). The fit sits in the first layer, after the summary rows.
 
-## Badge colours and declared fixtures
+## Declared fixtures
 
-A repo can declare its test fixtures, the files it keeps broken on purpose, in a `.neckbeard.json` at its root, for example `{"fixtures": ["tools/fixtures"]}`. neckbeard still walks those folders and reports what it finds there, but a file in one that the hooks search or the persistence scan cannot read no longer makes that section "partly read", and the report says which folders were declared. neckbeard declares `tools/fixtures`, so its own badge is green. A yellow badge means some part of the repo was not read.
+A repo can declare its test fixtures, the files it keeps broken on purpose, in a `.neckbeard.json` at its root, for example `{"fixtures": ["tools/fixtures"]}`. neckbeard still walks those folders and reports what it finds there, but a file in one that the hooks search or the persistence scan cannot read no longer makes that section "partly read", and the report says which folders were declared. neckbeard declares `tools/fixtures`.
 
 ## Invite an author
 
@@ -56,7 +68,7 @@ A good invitation includes:
 
 - **What the report found.** Say what you saw in it. The facts report gives no verdict, so don't add one in its name.
 - **Advice with a fix.** Put each finding as general advice with a way to fix it, not as blame.
-- **The badge line** that `tools/vet` printed. Its link works once the author commits a report at that path.
+- **The badge line** that `tools/vet` printed, and the `neckbeard-badge.json` it wrote. The badge and its link work once the author commits both beside each other at those paths.
 - **The neckbeard version you used.** The report's header names it.
 
 Only the person who ran the vet sends the invitation, in their own words, through whatever channel the plugin's author asks for (often an issue or a discussion). Nothing is sent automatically.

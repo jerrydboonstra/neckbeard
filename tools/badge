@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""The neckbeard badge of a published report: tools/vet --facts, `make report` and `make report-check` all call this.
+
+  badge json OUTFILE                        write neckbeard-badge.json, the shields.io endpoint file: the same bytes on every run
+  badge line GIVEN OUT TARGET [REPO]        print the Markdown badge line for the report at OUT (GIVEN is OUT as the caller wrote
+                                            it, REPO the --repo URL), and one line on stderr about the endpoint form
+  badge readme README LINE                  put LINE in the place of README's one badge that links docs/neckbeard-report.md
+
+The badge says "neckbeard | report" in blue: no version and no read state, which the report itself carries.
+"""
+import base64
+import json
+import os
+import re
+import subprocess
+import sys
+from urllib.parse import quote, unquote
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+NAME = "neckbeard-badge.json"
+PART = r"[A-Za-z0-9._-]+"
+# the three forms an origin on GitHub takes; anything else, a URL holding a login among them, is not read
+ORIGIN = re.compile(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)(%s)/(%s?)(?:\.git)?" % (PART, PART))
+README_BADGE = re.compile(r"\[!\[neckbeard[^\]]*\]\([^()\s]*\)\]\(docs/neckbeard-report\.md\)")
+
+
+def logo():
+    with open(os.path.join(HERE, "badge-logo"), encoding="utf-8") as f:
+        return f.read().strip()
+
+
+def badge_json():
+    svg = base64.b64decode(unquote(logo()).split(",", 1)[1]).decode("utf-8")   # shields.io takes SVG text, not a data URI
+    return json.dumps({"schemaVersion": 1, "label": "neckbeard", "message": "report", "color": "blue", "logoSvg": svg}, indent=2) + "\n"
+
+
+def root_of(folder):
+    """The folder holding .git at or above FOLDER (a worktree's .git is a file), by the walk vet uses; None outside git."""
+    top = os.path.realpath(folder)
+    while not os.path.exists(os.path.join(top, ".git")):
+        above = os.path.dirname(top)
+        if above == top:
+            return None
+        top = above
+    return top
+
+
+def named(owner, repo):
+    ok = all(re.fullmatch(PART, p) and p not in (".", "..") for p in (owner, repo))
+    return "%s/%s" % (owner, repo) if ok else None
+
+
+def origin_of(root):
+    """owner/repo of ROOT's origin on GitHub, else None. `remote get-url` runs nothing a config names."""
+    r = subprocess.run(["git", "-C", root, "remote", "get-url", "origin"], capture_output=True, text=True, errors="replace")
+    m = ORIGIN.fullmatch(r.stdout.rstrip("\n")) if r.returncode == 0 else None
+    return named(*m.groups()) if m else None
+
+
+def repository(out, target, repo):
+    """(owner/repo or None, the JSON's path in OUT's repository or None). --repo names the target's repository, so it
+    counts only for a report written into that one."""
+    folder = os.path.dirname(os.path.realpath(out))
+    root = root_of(folder)
+    if root is None:
+        return None, None
+    path = os.path.relpath(os.path.join(folder, NAME), root).replace(os.sep, "/")
+    if repo and root == root_of(target):
+        parts = repo[len("https://github.com/"):].split("/")
+        return named(parts[0], parts[1].removesuffix(".git") if len(parts) > 1 else ""), path
+    return origin_of(root), path
+
+
+def endpoint_url(name, path, safe=""):
+    raw = "https://raw.githubusercontent.com/%s/HEAD/%s" % (name, quote(path, safe="/<>"))
+    return "https://img.shields.io/endpoint?url=" + quote(raw, safe=safe)
+
+
+def line(given, out, target, repo=""):
+    link = given.replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+    name, path = repository(out, target, repo)
+    if name and path:
+        print("vet: commit and push %s beside the report; the badge shows once it is on GitHub and the repo is public" % NAME, file=sys.stderr)
+        return "[![neckbeard report](%s)](%s)" % (endpoint_url(name, path), link)
+    # "<" and ">" stay as they are, so the parts to fill in can be read
+    hint = endpoint_url(name or "<owner>/<repo>", path or "<path/to>/" + NAME, safe="<>")
+    print("vet: once %s is on a public GitHub repo, the badge can be [![neckbeard report](%s)](%s)" % (NAME, hint, link), file=sys.stderr)
+    return "[![neckbeard report](https://img.shields.io/badge/neckbeard-report-blue?logo=%s)](%s)" % (logo(), link)
+
+
+def readme(path, badge):
+    with open(path, encoding="utf-8", newline="") as f:
+        text = f.read()
+    text, n = README_BADGE.subn(lambda m: badge, text)
+    if n != 1:
+        sys.exit("badge: %s must hold one neckbeard badge that links docs/neckbeard-report.md, and holds %d" % (path, n))
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+
+
+def main(argv):
+    if len(argv) == 2 and argv[0] == "json":
+        with open(argv[1], "w", encoding="utf-8", newline="") as f:
+            f.write(badge_json())
+    elif len(argv) in (4, 5) and argv[0] == "line":
+        print(line(*argv[1:]))
+    elif len(argv) == 3 and argv[0] == "readme":
+        readme(*argv[1:])
+    else:
+        sys.exit("usage: badge json OUTFILE | line GIVEN OUT TARGET [REPO] | readme README LINE")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
