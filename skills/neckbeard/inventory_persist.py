@@ -37,7 +37,7 @@ def _shell_home_write(text, covered=()):
 
 
 def _shell_home_words(text, covered=()):
-    """Where each such command word starts: cp/mv/rm/mkdir/touch/tee/install with $HOME after it on the line (up to a pipe), or
+    """Where the first such command word on each line starts: cp/mv/rm/mkdir/touch/tee/install with $HOME after it on the line (up to a pipe), or
     cp/mv/tee followed by an argument starting $HOME/ or ~/. Linear: each word looks at _SPAN characters. A word inside
     one of COVERED, sorted (start, end) spans, is passed over."""
     if "$HOME" not in text and "~/" not in text:
@@ -51,11 +51,13 @@ def _shell_home_words(text, covered=()):
             continue
         full = text[m.end():m.end() + _SPAN]
         win, _, rest = full.partition("\n")
-        if "$HOME" in win.split("|", 1)[0]:
-            yield m.start()
-        elif m.group(1) in ("cp", "mv", "tee") and (
+        # the second test is a backslash continuation: the argument starts the next line
+        if "$HOME" in win.split("|", 1)[0] or m.group(1) in ("cp", "mv", "tee") and (
                 _HOME_ARG.search(win) or (rest and _HOME_NEXT_LINE.match("\n" + rest))):
-            yield m.start()   # the second test is a backslash continuation: the argument starts the next line
+            yield m.start()
+            pos = text.find("\n", m.end())
+            if pos < 0:
+                return
 
 
 # The devices a redirect can name without leaving anything behind, each whole: `/dev/nullx`, `/dev/null/x`,
@@ -686,7 +688,7 @@ def _write_targets(text, shell):
 # "unknown": the same words in a string count.
 # A word is at a command position at a line's start, after a separator, bracket or `!`, after a keyword that takes a command,
 # and after NAME=value words that follow any of these.
-_COMMAND_AT = (r"(?:^|[;&|(){}!]|(?<![\w=.$-])(?:then|do|else|elif|if|while|until|time|builtin|command)(?![\w=]))[ \t]*"
+_COMMAND_AT = (r"(?:^|[;&|(){}!]|(?<![^\s;&|(){}!])(?:then|do|else|elif|if|while|until|time|builtin|command)(?![\w=]))[ \t]*"
                r"(?:[A-Za-z_]\w*=[^\s;&|(){}!]*[ \t]+)*")
 _SOURCES = re.compile(r"(?m)" + _COMMAND_AT + r"(?:source|\.)[ \t]+\S")
 _CHANGES_DIR = re.compile(r"(?m)" + _COMMAND_AT + r"(?:cd|pushd|popd)(?=[ \t;&|)}]|$)")
@@ -694,7 +696,7 @@ _CHANGES_DIR_CODE = re.compile(r"\b(?:os|process)\.chdir\(")
 _DOUBT = re.compile(
     r"(?m)\\\r?$|<<|\beval\b|(?<![\w-])(?:ba|z)?sh[ \t]+-[a-z]*c\b|\$['\"]|`|\$\("
     r"|\b(?:declare|local|typeset)(?:[ \t]+-[A-Za-z]+)*?[ \t]+-[A-Za-z]*n")
-_HOME_READ = re.compile(r"\$HOME(?!\w)|\$\{HOME\}|\$\{HOME:-[^{}\n]*\}")
+_HOME_READ = re.compile(r"\$HOME(?!\w)|\$\{HOME\}|\$\{HOME:-[^{}\n]{0,%d}\}" % _SPAN)
 
 
 def _unquoted(text):
