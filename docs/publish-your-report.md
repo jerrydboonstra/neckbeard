@@ -53,6 +53,8 @@ neckbeard-report:
 
 neckbeard guards its own release the same way: `make report` regenerates `docs/neckbeard-report.md`, and `make release` runs `make report-check` first, which checks the report as it is in the tagged tree, or in the release commit when the tag does not exist yet. Commit the regenerated report before you release, since a tag set by hand before it is refused.
 
+neckbeard's own CI also runs `tools/report-fresh` on the release's CI run and on pull requests. It makes a facts report with the tree's own `tools/vet` and warns when the committed report (its date aside) or badge file differs; it fails only on a minor release's `release/**` push. A job you copy for your own repo should clone a pinned release tag, as above, never the latest.
+
 The rest of this page covers the fit report, which is for your own use.
 
 `tools/vet --reader DIR` vets against your own rules instead of the sample reader. DIR is laid out as a Claude config folder (a `CLAUDE.md`, `rules/`, `skills/`). The report then carries, in its Why this verdict card, a `Baseline:` line naming the folder, how many rule files the inventory read in it, their bytes and a 12-character fingerprint of their relative paths and contents, so the same rules in another folder give the same fingerprint, and a list of the relative paths. The default sample reader gets the same line, so every fit report has one. The title and the verdict paragraph name the folder too, and print no path of it. The folder is the config folder of the judge's session, so its `settings.json` hooks would run: pass only a folder you trust. If the inventory finds no rule files in DIR there is nothing to judge against: vet prints why and writes the `--facts` report instead.

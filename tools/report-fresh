@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""report-fresh [TREE]: say when TREE's committed report and badge are not what its own tools/vet makes of it (TREE: the
+repository this script is in). The release's one CI run runs it.
+
+A fresh facts report is made from a `git archive HEAD` copy, in temporary folders outside TREE, so nothing is written to TREE.
+docs/neckbeard-report.md is compared with the date in its header line ignored; docs/neckbeard-badge.json byte for byte. A
+difference prints one GitHub warning annotation. Exit 1 only for a difference at a minor release (plugin.json says X.Y.0) on a
+push to release/**; 0 otherwise; 2 when no fresh report could be made, since nothing was compared."""
+import itertools, json, os, re, subprocess, sys, tempfile
+
+REPORT, BADGE = "docs/neckbeard-report.md", "docs/neckbeard-badge.json"
+REPO = "https://github.com/jerrydboonstra/neckbeard"
+DATE = re.compile(rb"^`\d{4}-\d{2}-\d{2}` ")   # the header line's date, the one thing a later day changes
+
+
+def read(path):
+    """The file's bytes, or None when it is not there."""
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def undated(report):
+    lines = report.split(b"\n")
+    for i, line in enumerate(lines):
+        if DATE.match(line):
+            lines[i] = DATE.sub(b"`DATE` ", line)
+            break   # the header comes first; a later line that starts with a date is compared whole
+    return lines
+
+
+def difference(tree_copy, made):
+    """(file, line number or None, what to say) of the first difference, or None."""
+    old, new = read(os.path.join(tree_copy, REPORT)), read(os.path.join(made, os.path.basename(REPORT)))
+    if old is None:
+        return REPORT, None, f"{REPORT} is not committed"
+    for n, (a, b) in enumerate(itertools.zip_longest(undated(old), undated(new)), 1):
+        if a != b:
+            return REPORT, n, f"line {n} of {REPORT} differs from a fresh run"
+    badge = read(os.path.join(tree_copy, BADGE))
+    if badge is None:
+        return BADGE, None, f"{BADGE} is not committed"
+    if badge != read(os.path.join(made, os.path.basename(BADGE))):
+        return BADGE, None, f"{BADGE} differs from the one a fresh run writes"
+    return None
+
+
+def compare(tree, work):
+    copy, made = os.path.join(work, "tree"), os.path.join(work, "made")
+    os.mkdir(copy)
+    os.mkdir(made)
+    archive = os.path.join(work, "head.tar")
+    subprocess.run(["git", "-C", tree, "archive", "--output", archive, "HEAD"], check=True)
+    subprocess.run(["tar", "-x", "-f", archive, "-C", copy], check=True)
+    with open(os.path.join(copy, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
+        version = json.load(f)["version"]
+    # the same line as `make report`; vet's own messages go to stderr as they are
+    subprocess.run([os.path.join(copy, "tools", "vet"), copy, os.path.join(made, os.path.basename(REPORT)), "--facts",
+                    "--release-tag", f"v{version}", "--repo", REPO], check=True, stdout=subprocess.DEVNULL)
+    return version, difference(copy, made)
+
+
+def main(argv):
+    tree = os.path.abspath(argv[0] if argv else os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    try:
+        with tempfile.TemporaryDirectory(prefix="report-fresh-") as work:
+            version, found = compare(tree, work)
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as e:
+        print(f"report-fresh: no fresh report to compare with: {e}", file=sys.stderr)
+        return 2
+    if found is None:
+        print("report-fresh: report and badge match a fresh run")
+        return 0
+    path, line, what = found
+    where = f"file={path}" + (f",line={line}" if line else "")
+    print(f"::warning {where}::report-fresh: {what}; run make report and commit it")
+    minor = re.fullmatch(r"\d+\.\d+\.0", str(version))
+    release_push = os.environ.get("GITHUB_EVENT_NAME") == "push" and os.environ.get("GITHUB_REF", "").startswith("refs/heads/release/")
+    return 1 if minor and release_push else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
