@@ -32,11 +32,16 @@ _HOME_ARG = re.compile(r"\s[\"']?(\$HOME|~)/")
 
 
 def _shell_home_write(text, covered=()):
-    """cp/mv/rm/mkdir/touch/tee/install with $HOME after it on the line (up to a pipe), or
+    """Whether _shell_home_words finds any."""
+    return next(_shell_home_words(text, covered), None) is not None
+
+
+def _shell_home_words(text, covered=()):
+    """Where each such command word starts: cp/mv/rm/mkdir/touch/tee/install with $HOME after it on the line (up to a pipe), or
     cp/mv/tee followed by an argument starting $HOME/ or ~/. Linear: each word looks at _SPAN characters. A word inside
     one of COVERED, sorted (start, end) spans, is passed over."""
     if "$HOME" not in text and "~/" not in text:
-        return False
+        return
     starts, pos = [s for s, _ in covered], 0
     while m := _SHELL_WORD.search(text, pos):
         pos = m.end()
@@ -47,11 +52,10 @@ def _shell_home_write(text, covered=()):
         full = text[m.end():m.end() + _SPAN]
         win, _, rest = full.partition("\n")
         if "$HOME" in win.split("|", 1)[0]:
-            return True
-        if m.group(1) in ("cp", "mv", "tee") and (
+            yield m.start()
+        elif m.group(1) in ("cp", "mv", "tee") and (
                 _HOME_ARG.search(win) or (rest and _HOME_NEXT_LINE.match("\n" + rest))):
-            return True   # the second test is a backslash continuation: the argument starts the next line
-    return False
+            yield m.start()   # the second test is a backslash continuation: the argument starts the next line
 
 
 # The devices a redirect can name without leaving anything behind, each whole: `/dev/nullx`, `/dev/null/x`,
@@ -589,14 +593,48 @@ def _untraced_write(text, traced, pathlib):
     return False
 
 
+def _line_starts(text):
+    """Where each line of TEXT starts."""
+    return [0, *(m.end() for m in re.finditer("\n", text))]
+
+
+def _write_lines(text):
+    """The numbers, from 0, of the lines on which text starts that makes the tier say "writes", comments included."""
+    starts, lines = _line_starts(text), set()
+    line_of = lambda at: bisect.bisect_right(starts, at) - 1
+    for pattern in _WRITE_PATTERNS:
+        pos = 0
+        while m := pattern.search(text, pos):   # one match a line is enough: go on from the next line
+            n = line_of(m.start())
+            lines.add(n)
+            if n + 1 == len(starts):
+                break
+            pos = starts[n + 1]
+    lines.update(map(line_of, _shell_home_words(text)))
+    if ".replace(" in text and _PATHLIB.search(text):
+        lines.update(line_of(m.start()) for m in _REPLACE.finditer(text))
+    return lines
+
+
 def _write_targets(text, shell):
-    """The writes found in one file, not yet resolved: a set of ("path", literal or None) for a Python or JS call and
-    ("shell", check, targets, gate) for a shell command (_command_write)."""
-    found = set()
+    """The writes found in one file, not yet resolved: {entry: the numbers of the lines its call or command covers}. An entry
+    is ("path", literal or None) for a Python or JS call and ("shell", check, targets, gate) for a shell command
+    (_command_write)."""
+    found = {}
     unknown = ("path", None)
 
-    def record(entry):
-        found.add(entry if len(found) < TRACED_PER_FILE else unknown)
+    def record(entry, lines=()):
+        found.setdefault(entry if len(found) < TRACED_PER_FILE else unknown, set()).update(lines)
+
+    starts = _line_starts(text)
+    # the same starts in the text with each backslash-newline made one space, where the shell commands are read
+    joined_starts, at_joined = [], 0
+    for raw in text.split("\n"):
+        joined_starts.append(at_joined)
+        at_joined += len(raw) + (0 if raw.endswith("\\") else 1)
+
+    def covered_lines(table, first, last):
+        return range(bisect.bisect_right(table, first) - 1, bisect.bisect_right(table, max(first, last)))
 
     pathlib = bool(_PATHLIB.search(text))
     traced = []   # the spans of the calls read below, in order
@@ -611,7 +649,8 @@ def _write_targets(text, shell):
             if shell and target is not None:   # the shell expands a code string before the program reads it
                 held = target + "".join(_call_args(text, m.end() - 1)[0] or ())
                 target = None if "$" in held or "`" in held else target
-            record(("path", target))
+            closer = _call_args(text, m.end() - 1)[1]
+            record(("path", target), covered_lines(starts, m.start(), m.start() if closer is None else closer))
             traced.append((m.start(), m.end()))
     if unknown not in found and _untraced_write(text, traced, pathlib):
         record(unknown)
@@ -629,7 +668,9 @@ def _write_targets(text, shell):
                 return found
             entry, detected, covers = _command_write(line, command, shell)
             if entry:
-                record(entry)
+                piece = line[command[0]:command[1]]
+                first = at + command[0] + len(piece) - len(piece.lstrip())
+                record(entry, covered_lines(joined_starts, first, at + command[0] + len(piece.rstrip()) - 1))
                 redirects.update(at + p for p in detected)
                 if covers:
                     covered.append((at + command[0], at + command[1]))
@@ -641,21 +682,69 @@ def _write_targets(text, shell):
     return found
 
 
-def _resolve(found, variables, moved=False):
-    """The writes_to buckets of a file's writes, in bucket order; never empty. MOVED: the file reassigns HOME."""
+# Guards over the reader: each only makes a place less certain. The tests match text, comments included, and lean to
+# "unknown": the same words in a string count.
+# A word is at a command position at a line's start, after a separator, bracket or `!`, after a keyword that takes a command,
+# and after NAME=value words that follow any of these.
+_COMMAND_AT = (r"(?:^|[;&|(){}!]|(?<![\w=.$-])(?:then|do|else|elif|if|while|until|time|builtin|command)(?![\w=]))[ \t]*"
+               r"(?:[A-Za-z_]\w*=[^\s;&|(){}!]*[ \t]+)*")
+_SOURCES = re.compile(r"(?m)" + _COMMAND_AT + r"(?:source|\.)[ \t]+\S")
+_CHANGES_DIR = re.compile(r"(?m)" + _COMMAND_AT + r"(?:cd|pushd|popd)(?=[ \t;&|)}]|$)")
+_CHANGES_DIR_CODE = re.compile(r"\b(?:os|process)\.chdir\(")
+_DOUBT = re.compile(
+    r"(?m)\\\r?$|<<|\beval\b|(?<![\w-])(?:ba|z)?sh[ \t]+-[a-z]*c\b|\$['\"]|`|\$\("
+    r"|\b(?:declare|local|typeset)(?:[ \t]+-[A-Za-z]+)*?[ \t]+-[A-Za-z]*n")
+_HOME_READ = re.compile(r"\$HOME(?!\w)|\$\{HOME\}|\$\{HOME:-[^{}\n]*\}")
+
+
+def _unquoted(text):
+    """TEXT with every quote and backslash gone, so `\\source`, `"." ` and `HOM''E` read as the words they are."""
+    return re.sub(r"[\"'\\]", "", text)
+
+
+def _sources(text):
+    return bool(_SOURCES.search(_unquoted(text)))
+
+
+def _doubt(text):
+    """Whether a shell file holds a form whose writes the reader may have misread."""
+    return bool(_DOUBT.search(text)) or _sources(text)
+
+
+def _home_may_move(text):
+    """Whether a shell file sources another, or names HOME other than to read it."""
+    return _sources(text) or bool(re.search(r"\bHOME\b", _HOME_READ.sub("", _unquoted(text))))
+
+
+def _changes_dir(text, shell):
+    return bool(_CHANGES_DIR_CODE.search(text) or shell and _CHANGES_DIR.search(_unquoted(text)))
+
+
+def _gated_out(entry, variables):
+    """Whether ENTRY is a command that counts only through a variable, and none of its variables is in the map."""
+    return entry[0] == "shell" and entry[3] is not None and not entry[3] & variables
+
+
+def _resolve(found, variables, moved=False, changed_dir=False, doubt=False):
+    """The writes_to buckets of a file's writes, in bucket order; never empty. MOVED: its HOME may not be the owner's.
+    CHANGED_DIR: it changes directory, so a relative target's place is not known. DOUBT: add "unknown" beside the places."""
     seen = set()
     for entry in found:
         if entry[0] == "path":
             seen.add(_UNKNOWN if entry[1] is None else _home_path(entry[1], moved))
             continue
-        _, check, targets, gate = entry
-        if gate is not None and not gate & variables:
+        _, check, targets, _ = entry
+        if _gated_out(entry, variables):
             continue   # an unmapped `> "$pend"` is not a write the scan counts
         if any(_word_buckets(w, variables, moved) is None for w in check):
             seen.add(_UNKNOWN)
             continue
         for word in targets:
             seen |= {_UNKNOWN} if word is None else _word_buckets(word, variables, moved) or {_UNKNOWN}
+    if changed_dir and "working folder" in seen:
+        seen = seen - {"working folder"} | {_UNKNOWN}
+    if doubt:
+        seen.add(_UNKNOWN)
     return [b for b in BUCKETS if b in (seen or {_UNKNOWN})]
 
 
@@ -705,6 +794,7 @@ def inventory_persistence_detail(plugin_root, notes=None):
 
 def _persistence_walk(plugin_root, notes):
     tiers, assigned, through, found, named, moved = {}, set(), {}, {}, {}, set()
+    written, changed, doubted = {}, set(), set()   # each file's write lines; those that change directory; those in doubt
     for dirpath, dirnames, filenames in os.walk(plugin_root, onerror=_walk_error(notes, plugin_root)):
         dirnames[:] = [d for d in dirnames if d not in (".git", "node_modules", "__pycache__", "vendor", "benchmarks", "tests", "test")]
         _walk_gaps(notes, dirpath, dirnames, plugin_root)
@@ -743,14 +833,24 @@ def _persistence_walk(plugin_root, notes):
                     through[rel_fp] = _variables_written_through(text)
             if tier == "writes" or through.get(rel_fp):
                 found[rel_fp], named[rel_fp] = _write_targets(text, shell), _named(text)
-                if _reassigns_home(text):
+                written[rel_fp] = _write_lines(text) if tier == "writes" else None   # None: "writes" only through the map
+                if _reassigns_home(text) or shell and _home_may_move(text):
                     moved.add(rel_fp)
+                if _changes_dir(text, shell):
+                    changed.add(rel_fp)
+                if shell and _doubt(text):
+                    doubted.add(rel_fp)
     for rel, names in through.items():
         if names & assigned:
             tiers[rel] = "writes"
     out = []
     for p in sorted(tiers):
-        to = _resolve(found[p], assigned, p in moved) if tiers[p] == "writes" else []
+        to = []
+        if tiers[p] == "writes":
+            placed = set().union(*(lines for e, lines in found[p].items() if not _gated_out(e, assigned)))
+            # a write line the reader placed nothing for, or a file that writes only through the variable map, is a miss
+            missed = written[p] is None or bool(written[p] - placed)
+            to = _resolve(found[p], assigned, p in moved, p in changed, p in doubted or missed)
         names = [b for b in BUCKETS if to and b in named[p] and b not in to]
         out.append({"path": p, "tier": tiers[p], "writes_to": to, "names": names})
     return out
