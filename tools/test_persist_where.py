@@ -360,15 +360,26 @@ chk("v2. writes in a partly read scan: the row stays orange and says not read in
 men = dossier(ONE_M)
 mhead = next(l for l in run("part1", men).splitlines() if "<b>State it may leave</b>" in l)
 chk("v2. mentions only: the card is yellow like the row", row(men)[0] == Y and Y in mhead, (row(men), mhead))
-dhead = next(l for l in run("part1", dossier({"a.py": 'open("/dev/null", "w")\n'})).splitlines() if "<b>State it may leave</b>" in l)
-chk("v2. a device-only file: the card is green like the row", G in dhead, dhead)
-
 dev = dossier({"a.py": 'open("/dev/null", "w")\n'})
 gist, body = card(dev)
-chk("8b. a device-only file leaves no state", row(dev) == (G, "nothing found") and "nothing found" in gist
-    and body == ["- Persistence scan: none"] and "**Leaves state**" not in run("summary", dev), (row(dev), gist, body))
-chk("8b. device never appears in the row's to: list",
-    row(dossier({"a.py": 'open("/dev/null", "w")\nopen("/tmp/x", "w")\n'})) == (O, "1 file writes state (to: temp)"))
+dhead = next(l for l in run("part1", dev).splitlines() if "<b>State it may leave</b>" in l)
+out = run("summary", dev)
+chk("v3-1. a device-only file is counted: the row is orange, with the link line under the table",
+    row(dev) == (O, "1 file writes state (to: device)") and "**Leaves state**" in out, (row(dev), out[:600]))
+chk("v3-1. the card is orange and lists the file under Writes (1)", O in dhead and "1 file writes state" in gist
+    and body == ["- Writes (1):", "  - a.py (to: device)"], (dhead, gist, body))
+r = row(dossier({"a.py": 'open("/dev/null", "w")\nopen("/tmp/x", "w")\n'}))
+chk("v3-1. device appears in the row's to: list, in bucket order", r == (O, "1 file writes state (to: temp, device)"), r)
+legend = run("summary", dev)
+chk("v3-1. the legend says what device means and no longer that a device is not counted",
+    "device: " in legend and "is not counted" not in legend, legend[-1500:])
+
+table("v3-2. a quoted ~ or a single-quoted $HOME is not a home form", {
+    'echo x > "~/.foorc"\necho x > \'$HOME/.foorc\'\necho x > "$HOME/.foorc"': [H, U]})
+rows = [("a.py", 'open("~/.config/x", "w")', {}), ("a.sh", "cp -t ~/.config/x src", {}), ("a.sh", "echo x > ~/../../tmp/x", {}),
+        ("a.sh", 'cp a "$STATE/f"', STATE), ("a.py", 'shutil.copy("""a", "/dev/null", "b""", "/tmp/dest")', {})]
+got = {text: where(text, name, others) for name, text, others in rows}
+chk("v3-3. the rules that stand: each of these stays unknown", all(v == [U] for v in got.values()), got)
 
 unknown = dossier({"a.py": "open(p, 'w')\n"})
 chk("9. the legend says what unknown means", row(unknown)[1] == "1 file writes state (to: unknown)" and UNKNOWN_WORDS in run("summary", unknown),
