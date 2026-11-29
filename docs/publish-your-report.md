@@ -53,7 +53,7 @@ neckbeard-report:
 
 neckbeard guards its own release the same way: `make report` regenerates `docs/neckbeard-report.md`, and `make release` runs `make report-check` first, which checks the report as it is in the tagged tree, or in the release commit when the tag does not exist yet. Commit the regenerated report before you release, since a tag set by hand before it is refused.
 
-neckbeard's own CI also runs `tools/report-fresh` on the release's CI run and on pull requests. It makes a facts report with the tree's own `tools/vet` and warns when the committed report (its date aside) or badge file differs; it fails only on a minor release's `release/**` push. A job you copy for your own repo should clone a pinned release tag, as above, never the latest.
+neckbeard's own CI also runs `tools/report-fresh` on the release's CI run and on pull requests. It makes a facts report with the tree's own `tools/vet` and warns when the committed report (its date aside) or badge file differs; it fails only on a minor release's `release/**` push, or on any run where it cannot make the fresh report. A job you copy for your own repo should clone a pinned release tag, as above, never the latest.
 
 The rest of this page covers the fit report, which is for your own use.
 

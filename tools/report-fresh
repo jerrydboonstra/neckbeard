@@ -32,8 +32,13 @@ def undated(report):
 
 
 def difference(tree_copy, made):
-    """(file, line number or None, what to say) of the first difference, or None."""
-    old, new = read(os.path.join(tree_copy, REPORT)), read(os.path.join(made, os.path.basename(REPORT)))
+    """(file, line number or None, what to say) of the first difference, or None. A fresh file that is not there is an error:
+    nothing was made to compare with."""
+    fresh = {rel: read(os.path.join(made, os.path.basename(rel))) for rel in (REPORT, BADGE)}
+    for rel, data in fresh.items():
+        if data is None:
+            raise OSError(f"vet wrote no {os.path.basename(rel)}")
+    old, new = read(os.path.join(tree_copy, REPORT)), fresh[REPORT]
     if old is None:
         return REPORT, None, f"{REPORT} is not committed"
     for n, (a, b) in enumerate(itertools.zip_longest(undated(old), undated(new)), 1):
@@ -42,7 +47,7 @@ def difference(tree_copy, made):
     badge = read(os.path.join(tree_copy, BADGE))
     if badge is None:
         return BADGE, None, f"{BADGE} is not committed"
-    if badge != read(os.path.join(made, os.path.basename(BADGE))):
+    if badge != fresh[BADGE]:
         return BADGE, None, f"{BADGE} differs from the one a fresh run writes"
     return None
 
