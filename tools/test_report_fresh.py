@@ -34,8 +34,8 @@ def git(tree, *a):
                           capture_output=True, text=True, check=True).stdout.strip()
 
 
-def commit(tree):
-    git(tree, "add", "-A")
+def commit(tree, *add):
+    git(tree, "add", "-A", *add)
     git(tree, "commit", "-q", "--allow-empty", "-m", "case")
     return git(tree, "rev-parse", "HEAD")
 
@@ -54,7 +54,7 @@ def world(version=None):
         data["version"] = version
         json.dump(data, open(manifest, "w"), indent=2)
     git(tree, "init", "-q")
-    commit(tree)
+    commit(tree, "-f")   # a tracked file that .gitignore matches is part of the tree too
     made = subprocess.run(["make", "report", f"PYTHON={sys.executable}"], cwd=tree, env=ENV, capture_output=True, text=True)
     if made.returncode:
         sys.exit(f"make report failed in the copy:\n{made.stdout}{made.stderr}")

@@ -61,9 +61,12 @@ def compare(tree, work):
     subprocess.run(["tar", "-x", "-f", archive, "-C", copy], check=True)
     with open(os.path.join(copy, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
         version = json.load(f)["version"]
-    # the same line as `make report`; vet's own messages go to stderr as they are
-    subprocess.run([os.path.join(copy, "tools", "vet"), copy, os.path.join(made, os.path.basename(REPORT)), "--facts",
-                    "--release-tag", f"v{version}", "--repo", REPO], check=True, stdout=subprocess.DEVNULL)
+    # the same line as `make report`. Its own messages are shown only when it fails: a match prints one line
+    done = subprocess.run([os.path.join(copy, "tools", "vet"), copy, os.path.join(made, os.path.basename(REPORT)), "--facts",
+                           "--release-tag", f"v{version}", "--repo", REPO], capture_output=True)
+    if done.returncode:
+        sys.stderr.write(done.stderr.decode(errors="replace"))
+        done.check_returncode()
     return version, difference(copy, made)
 
 
