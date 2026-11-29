@@ -395,8 +395,9 @@ r = subprocess.run([sys.executable, INVENTORY, tree, "--project-dir", e, "--out"
                    env={"PATH": os.environ["PATH"], "HOME": e, "CLAUDE_CONFIG_DIR": e}, capture_output=True, text=True)
 rc, out, err = render(os.path.join(e, "d.json"), "--commit", "feed1234") if r.returncode == 0 else (None, "", r.stderr)
 got = parse(out)
+REAL = {("Persistence scan" if l == "Persistence candidates" else l): c for l, c in CARDS.items()}   # a dossier with persistence_detail
 chk("5. inventory.py's own output for a small plugin renders with exit 0, a state on every line of every card",
-    rc == 0 and all((CARDS[l], l) in got and state_of(got[(CARDS[l], l)]) != "missing" for l in CARDS) and len(got) >= len(CARDS), f"{rc} {err[-200:]}\n{out}")
+    rc == 0 and all((c, l) in got and state_of(got[(c, l)]) != "missing" for l, c in REAL.items()) and len(got) >= len(CARDS), f"{rc} {err[-200:]}\n{out}")
 chk("5. and that plugin reads: its skill, hook, injected file, agent, command and MCP server are each listed",
     (lines(got, "Injects", "Skills") or [""])[0].startswith("a: ") and (lines(got, "Hooks", "Hooks") or [""])[0] == "SessionStart: hooks/run.sh"
     and lines(got, "Injects", "Hook-injected text") and lines(got, "Subagents and commands", "Agents") and lines(got, "Subagents and commands", "Commands")

@@ -23,9 +23,9 @@
 
 </details>
 
-<details><summary>🟨 <b>State it may leave</b> · (partly read)</summary>
+<details><summary>🟨 <b>State it may leave</b> · nothing found (partly read)</summary>
 
-- Persistence candidates: partly read
+- Persistence scan: partly read
   - not read: CLAUDE.md: resolves outside the target tree; not scanned; agents/a.md: resolves outside the target tree; not scanned; commands/c.md: resolves outside the target tree; not scanned; skills/x/SKILL.md: resolves outside the target tree; not scanned
 
 </details>

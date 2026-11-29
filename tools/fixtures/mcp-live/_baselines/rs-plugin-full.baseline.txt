@@ -75,8 +75,12 @@
     ],
     "persistence_detail": [
       {
+        "names": [],
         "path": "hooks/install.sh",
-        "tier": "writes"
+        "tier": "writes",
+        "writes_to": [
+          "state or cache dir"
+        ]
       }
     ],
     "plugin_json": {

@@ -3,7 +3,7 @@
 (🟩🟨🟧🟥), a name and one line. No model call. Same style as tools/part1: reads only the dossier's `target`, prints Markdown,
 and two runs on one dossier are byte-identical.
 
-Under the table, one line each for Leaves state (a link to the "State it may leave" card) and Read completeness (the sections not read in full), only when there is something to say, then one collapsed card, "How the colours are set", holding the rules. It prints no layer heading: the report that uses the table writes its own. The Cost bands and the command-word lists live in one table,
+Under the table, one line each for Leaves state (a link to the "State it may leave" card, when a file writes or mentions) and Read completeness (the sections not read in full), only when there is something to say, then one collapsed card, "How the colours are set", holding the rules. It prints no layer heading: the report that uses the table writes its own. The Cost bands and the command-word lists live in one table,
 RULES, and the footer prints them from it, so changing one changes the colour and the footer together; the other footer rules are written
 by hand and kept in step with the code by hand.
 A row's rules are checked top to bottom: the first that matches wins. A row whose input sections (target.read_status) are not all
@@ -14,7 +14,9 @@ read in full is never 🟩: a 🟩 outcome becomes 🟨. A section that is not-a
                       hooks_reach_subagents is true the hook text alone counts twice (it enters every subagent too); anything
                       else counts once. Size is the dossier's figure: characters for descriptions, bytes for rule files and hook text; the row names each part's unit, and the headline says "characters", "bytes" or "characters and bytes" by what its non-zero parts share.
   Reach               🟥 a hook and hooks_reach_subagents true; 🟨 a hook, a Claude Code mod or a rule file; 🟩 neither.
-  Leaves state        🟧 files that may write state; 🟨 nothing found but the scan was not whole; 🟩 nothing found, full scan.
+  Leaves state        🟧 files that write state, with where; 🟨 no write seen but a file mentions a home or config path, or nothing
+                      found and the scan was not whole; 🟩 nothing found, full scan.
+                      A dossier without persistence_detail counts its paths as "files that may write state" (🟧).
   Live surface        🟥 ssh, mosh, telnet, rsh or rlogin as a command word of a hook or MCP command; 🟧 any MCP server, any Claude
                       Code mod, or a hook running curl, wget or nc or holding an http(s) URL; 🟨 any hook command; 🟩 none.
   Read completeness   tools/part1's overall read state, as its colour.
@@ -26,7 +28,6 @@ nohup, exec, xargs, subshells, `$( )`, backticks) are not searched. A hook comma
 read and makes Live surface 🟧. A size that is not a whole number counts as an unread input, and so does a wrong-typed mcp_servers.servers, hooks.mods or
 persistence_candidates; a wrong-typed skills, agents, rule_files or injected_content list counts as 0.
 A refused skill, agent or rule entry counts 0 toward Cost.
-persistence_detail, the tier of each persistence_candidates path, is not read here.
 A dossier with no read_status exits 2."""
 import importlib.machinery, importlib.util, json, os, re, shlex, sys
 
@@ -182,11 +183,26 @@ def reach(t, sec, hooks):
 
 
 def leaves(t, sec):
+    """The Leaves state row: (colour, line)."""
     colour, state = part1.leaves_state(t, sec)   # the State card's marker is this colour too
+    short = "" if state == "read in full" else " (not read in full)"
     files = as_list(t.get("persistence_candidates"))
-    if files:
-        return colour, f"{many(len(files), 'file')} that may write state"
-    return colour, "nothing found" + ("" if state == "read in full" else " (not read in full)")
+    tiers = part1.persist_tiers(t)
+    if tiers is None:
+        if files:
+            return colour, f"{many(len(files), 'file')} that may write state"
+        return colour, "nothing found" + short
+    writes, mentions = tiers
+    n, m = len(writes), len(mentions)
+    if n:
+        to = [b for b in part1.BUCKETS if any(b in w[1] for w in writes)]
+        line = f"{many(n, 'file')} write{'s' if n == 1 else ''} state (to: {', '.join(to)})"
+        if m:
+            line += f"; {m} more mention{'s' if m == 1 else ''} a home or config path, no write seen"
+        return colour, line + short
+    if m:
+        return colour, f"no write seen; {many(m, 'file')} mention{'s' if m == 1 else ''} a home or config path" + short
+    return colour, "nothing found" + short
 
 
 def live(t, sec, hooks):
@@ -236,7 +252,9 @@ def footer():
         "Size counts skill and agent descriptions in characters (a skill that sets disable-model-invocation loads only when called by name, so its description is left out), and rule files and hook-injected text in bytes (the dossier's own units), so a total that holds both says \"characters and bytes\"; "
         "text a hook builds at run time counts as at least its known size. Hook text counts twice when hooks reach subagents. An entry that was refused or has no usable size counts as 0.",
         "- Reach: 🟥 a hook and hooks reach subagents; 🟨 a hook, a Claude Code mod or a rule file (every main session); 🟩 neither (on demand only).",
-        "- Leaves state: 🟧 one or more files that may write state; 🟨 nothing found but the scan was partial or failed; 🟩 nothing found by a full scan.",
+        "- Leaves state: 🟧 one or more files in which the scan sees a write, with where each goes; 🟨 no write seen but a file mentions a home "
+        "or config path, or nothing found and the scan was partial or failed; 🟩 nothing found by a full scan. device: a write to a device, such as "
+        "the null device, not to a file. unknown: a write whose target this scan can't work out from the code's text.",
         f"- Live surface: 🟥 a hook or MCP command runs {', '.join(RULES['remote_shell'])} (each a remote shell); "
         f"🟧 any MCP server, any Claude Code mod, a hook running {', '.join(RULES['network'])} or holding an http:// or https:// URL, or a hook command too long to read; 🟨 any hook command; 🟩 none. "
         "A command word is the first word of each piece, cut at newlines and at | && || ; & outside quotes, after NAME=value words, by basename; an MCP server's command is compared by its first word and each of its args whole, by basename. "
@@ -256,7 +274,8 @@ def render(d):
     out = ["| | Row | In short |", "|---|---|---|"]
     out += [f"| {c} | {name} | {line} |" for name, c, line in result]
     notes = []
-    if as_list(t.get("persistence_candidates")):
+    tiers = part1.persist_tiers(t)
+    if as_list(t.get("persistence_candidates")) if tiers is None else any(tiers):
         notes.append("- **Leaves state**: the files are listed in the \"State it may leave\" card under [What it adds](#what-it-adds).")
     state_of = lambda v: v.get("state") if isinstance(v, dict) else "failed"
     unread = sorted(k for k, v in t["read_status"].items() if state_of(v) not in ("read", "not-applicable"))

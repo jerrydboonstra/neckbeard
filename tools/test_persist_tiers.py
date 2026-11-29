@@ -147,7 +147,8 @@ each("11. ${HOME:+x} or ${HOME:-x} with no / after the brace is not a home path 
 
 # ------------------------------------------------------------ the dossier
 FILES = {"z/b.sh": "touch $HOME/x\n", "a.sh": "cat ~/.config/y\n", "m.py": "open(f, 'w')\n"}
-WANT = [{"path": "a.sh", "tier": "mentions"}, {"path": "m.py", "tier": "writes"}, {"path": "z/b.sh", "tier": "writes"}]
+WANT = [{"path": p, "tier": tier, "writes_to": to, "names": []}
+        for p, tier, to in (("a.sh", "mentions", []), ("m.py", "writes", ["unknown"]), ("z/b.sh", "writes", ["home folder"]))]
 for label, extra in (("a plain folder", {}), ("a plugin", {".claude-plugin/plugin.json": '{"name": "p", "version": "1.0.0"}\n'})):
     t = target({**FILES, **extra})
     chk(f"7. {label}: persistence_detail has one entry per persistence_candidates path, in the same order",
