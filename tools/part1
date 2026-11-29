@@ -33,10 +33,10 @@ Field (under target) -> label (card), the section whose read_status gives its st
   hooks.mods[]                    Mods (Claude Code mods, a card after Hooks, only when present)   hooks   (each mod's path; a refused one says so, a missing one too)
   agents[]                        Agents (Subagents and commands)    agents
   commands[]                      Commands (Subagents and commands)  commands
-  persistence_candidates[]        Persistence candidates (State it may leave)   persistence_candidates
-  persistence_detail[]            not rendered: {path, tier} per candidate      persistence_candidates
-                                  (the first 10 by path, then `and N more, in: <folder> <count>, ...`; the not read line holds
-                                  the first 5 notes, then `and N more`)
+  persistence_candidates[]        read only without persistence_detail          persistence_candidates
+  persistence_detail[]            Writes / Mentions (State it may leave)        persistence_candidates
+                                  (each tier's first 10 by path, then its `and N more, in: <folder> <count>, ...`;
+                                  the not read line holds the first 5 notes, then `and N more`)
   mcp_servers.servers[]           MCP servers (Reaches outside the session)     mcp_servers
   plugin_json                     plugin.json (Source)           plugin_json
   marketplace                     Marketplace (Source)           marketplace
@@ -318,6 +318,64 @@ PERSIST_SHOWN = 10   # persistence candidates printed in full; the rest become o
 NOTES_SHOWN = 5      # a persistence card's "not read" notes printed in full
 
 
+# The places a write can go, in order (skills/neckbeard/inventory_persist.py's BUCKETS); only these words are ever printed.
+BUCKETS = ("settings", "state or cache dir", "home folder", "temp", "working folder", "other absolute path", "device", "unknown")
+
+
+def persist_tiers(t, root=""):
+    """([(path, writes_to, names)] of the files that write, [paths] that only mention) from persistence_detail, or None for a
+    dossier without it. Where a write goes never takes a file out of either list. An entry that can't be read counts as a write
+    to unknown: it never hides one."""
+    detail = t.get("persistence_detail")
+    if not isinstance(detail, list):
+        return None
+    known = lambda v: [b for b in BUCKETS if isinstance(v, list) and b in v]
+    writes, mentions = [], []
+    for e in detail:
+        e = e if isinstance(e, dict) else {}
+        path = safe(e.get("path"), root) or "(unreadable entry)"
+        if e.get("tier") == "mentions":
+            mentions.append(path)
+            continue
+        writes.append((path, known(e.get("writes_to")) or ["unknown"], known(e.get("names"))))
+    return sorted(writes), sorted(mentions)
+
+
+def state_clauses(writes, mentions):
+    """'2 files write state; 1 file mentions a home or config path', each part only when it counts something."""
+    n, m = len(writes), len(mentions)
+    return "; ".join(p for p in ([f"{many(n, 'file')} write{'s' if n == 1 else ''} state"] if n else [])
+                     + ([f"{many(m, 'file')} mention{'s' if m == 1 else ''} a home or config path"] if m else []))
+
+
+def state_card(tiers, section, persist, root):
+    """(gist, body lines) of the "State it may leave" card; a dossier without persistence_detail renders from its paths."""
+    state = section[0]
+    if tiers is None:
+        shown, ptail = cap_entries(persist)
+        known = counted(state, len(persist))
+        return (gist(f"{many(len(persist), 'file')} that may write state" if known else "", f"{len(shown)} named" if ptail and known else ""),
+                block("Persistence candidates", section, shown, root, tail=ptail, cap=NOTES_SHOWN))
+    writes, mentions = tiers
+    # each file's own words stay on its line: two paths can print alike (safe() cuts an absolute path to its basename)
+    write_lines = [p + f" (to: {', '.join(to)})" + (f"; also names: {', '.join(names)}" if names else "") for p, to, names in writes]
+    body, named, capped = [], 0, False
+    for title, paths in (("Writes", write_lines), ("Mentions a home or config path, no write seen", mentions)):
+        if paths and state in ("read", "partial"):
+            shown, tail = cap_entries(paths)
+            named, capped = named + len(shown), capped or bool(tail)
+            body += [f"- {title} ({len(paths)}):"] + [f"  - {p}" for p in shown] + [f"  - {t}" for t in tail]
+    head = [] if body and state == "read" else block("Persistence scan", section, [], root, cap=NOTES_SHOWN)
+    total = state_clauses(writes, mentions)
+    if state == "read":
+        total = total or "nothing found"
+    elif state == "partial":
+        total = total or "nothing found"   # the card's gist then says "(partly read)" (render())
+    else:
+        total = ""
+    return gist(total, f"{named} named" if capped and total else ""), head + body
+
+
 FOLDERS_SHOWN = 15
 FOLDER_NAME = re.compile(r"[A-Za-z0-9._-]{1,40}\Z")
 
@@ -411,13 +469,16 @@ def card_states(t):
 
 def leaves_state(t, sec):
     """(colour, read state) of what a tool may leave behind: the one rule behind tools/summary's Leaves state row and the
-    "State it may leave" card's marker. 🟧 files that may write state; else 🟩 on a full read, 🟨 on any other. A
-    persistence_candidates that is not a list counts as unread."""
+    "State it may leave" card's marker. 🟧 a file writes state; else 🟨 one only mentions a home or config path; else 🟩 on a
+    full read, 🟨 on any other. A dossier without persistence_detail counts every listed path as one that may write (🟧).
+    A persistence_candidates that is not a list counts as unread."""
     pc = t.get("persistence_candidates")
     state = read_state([sec("persistence_candidates")[0]] + (["failed"] if pc is not None and not isinstance(pc, list) else []))
-    if as_list(pc):
+    tiers = persist_tiers(t)
+    writes, mentions = (as_list(pc), []) if tiers is None else tiers
+    if writes:
         return "\U0001F7E7", state
-    return ("\U0001F7E9" if state == "read in full" else "\U0001F7E8"), state
+    return ("\U0001F7E9" if state == "read in full" and not mentions else "\U0001F7E8"), state
 
 
 def overall_read_state(t):
@@ -518,7 +579,7 @@ def render(d, commit):
     mod_list = hooks.get("mods") if isinstance(hooks.get("mods"), list) else None
     mod_entries = [(safe(m.get("path"), root) or "(unnamed)") + (" (outside the plugin, not opened)" if m.get("refused") else " (not found)" if m.get("exists") is False else "")
                    if isinstance(m, dict) else "(unreadable entry)" for m in as_list(mod_list)]
-    shown, ptail = cap_entries(persist)
+    state_gist, state_lines = state_card(persist_tiers(t, root), sec("persistence_candidates"), persist, root)
     # the State card shows the Leaves state row's colour; tools/summary refuses an empty read_status, so there is no row to
     # agree with then and the card keeps its read marker
     leaves_colour, leaves_read = leaves_state(t, sec) if rs else (None, "read in full")
@@ -537,8 +598,7 @@ def render(d, commit):
         "Claude Code mods": gist(f"{len(mod_entries)} mod{'' if len(mod_entries) == 1 else 's'}"),
         "Subagents and commands": gist((many(len(agents), "agent") if agents else "no agents") if counted(sec("agents")[0], len(agents)) else "",
                                        many(len(commands), "command") if counted(sec("commands")[0], len(commands)) else ""),
-        "State it may leave": gist(f"{many(len(persist), 'file')} that may write state" if counted(sec("persistence_candidates")[0], len(persist)) else "",
-                                   f"{len(shown)} named" if ptail and counted(sec("persistence_candidates")[0], len(persist)) else ""),
+        "State it may leave": state_gist,
         "Reaches outside the session": gist((many(len(servers), "MCP server") if servers else "no MCP servers") if counted(sec("mcp_servers")[0], len(servers)) else ""),
         "Source": gist(kind, f"{plain_name}{' ' + plain_version if plain_version else ''}{' from plugin.json' if pj.get('name') or pj.get('version') else ''}",
                        f"commit {safe(commit)[:7]}" if commit else "", marketplace_word),
@@ -550,7 +610,7 @@ def render(d, commit):
     lines["Hooks"] += block("Hooks", sec("hooks"), events, root, tail=[reach_line])
     lines["Claude Code mods"] += block("Mods", sec("hooks"), mod_entries, root, tail=[MODS_NOTE])
     lines["Subagents and commands"] += block("Agents", sec("agents"), agents, root) + block("Commands", sec("commands"), commands, root)
-    lines["State it may leave"] += block("Persistence candidates", sec("persistence_candidates"), shown, root, tail=ptail, cap=NOTES_SHOWN)
+    lines["State it may leave"] += state_lines
     lines["Reaches outside the session"] += block("MCP servers", sec("mcp_servers"), servers, root)
     lines["Source"] += [f"- Kind: {kind}", f"- Name: {name}", f"- Version: {version}"]
     lines["Source"] += block("plugin.json", sec("plugin_json"), ["name and version, shown above"] if pj else [], root)
