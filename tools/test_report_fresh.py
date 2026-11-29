@@ -141,6 +141,12 @@ edit(point, "tools/vet", lambda t: "#!/bin/sh\necho 'vet: broken here' >&2\nexit
 rc, out = run(point, "pull_request", "refs/pull/7/merge")
 chk("a vet that cannot make the report exits 2, even on a point release's pull request",
     (rc, "vet: broken here" in out, MATCH in out), (2, True, False))
+for rel in (REPORT, BADGE):
+    reset(point, point_made)
+    name = os.path.basename(rel)
+    edit(point, "tools/vet", lambda t: f"""#!/bin/sh\nfor f in neckbeard-report.md neckbeard-badge.json; do [ "$f" = {name} ] || echo x >"$(dirname "$2")/$f"; done\n""")
+    rc, out = run(point, "pull_request", "refs/pull/7/merge")
+    chk(f"a vet that exits 0 without writing {name} exits 2", (rc, warnings(out), MATCH in out, "Traceback" in out), (2, [], False, False))
 rc, out = run(minor, args=(home,))
 chk("a TREE that is not a git repository exits 2", (rc, MATCH in out), (2, False))
 
