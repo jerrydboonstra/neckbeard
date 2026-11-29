@@ -6,10 +6,11 @@ What each round cost the tool is written up in `CASE-STUDIES.md`. This file is t
 
 ## 2.0.7 (2026-11-29)
 
-### The herd
-- The report now says which files write state and where each write goes, apart from files that only name a home or config path. A counted write whose target the scan can't work out from the code, a shell variable among them, reads "unknown".
-- The report now reads "unknown" wherever it may have missed or misplaced a write: an unplaced or variable-only write, shell forms such as $(...), eval or a here-document, a sourced or changed HOME, and a relative path after a change of folder.
-- CI on release branches and pull requests now warns when the committed neckbeard report or badge differs from a fresh facts run. It fails only on a minor release's release branch, or when no fresh report can be made.
+### Report
+- The "Leaves state" row and the State card now say where each file writes: settings, a state or cache folder, the home folder, temp, the working folder, another absolute path, or a device. A write the scan can't place from the code's text reads "unknown". So does every write in a shell file it can't follow ($(...), eval, a here-document, a sourced file, a reassigned HOME, or a change of folder). A file that writes only to a device is now listed too.
+
+### CI
+- Release branches and pull requests now check that the committed neckbeard report and badge match a fresh facts run. A mismatch warns, and fails the run only on a minor release (X.Y.0) or when no fresh report can be made.
 
 ## 2.0.6 (2026-11-28)
 
