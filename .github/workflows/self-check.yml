@@ -27,3 +27,6 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: make check
+      # the committed report and badge against a fresh run of this tree's own vet; one leg, the newest Python
+      - if: matrix.python-version == '3.13'
+        run: tools/report-fresh
