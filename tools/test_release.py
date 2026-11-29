@@ -305,5 +305,13 @@ chk("CI runs on a push to release/** only, and on pull requests to main as befor
 chk("CodeQL runs on a push to release/** only; pull requests, the weekly run and on demand as before",
     triggers("codeql.yml"), PUSH_PR + ["  schedule:", '    - cron: "17 5 * * 1"', "  workflow_dispatch:"])
 
+ci = open(os.path.join(HERE, "..", ".github", "workflows", "self-check.yml")).read()
+legs = re.findall(r'"([\d.]+)"', re.search(r"python-version: \[(.*)\]", ci).group(1))
+steps = [s for s in re.split(r"^      - ", ci, flags=re.M)[1:]]
+fresh = [i for i, s in enumerate(steps) if "tools/report-fresh" in s]
+chk("one CI step runs tools/report-fresh, after make check, in the newest matrix leg only",
+    (len(fresh), fresh and re.findall(r"if: (.*)", steps[fresh[0]]), fresh and any("run: make check" in s for s in steps[:fresh[0]])),
+    (1, [f"matrix.python-version == '{legs[-1]}'"], True))
+
 print(f"\n{checks - fail} passed, {fail} failed")
 sys.exit(1 if fail else 0)
