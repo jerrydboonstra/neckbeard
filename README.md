@@ -2,7 +2,7 @@
 
 # neckbeard
 
-[![CI](https://github.com/jerrydboonstra/neckbeard/actions/workflows/self-check.yml/badge.svg?branch=release/v2.0.6)](https://github.com/jerrydboonstra/neckbeard/actions/workflows/self-check.yml) [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![release](https://img.shields.io/github/v/release/jerrydboonstra/neckbeard)](https://github.com/jerrydboonstra/neckbeard/releases/latest) [![CodeQL](https://github.com/jerrydboonstra/neckbeard/actions/workflows/codeql.yml/badge.svg?branch=release/v2.0.6)](https://github.com/jerrydboonstra/neckbeard/actions/workflows/codeql.yml) [![neckbeard report](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fjerrydboonstra%2Fneckbeard%2FHEAD%2Fdocs%2Fneckbeard-badge.json)](docs/neckbeard-report.md)
+[![CI](https://github.com/jerrydboonstra/neckbeard/actions/workflows/self-check.yml/badge.svg?branch=release/v2.0.7)](https://github.com/jerrydboonstra/neckbeard/actions/workflows/self-check.yml) [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![release](https://img.shields.io/github/v/release/jerrydboonstra/neckbeard)](https://github.com/jerrydboonstra/neckbeard/releases/latest) [![CodeQL](https://github.com/jerrydboonstra/neckbeard/actions/workflows/codeql.yml/badge.svg?branch=release/v2.0.7)](https://github.com/jerrydboonstra/neckbeard/actions/workflows/codeql.yml) [![neckbeard report](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fjerrydboonstra%2Fneckbeard%2FHEAD%2Fdocs%2Fneckbeard-badge.json)](docs/neckbeard-report.md)
 
 What changed in each release: [CHANGELOG.md](./CHANGELOG.md), newest first.
 
@@ -63,22 +63,22 @@ Here is neckbeard's own report, cut down to its summary rows and one line per ca
 <!-- report:docs/neckbeard-report -->
 > # 🔍 neckbeard
 >
-> `2026-11-28` · [jerrydboonstra/neckbeard](https://github.com/jerrydboonstra/neckbeard) 2.0.6 @ `v2.0.6` · made by neckbeard 2.0.6
+> `2026-11-29` · [jerrydboonstra/neckbeard](https://github.com/jerrydboonstra/neckbeard) 2.0.7 @ `v2.0.7` · made by neckbeard 2.0.7
 >
 > | | Row | In short |
 > |---|---|---|
 > | 🟩 | Cost | adds 764 characters to every session, ~191 tokens (764 characters of skill descriptions, 0 agent descriptions, 0 rule files, 0 hook text) |
 > | 🟩 | Reach | on demand only |
-> | 🟧 | Leaves state | 56 files that may write state |
+> | 🟧 | Leaves state | 56 files write state (to: settings, temp, working folder, other absolute path, device, unknown); 3 more mention a home or config path, no write seen |
 > | 🟩 | Live surface | no hook commands, MCP servers or mods found |
 > | 🟩 | Read completeness | read in full |
 >
-> - 🟢 **Injects** · 1 skill · ~4448 tokens on demand · ~764 chars of skill descriptions every session · hook text read in full
+> - 🟢 **Injects** · 1 skill · ~4458 tokens on demand · ~764 chars of skill descriptions every session · hook text read in full
 > - 🟢 **Hooks** · 0 hooks · read in full
 > - 🟢 **Subagents and commands** · no agents · 0 commands
-> - 🟧 **State it may leave** · 56 files that may write state · 10 named
+> - 🟧 **State it may leave** · 56 files write state; 3 files mention a home or config path · 13 named
 > - 🟢 **Reaches outside the session** · no MCP servers
-> - 🟢 **Source** · plugin · neckbeard 2.0.6 from plugin.json · commit v2.0.6 · no marketplace
+> - 🟢 **Source** · plugin · neckbeard 2.0.7 from plugin.json · commit v2.0.7 · no marketplace
 <!-- /report -->
 
 How to publish your plugin's report and its badge, and how a repo declares test fixtures: [docs/publish-your-report.md](docs/publish-your-report.md#declared-fixtures).
