@@ -347,6 +347,8 @@ check(f"2. flag off: the dossier of each of {len(fxs)} fixtures and packs, and p
 # hook-echo-traced changed two baselines on purpose and no other: rs-hooks-untraced gains the stopping line in its unresolved note,
 # and rs-hooks-echo-traced is a new fixture. The guard above holds every other baseline to the text it had; these two pin what the
 # change added, so the new text is the only thing either may differ by (the diff of the commit lists exactly these files).
+# Later report changes rewrite baselines on purpose too (the write tiers' card wording rewrote the part1 ones); these two checks
+# still pin only hook-echo-traced's additions.
 _ut = (BASE / "rs-hooks-untraced.baseline.txt").read_text()
 _et = (BASE / "rs-hooks-echo-traced.part1.md").read_text()
 check("2. hook-echo-traced: rs-hooks-untraced carries the added stopping line in both of its notes, and rs-hooks-echo-traced prints the template and writes",

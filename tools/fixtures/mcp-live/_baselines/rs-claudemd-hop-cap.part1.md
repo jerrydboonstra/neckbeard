@@ -30,9 +30,9 @@
 
 </details>
 
-<details><summary>🟩 <b>State it may leave</b> · 0 files that may write state</summary>
+<details><summary>🟩 <b>State it may leave</b> · nothing found</summary>
 
-- Persistence candidates: none
+- Persistence scan: none
 
 </details>
 
