@@ -167,7 +167,7 @@ got = inventory.settings_writers(tree({"mention.sh": 'cat "$HOME/.claude/setting
 chk("8. settings_writers returns only files that write", got == ["write.py"], got)
 
 # ------------------------------------------------------------ guard: one scan, in one place
-SCAN = ("inventory_hooks.py", "inventory_persist.py", "hook_shell.py")
+SCAN = ("inventory_hooks.py", "inventory_persist.py", "inventory_shell.py", "hook_shell.py")
 SECOND_SCAN = re.compile(r"/dev/(?:null|stdout|stderr|tty|fd)|re\.compile\(.*(?:writeFileSync|write_text|>>\?|shutil)")
 
 
