@@ -15,7 +15,7 @@ read in full is never 🟩: a 🟩 outcome becomes 🟨. A section that is not-a
                       else counts once. Size is the dossier's figure: characters for descriptions, bytes for rule files and hook text; the row names each part's unit, and the headline says "characters", "bytes" or "characters and bytes" by what its non-zero parts share.
   Reach               🟥 a hook and hooks_reach_subagents true; 🟨 a hook, a Claude Code mod or a rule file; 🟩 neither.
   Leaves state        🟧 files that write state, with where; 🟨 no write seen but a file mentions a home or config path, or nothing
-                      found and the scan was not whole; 🟩 nothing found, full scan. A file that writes only to a device is not counted.
+                      found and the scan was not whole; 🟩 nothing found, full scan.
                       A dossier without persistence_detail counts its paths as "files that may write state" (🟧).
   Live surface        🟥 ssh, mosh, telnet, rsh or rlogin as a command word of a hook or MCP command; 🟧 any MCP server, any Claude
                       Code mod, or a hook running curl, wget or nc or holding an http(s) URL; 🟨 any hook command; 🟩 none.
@@ -195,7 +195,7 @@ def leaves(t, sec):
     writes, mentions = tiers
     n, m = len(writes), len(mentions)
     if n:
-        to = [b for b in part1.BUCKETS if any(b in w[1] for w in writes) and b != "device"]
+        to = [b for b in part1.BUCKETS if any(b in w[1] for w in writes)]
         line = f"{many(n, 'file')} write{'s' if n == 1 else ''} state (to: {', '.join(to)})"
         if m:
             line += f"; {m} more mention{'s' if m == 1 else ''} a home or config path, no write seen"
@@ -253,8 +253,8 @@ def footer():
         "text a hook builds at run time counts as at least its known size. Hook text counts twice when hooks reach subagents. An entry that was refused or has no usable size counts as 0.",
         "- Reach: 🟥 a hook and hooks reach subagents; 🟨 a hook, a Claude Code mod or a rule file (every main session); 🟩 neither (on demand only).",
         "- Leaves state: 🟧 one or more files in which the scan sees a write, with where each goes; 🟨 no write seen but a file mentions a home "
-        "or config path, or nothing found and the scan was partial or failed; 🟩 nothing found by a full scan. A file that writes only to a "
-        "device leaves no state and is not counted. unknown: a write whose target this scan can't work out from the code's text.",
+        "or config path, or nothing found and the scan was partial or failed; 🟩 nothing found by a full scan. device: a write to a device such as "
+        "/dev/null. unknown: a write whose target this scan can't work out from the code's text.",
         f"- Live surface: 🟥 a hook or MCP command runs {', '.join(RULES['remote_shell'])} (each a remote shell); "
         f"🟧 any MCP server, any Claude Code mod, a hook running {', '.join(RULES['network'])} or holding an http:// or https:// URL, or a hook command too long to read; 🟨 any hook command; 🟩 none. "
         "A command word is the first word of each piece, cut at newlines and at | && || ; & outside quotes, after NAME=value words, by basename; an MCP server's command is compared by its first word and each of its args whole, by basename. "
