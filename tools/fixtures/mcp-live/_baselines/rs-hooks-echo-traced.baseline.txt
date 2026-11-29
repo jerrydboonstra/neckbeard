@@ -50,8 +50,12 @@
     ],
     "persistence_detail": [
       {
+        "names": [],
         "path": "hooks/session-start.sh",
-        "tier": "writes"
+        "tier": "writes",
+        "writes_to": [
+          "unknown"
+        ]
       }
     ],
     "read_status": {

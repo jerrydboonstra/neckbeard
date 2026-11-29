@@ -23,9 +23,9 @@
 
 </details>
 
-<details><summary>🟨 <b>State it may leave</b> · (partly read)</summary>
+<details><summary>🟨 <b>State it may leave</b> · nothing found (partly read)</summary>
 
-- Persistence candidates: partly read
+- Persistence scan: partly read
   - not read: .claude-plugin/plugin.json: resolves outside the target tree; not scanned
 
 </details>

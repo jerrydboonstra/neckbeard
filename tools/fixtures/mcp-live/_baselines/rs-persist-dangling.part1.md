@@ -23,9 +23,9 @@
 
 </details>
 
-<details><summary>🟨 <b>State it may leave</b> · (partly read)</summary>
+<details><summary>🟨 <b>State it may leave</b> · nothing found (partly read)</summary>
 
-- Persistence candidates: partly read
+- Persistence scan: partly read
   - not read: scripts/x.sh: could not be read; not scanned
 
 </details>

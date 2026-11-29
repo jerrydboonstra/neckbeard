@@ -200,7 +200,7 @@ Path A's working files go beside the report as `<stem>.dossier.json`, `<stem>.un
 |:--:|---|---|
 | 🟥/🟧/🟨/🟩 | **Cost** | <bytes injected, and when> |
 | .. | **Reach** | <main session only / + subagents> |
-| .. | **Leaves state** | <files written outside the project, or none> |
+| .. | **Leaves state** | <files that write state and where, files that only mention a path, or nothing found> |
 | .. | **Live surface** | <MCP servers, network, commands; or none> |
 | .. | **Read completeness** | <read in full / partly read / something unread>; any refused read is 🟥 |
 
