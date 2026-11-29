@@ -421,12 +421,15 @@ after = "\necho saved > ~/x"
 table("guard-3. a quoted, split, indexed or sourced HOME is not home", {
     'export "HOME"=/tmp/fake' + after: [U], "HOME[0]=/tmp/fake" + after: [U], "export HOM''E=/tmp/fake" + after: [U],
     ". ./lib.sh" + after: [U]})
-table("guard-3. another variable ending HOME leaves home as it is", {"XDG_CONFIG_HOME=x" + after: [H]})
+table("guard-3. another name holding HOME leaves home as it is", {"XDG_CONFIG_HOME=x" + after: [H], "HOME_DIR=x" + after: [H]})
 table("guard-3a. source or . at any command position, quoted or escaped too", {
     form + "\necho 1 > ~/f": [U] for form in (
         "source ./l", "\\source ./l", '"source" ./l', "'.' ./l", "true && . ./l", "true || source ./l", "true; . ./l",
         "if true; then . ./l; fi", "if false; then :; elif . ./l; then :; fi", "until . ./l; do :; done", "{ . ./l; }",
         "! . ./l", "time . ./l", "A=1 B=2 . ./l")})
+table("guard-3a. and after a NAME= value that holds a space", {
+    form + "\necho 1 > ~/f": [U] for form in ('A="x y" . ./l', "FOO='a b' source ./l", "A=x\\ y . ./l", 'A="x y" B="z" . ./l')})
+table("guard-4. a change of directory after such a value too", {'A="x y" cd /srv\nmkdir -p "$HOME/y" out': [H, U]})
 table("guard-3a. the word source elsewhere is not a source", {
     "cp source /tmp/y\necho 1 > ~/f": [H], "source_dir=1\necho 1 > ~/f": [H], "find . -name x\necho 1 > ~/f": [H]})
 
@@ -446,11 +449,20 @@ table("guard-4. in JS", {'process.chdir(d)\nwriteFileSync("s.json", x)': [U]}, n
 
 placed = 'mkdir -p "$HOME/.local/state/x"\necho 1 > /tmp/x'
 table("guard-4. two plain writes keep their places", {placed: [C, T]})
-table("guard-4. and a here-document adds unknown beside them", {placed + "\ncat <<EOF\nhi\nEOF": [C, T, U]})
+table("guard-4. and a here-document adds unknown beside them", {placed + "\ncat <<EOF\nhi\nEOF": [C, T, U],
+                                                                 "cat <<EOF\nhi\nEOF\n" + placed: [C, T, U]})
 
 import inventory_persist as ip  # noqa: E402
 
 real_targets, real_doubt = ip._write_targets, getattr(ip, "_doubt", None)
+
+
+# the write lines themselves, by hand: the check below is only as good as these
+for label, text, want in (("a write pattern, on its line, comments too", "x\n# open(p, 'w')\necho 1 > /tmp/x\ny", {1, 2}),
+                          ("each home command word's line", "cp a ~/x\nz\nmkdir -p \"$HOME/y\"; touch \"$HOME/z\"", {0, 2}),
+                          ("each .replace( in a pathlib file", "import pathlib\na.replace(b)\nc\nd.replace(e)", {1, 3}),
+                          ("a continued command, on the line its word sits", "cp a \\\n  ~/x", {0})):
+    chk(f"guard-1. write lines: {label}", ip._write_lines(text) == want, (ip._write_lines(text), want))
 
 
 def first_line_only(text, shell):
