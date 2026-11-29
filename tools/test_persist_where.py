@@ -45,7 +45,11 @@ def where(text, name="a.sh", others=None, key="writes_to"):
     return entries({name: text + "\n", **(others or {})}).get(name, {}).get(key)
 
 
+ROWS = []   # every table row's whole files, for the write-line check at the end
+
+
 def table(label, rows, name="a.sh", others=None):
+    ROWS.extend((name, text, others) for text in rows)
     got = {text: where(text, name, others) for text in rows}
     wrong = {k: (rows[k], got[k]) for k in rows if got[k] != rows[k]}
     chk(label, not wrong, f"(want, got) {wrong}")
@@ -194,8 +198,8 @@ table("v2. a file that reassigns HOME makes its home forms unknown", {
     'HOME=/tmp/h\necho 1 > ~/f': [U], 'export HOME=/tmp/h\necho 1 > "$HOME/f"': [U], 'HOME=/tmp/h cp a "$HOME/y"': [U],
     'local HOME\necho 1 > ~/f': [U], 'declare -x HOME\necho 1 > ~/f': [U], 'read -r HOME <f\necho 1 > ~/f': [U],
     'for HOME in /tmp/a; do :; done\necho 1 > ~/f': [U], 'unset HOME\necho 1 > ~/f': [U], 'HOME=/tmp/h\necho 1 > /tmp/x': [T]})
-table("v2. a comment or another name ending HOME is not a reassignment", {
-    '# HOME=/tmp/h\necho 1 > ~/f': [H], 'XDG_CACHE_HOME=/tmp/h\necho 1 > ~/f': [H]})
+table("v2. another name ending HOME is not a reassignment", {'XDG_CACHE_HOME=/tmp/h\necho 1 > ~/f': [H]})
+table("guard 3b. HOME as a word in a comment makes the home forms unknown", {'# HOME=/tmp/h\necho 1 > ~/f': [U]})
 table("v2. the reassignment counts per file, not for the tree", {"echo 1 > ~/f": [H]}, others={"s.sh": "HOME=/tmp/h\n"})
 table("v2. an undetected spaced call adds nothing", {'open("/dev/null", "w")\np.rename ("/tmp/x")': [D]}, name="a.py")
 table("v2. a spaced call the tier does count keeps its place", {'os.makedirs ("/tmp/x")': [T]}, name="a.py")
@@ -401,6 +405,95 @@ twin["target"]["persistence_detail"] = [{"path": p, "tier": "writes", "writes_to
 body = card(twin)[1]
 chk("v2. two paths that print alike keep their own words",
     body[:3] == ["- Writes (2):", "  - x.json (to: home folder)", "  - x.json (to: other absolute path)"], body)
+
+# ------------------------------------------------------------ state-where-guard: a miss reads unknown
+def has_unknown(text, name="a.sh"):
+    got = where(text, name)
+    return got is not None and U in got, got
+
+
+ok, got = has_unknown('D=$HOME/.local/state/x\ncp source /dev/null # comment\\\necho saved > "$D"')
+chk("guard-2. a write after a comment that ends in a backslash is not lost", ok, got)
+chk("guard-1. a write only a comment holds is unknown beside the placed one",
+    where('# cp old ~/.foo\necho 1 > /tmp/x') == [T, U], where('# cp old ~/.foo\necho 1 > /tmp/x'))
+
+after = "\necho saved > ~/x"
+table("guard-3. a quoted, split, indexed or sourced HOME is not home", {
+    'export "HOME"=/tmp/fake' + after: [U], "HOME[0]=/tmp/fake" + after: [U], "export HOM''E=/tmp/fake" + after: [U],
+    ". ./lib.sh" + after: [U]})
+table("guard-3. another variable ending HOME leaves home as it is", {"XDG_CONFIG_HOME=x" + after: [H]})
+table("guard-3a. source or . at any command position, quoted or escaped too", {
+    form + "\necho 1 > ~/f": [U] for form in (
+        "source ./l", "\\source ./l", '"source" ./l', "'.' ./l", "true && . ./l", "true || source ./l", "true; . ./l",
+        "if true; then . ./l; fi", "if false; then :; elif . ./l; then :; fi", "until . ./l; do :; done", "{ . ./l; }",
+        "! . ./l", "time . ./l", "A=1 B=2 . ./l")})
+table("guard-3a. the word source elsewhere is not a source", {
+    "cp source /tmp/y\necho 1 > ~/f": [H, T], "source_dir=1\necho 1 > ~/f": [H], "find . -name x\necho 1 > ~/f": [H]})
+
+DOUBTS = ("# note \\", "cat <<EOF\nhi\nEOF", 'eval "$x"', "sh -c true", "bash -c true", "zsh -c true", "x=$'a'", 'x=$"a"',
+          "x=`id`", "x=$(id)", "source ./lib.sh", ". ./lib.sh", "declare -n r=x", "local -n r=x", "typeset -n r=x")
+table("guard-2. each doubtful form adds unknown beside the places read", {"echo 1 > /tmp/x\n" + d: [T, U] for d in DOUBTS})
+table("guard-2. the same words in a Python file add nothing", {'open("/tmp/x", "w")  # eval $(x) `y`': [T]}, name="a.py")
+
+table("guard-4. after a change of directory a relative target is unknown", {
+    "cd /srv\necho 1 > out.txt": [U], "pushd /srv\necho 1 > out.txt": [U], "true && popd\necho 1 > out.txt": [U],
+    "cd /srv\necho 1 > /tmp/x": [T]})
+table("guard-4. no change of directory: a relative target is the working folder", {"echo 1 > out.txt": [W], "echo cd; echo 1 > out.txt": [W]})
+table("guard-4. in Python", {
+    'os.chdir(os.path.expanduser("~/.config/app"))\nopen("s.json", "w")': [U]}, name="a.py")
+table("guard-4. a cd inside a code string does not count", {'subprocess.run("cd x && y")\nopen("s.json", "w")': [W]}, name="a.py")
+table("guard-4. in JS", {'process.chdir(d)\nwriteFileSync("s.json", x)': [U]}, name="a.js")
+
+placed = 'mkdir -p "$HOME/.local/state/x"\necho 1 > /tmp/x'
+table("guard-4. two plain writes keep their places", {placed: [C, T]})
+table("guard-4. and a here-document adds unknown beside them", {placed + "\ncat <<EOF\nhi\nEOF": [C, T, U]})
+
+import inventory_persist as ip  # noqa: E402
+
+real_targets, real_doubt = ip._write_targets, getattr(ip, "_doubt", None)
+
+
+def first_line_only(text, shell):
+    """A reader that places "temp" for a file's first write line and nothing else."""
+    lines = ip._write_lines(text)
+    return {("path", "/tmp/x"): {min(lines)}} if lines else {}
+
+
+def unplaced(rows):
+    """{file text: writes_to} of the rows that write on more than one line and still read no unknown."""
+    wrong, seen = {}, 0
+    for name, text, others in rows:
+        if len(ip._write_lines(text + "\n")) < 2:
+            continue
+        got = entries({name: text + "\n", **(others or {})}).get(name, {})
+        if got.get("tier") != "writes":
+            continue
+        seen += 1
+        if U not in got["writes_to"]:
+            wrong[text] = got["writes_to"]
+    return wrong, seen
+
+
+for label, doubt in (("with the shell doubt rule off", lambda text: False), ("with it on", real_doubt)):
+    ip._write_targets, ip._doubt = first_line_only, doubt
+    try:
+        wrong, seen = unplaced(list(ROWS))
+    finally:
+        ip._write_targets, ip._doubt = real_targets, real_doubt
+    chk(f"guard-1. every write line a reader does not place reads unknown, {label}", not wrong and seen > 30, (seen, wrong))
+
+
+def gated(text, shell):
+    """Line 0 covered only by an entry whose variable is in no map, line 1 placed."""
+    return {("shell", (), ("/tmp/x",), frozenset({"NOMAP"})): {0}, ("path", "/tmp/x"): {1}}
+
+
+ip._write_targets = gated
+try:
+    got = where("touch /srv/a > /tmp/a\necho 1 > /tmp/x")
+finally:
+    ip._write_targets = real_targets
+chk("guard-1. a write line covered only by an entry the variable map drops is unknown", got == [T, U], got)
 
 print(f"{checks - fail}/{checks} checks pass")
 sys.exit(1 if fail else 0)
