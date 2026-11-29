@@ -704,8 +704,19 @@ def _unquoted(text):
     return re.sub(r"[\"'\\]", "", text)
 
 
+# an escaped blank, or a quoted run on one line
+_QUOTED_RUN = re.compile(r"""\\[ \t]|"[^"\n]*"|'[^'\n]*'""")
+
+
+def _as_words(text):
+    """TEXT read two ways, for a test of command words: unquoted, and with each quoted run or escaped blank closed up first,
+    so `A="x y" . f` keeps its value one word."""
+    closed = _QUOTED_RUN.sub(lambda m: re.sub(r"[ \t]", "", m.group()), text)
+    return _unquoted(text), _unquoted(closed)
+
+
 def _sources(text):
-    return bool(_SOURCES.search(_unquoted(text)))
+    return any(map(_SOURCES.search, _as_words(text)))
 
 
 def _doubt(text):
@@ -719,7 +730,7 @@ def _home_may_move(text):
 
 
 def _changes_dir(text, shell):
-    return bool(_CHANGES_DIR_CODE.search(text) or shell and _CHANGES_DIR.search(_unquoted(text)))
+    return bool(_CHANGES_DIR_CODE.search(text) or shell and any(map(_CHANGES_DIR.search, _as_words(text))))
 
 
 def _gated_out(entry, variables):
