@@ -337,13 +337,22 @@ for _end in (";;", ";&", ";;&"):
     check(f"CS9. a $(...) holding {_end} that reads a file still counts as reading it",
           *stopped(sh(f'echo "$(true {_end} cat f)"'), 2, extra="read from a file"))
 
+# bash and dash both exit 2 on a bare `!` or on `esac && ;`, so the report must not call such a script read in full (reviewer-c7-7)
+for _name, _b, _line in [("a branch of a bare !", branch(body="!"), 3), ("! after another statement", branch(body="y=1; !"), 3),
+                         ("! on its own line", "case $x in\na)\n!\n;;\nesac", 4), ("a doubled !", branch(body="! ! true"), 3),
+                         ("esac && ;", branch() + " && ;", 4), ("esac || ;", branch() + " || ;", 4),
+                         ("esac && newline ;", branch() + " &&\n;", 4), ("a|b), which is two patterns", branch(pattern="a|b"), 3)]:
+    check(f"CS11. {_name}: stops at line {_line}", *stopped(sh(_b), _line))
+check("CS11. a|b) is not called a pipe", "pipe" not in " ".join(shell_hook(sh(branch(pattern="a|b")))[0].get("unresolved_hooks") or []))
+check("CS11. ! before a command in a branch still traces", *traced(sh(branch(body="! true; echo hi")), ["hi"]))
+
 # A new stop reason prints through the report's cleaning (inventory_hooks turns each ';' into ',', inventory_dossier cuts a reason at 160):
 # so no case or command -v reason may hold a ';' or run past that cap, and the entry must carry the reason word for word.
 import hook_shell   # noqa: E402
 _REASON_SCRIPTS = [sh(branch(end=_e)) for _e in ("", ";&", ";;&")] + [sh(branch(body=_b)) for _b in ("if true; then echo hi; fi", "{ echo hi; }", "case $y in b) : ;; esac")] + [
     sh(branch(pattern=_p)) for _p in ("a|b", "a b", "[ab]")] + [sh(branch(word=_w)) for _w in ("$1", "x")] + [
     sh("echo a ;;"), sh("case $x in\nesac"), sh("case $x in\na) : ;;"), sh(branch() + " >/dev/null"), sh(branch() + " && :"), sh("true && " + branch()),
-    sh("command -v x >/dev/null 2> /dev/null"), sh("while true; command -v x >/dev/null; do\n:\ndone")]   # the exit-status stop (CS6) is made after the trace, so it has no trace reason to check here
+    sh("command -v x >/dev/null 2> /dev/null"), sh("while true; command -v x >/dev/null; do\n:\ndone"), sh("case $x in\na) exit 0 ;;\n*) exit 1 ;;\nesac", end="")]
 for _i, _s in enumerate(_REASON_SCRIPTS):
     _st = hook_shell.trace_shell_hook(_s).get("stop")
     _u = (shell_hook(_s)[0].get("unresolved_hooks") or [""])[0]
