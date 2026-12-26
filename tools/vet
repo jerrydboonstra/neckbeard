@@ -22,10 +22,11 @@
 #      --judge own. The report carries a "Judge:" line beside the Baseline line saying which judge ran.
 #   4. the report: the title and header lines (written here), a Contents list, then three layers, each opened by a `---` rule and its
 #      label line: "How it affects you" (a heading written here, then tools/summary's table, the notes under it and its "How the colours are set" card,
-#      then tools/fit's verdict strip and seven fit cards), "What it adds" (tools/part1: what the target injects, reaches and leaves
+#      then tools/fit's verdict strip and seven fit cards). A --facts report heads that table "How it affects everyone" and, after the colour card,
+#      still in layer 1, adds "How it affects you": the prompt and shell lines that vet the target against the reader's own rules (yourown). "What it adds" (tools/part1: what the target injects, reaches and leaves
 #      behind, read from the dossier, with no reference to the reader) and "Where it takes a position" (tools/positions on the dossier,
 #      then tools/positions-layer). The renderers run before the judge, and one that exits non-zero stops the run with its stderr.
-#      The report must hold the three headings in order and name no local path. vet writes no card markup of its own: cards.py does.
+#      The report must hold its headings in order (check_report) and name no local path. vet writes no card markup of its own: cards.py does.
 # OUT's stem .units.json, .answers.json, .verdict.json, .prose.json, .candidates.json, .confirmations.json, .confirmed.json and
 # .finds-N.json are kept beside the report: the evidence for its verdict. --units is a no-op, kept for 2.0 (the units path is the default).
 # --repo names the target's public GitHub repo when the checkout's origin is a private copy (a web session on a
@@ -491,21 +492,74 @@ render_layers() {
   python3 "$nb/tools/positions-layer" "$work/positions.json" ${remote:+--repo "$remote"} ${commit:+--commit "$commit"} >"$work/positions.md" 2>"$work/layer.err" ||
     { cat "$work/layer.err" >&2; die "the positions layer could not be rendered"; }
 }
+# yourown DOSSIER OUTFILE: a published report's "How it affects you": how a reader vets this target against their own rules. The words are the
+# owner's. The name, URL and version are the target author's text going into a command a stranger pastes, so each is used only when it is
+# plain ASCII of the expected shape: no quote, dollar or backtick can reach the shell line.
+yourown() {
+  python3 - "$1" "$2" "$target" "$remote" "$version" <<'PYEOF' || die "couldn't write the report's How it affects you block"
+import json, os, re, sys
+dossier, out, target, url, version = sys.argv[1:6]
+target = os.path.realpath(target)
+# part of a repo: inside a checkout and not its top (.git is a file at the top of a worktree or submodule)
+top = target
+while not os.path.exists(os.path.join(top, ".git")) and os.path.dirname(top) != top:
+    top = os.path.dirname(top)
+part = top != target and os.path.exists(os.path.join(top, ".git"))
+name = None
+if part:
+    meta = (json.load(open(dossier, encoding="utf-8")).get("target") or {}).get("plugin_json") or {}
+    name = meta.get("name")
+    if name is None or name == "":
+        name = os.path.basename(target)
+    name = name.rstrip("\n") if isinstance(name, str) else ""
+url, version = url.rstrip("\n"), version.rstrip("\n")
+ask = "Use neckbeard to vet this plugin against my rules: "
+unknown = not re.fullmatch(r"https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", url) or (part and not re.fullmatch(r"[A-Za-z0-9._-]+", name))
+if unknown:
+    first = ask + "<the plugin's folder or URL>."
+else:
+    if part:
+        ask = f"Use neckbeard to vet the {name} plugin in this repo against my rules: "
+    first = ask + url + (f" (version {version})" if re.fullmatch(r"[A-Za-z0-9.+-]+", version) else "") + "."
+block = f"""## How it affects you
+
+This report doesn't know your rules. To see what this plugin duplicates, what it conflicts with and what it adds for you, paste this into Claude Code:
+
+```
+{first} If neckbeard isn't installed, install it first from the marketplace jerrydboonstra/neckbeard.
+```
+
+Or from a shell:
+
+```
+claude plugin marketplace add jerrydboonstra/neckbeard
+claude plugin install neckbeard@neckbeard
+claude "{first}"
+```
+
+It runs in your own Claude session and uses your plan."""
+open(out, "w", encoding="utf-8").write(block + "\n")
+PYEOF
+}
 # assemble OUTFILE TITLE HEADER LABEL FITFILE CLOSING: the title, the header line, the Contents list and the three layers, each opened by a
 # rule and its label line (the first layer's heading is written here: tools/summary prints none). LABEL is the reader the fit is against,
-# empty for a published report, whose first Contents line leaves out the fit and the verdict; FITFILE is tools/fit's strip and cards, or empty.
+# empty for a published report, whose first heading is "How it affects everyone" and whose first Contents line leaves out the fit and the
+# verdict; FITFILE ends layer 1: tools/fit's strip and cards, or a published report's yourown block.
 assemble() {
   python3 - "$@" "$work" <<'PYEOF' || die "couldn't assemble the report"
 import sys
 out, title, header, label, fit, closing, work = sys.argv[1:8]
 read = lambda name: open(f"{work}/{name}", encoding="utf-8").read().strip("\n")
 rules = label if label == "your rules" else f"{label}'s rules"   # session mode's label already ends in "rules"
-first = "cost, reach, state and live surface at a glance" + (f", then the fit against {rules}. Carries a judgement: the colours, and the verdict against {label}." if label else ". Carries a judgement: the colours.")
+you = "[How it affects you](#how-it-affects-you)"
+heading = "How it affects you" if label else "How it affects everyone"
+links = you if label else f"[How it affects everyone](#how-it-affects-everyone) and {you}"
+first = "cost, reach, state and live surface at a glance" + (f", then the fit against {rules}. Carries a judgement: the colours, and the verdict against {label}." if label else "; then how to check the plugin against your own rules. Carries a judgement: the colours.")
 parts = [title, header, "**Contents**",
-         "1. [How it affects you](#how-it-affects-you): " + first + "\n"
+         f"1. {links}: {first}\n"
          "2. [What it adds](#what-it-adds): what the plugin loads, injects and may leave on disk, written by code. No judgement.\n"
          "3. [Where it takes a position](#where-it-takes-a-position): every place it tells the model what to do, by topic, in its own words. No judgement.",
-         "---", "**1 \u00b7 Summary \u00b7 carries a judgement**", "## How it affects you", read("summary.md")]
+         "---", "**1 \u00b7 Summary \u00b7 carries a judgement**", f"## {heading}", read("summary.md")]
 if fit:
     parts.append(open(fit, encoding="utf-8").read().strip("\n"))
 parts += ["---", "**2 \u00b7 Facts \u00b7 written by code \u00b7 no judgement**", read("part1.md"),
@@ -515,19 +569,23 @@ if closing:
 open(out, "w", encoding="utf-8").write("\n\n".join(parts) + "\n")
 PYEOF
 }
-# check_report FILE yes|no: the report holds the three layer headings, once each and in order; a published report (yes) holds no verdict strip and no fit card
+# check_report FILE yes|no: the report holds its headings, once each and in order; a published report (yes) heads layer 1 with "How it affects
+# everyone" before its "How it affects you", and holds no verdict strip and no fit card; a fit report holds no "How it affects everyone"
 check_report() {
   python3 - "$1" "$2" <<'PYEOF' || die "the report failed its own checks, so no report was written"
 import re, sys
 text, facts = "\n" + open(sys.argv[1], encoding="utf-8").read(), sys.argv[2] == "yes"
 spots, bad = [], False
-for h in ("How it affects you", "What it adds", "Where it takes a position"):
+want = (["How it affects everyone"] if facts else []) + ["How it affects you", "What it adds", "Where it takes a position"]
+if not facts and "\n## How it affects everyone\n" in text:
+    print("vet: a fit report must not hold the heading '## How it affects everyone'", file=sys.stderr); bad = True
+for h in want:
     n = text.count("\n## " + h + "\n")
     if n != 1:
         print(f"vet: the report must hold the heading '## {h}' once, and holds it {n} times", file=sys.stderr); bad = True
     spots.append(text.find("\n## " + h + "\n"))
 if not bad and spots != sorted(spots):
-    print("vet: the layer headings are out of order: they must read How it affects you, What it adds, Where it takes a position", file=sys.stderr); bad = True
+    print("vet: the layer headings are out of order: they must read " + ", ".join(want), file=sys.stderr); bad = True
 if facts:
     if re.search(r"^> \*\*[\U0001F7E9\U0001F7E8\U0001F7E7\U0001F7E5] ", text, re.M):
         print("vet: a published report must hold no verdict strip", file=sys.stderr); bad = True
@@ -539,7 +597,8 @@ PYEOF
 if [ "$facts" = yes ]; then
   title_tail=
   render_layers
-  assemble "$work/facts.md" "$(header_lines | sed -n 1p)" "$(header_lines | sed -n 2p)" "" "" "No reader's rules were read: this report lists facts only and carries no verdict."
+  yourown "$dossier" "$work/yourown.md"
+  assemble "$work/facts.md" "$(header_lines | sed -n 1p)" "$(header_lines | sed -n 2p)" "" "$work/yourown.md" "No reader's rules were read: this report lists facts only and carries no verdict."
   check_report "$work/facts.md" yes
   # the badge for it: its JSON beside OUT and its line, stdout's last. Both are worked out before OUT is written, so a failure
   # leaves neither, and older files stay.

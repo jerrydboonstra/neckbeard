@@ -4,7 +4,7 @@
 Each case study that ran against a gallery plugin opens with that report's
 excerpt between two markers. A fit report's excerpt is its summary table and its verdict strip; a facts report's is its title, header line and
 summary table, then one line per facts card under "What it adds" (its read marker, name and gist, from the card's summary line). A report in
-the old layout (no "## How it affects you" summary table) is refused:
+the old layout (no "## How it affects everyone" or "## How it affects you" summary table) is refused:
 
     <!-- report:superpowers -->
     ...
@@ -35,7 +35,8 @@ def layered_excerpt(report):
     the header line and one `- <marker> **<name>** \u00b7 <gist>` line per facts card (the card's summary line, unescaped). None when the
     report has no summary table."""
     lines = report.splitlines()
-    at = next((i for i, l in enumerate(lines) if l.strip() == "## How it affects you"), None)
+    # a facts report heads its table "everyone"; fit reports, and facts reports made before that heading, head it "you"
+    at = next((i for h in ("## How it affects everyone", "## How it affects you") for i, l in enumerate(lines) if l.strip() == h), None)
     if at is None:
         return None
     table = []
