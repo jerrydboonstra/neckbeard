@@ -231,9 +231,10 @@ def read_declared_fixtures(root):
 # ------------------------------------------------------------------ read status
 def _hook_entry(e):
     """One unresolved or unidentifiable hook entry as the note carries it: its reason cut to HOOK_REASON_CAP, the whole entry
-    to HOOK_ENTRY_CAP, and any ';' in it (target text; the note's separator) turned into ',', so the target cannot start an
-    entry or write the scan's own '; and N more'."""
-    e = " ".join(str(e).split()).replace(";", ",")
+    cut to HOOK_ENTRY_CAP, and a ';' that would start another entry or the scan's own 'and N more' turned into ',', so target
+    text cannot fake either. Other ';' stay, as the reasons the scan writes use them."""
+    e = " ".join(str(e).split())
+    e = re.sub(r";(?=\s*(?:and \d+ more|\w+: ))", ",", e)
     m = re.match(r"^(.*? \()(.*)\)$", e)
     if m and len(m.group(2)) > HOOK_REASON_CAP:
         e = m.group(1) + m.group(2)[:HOOK_REASON_CAP - 1] + "…)"
