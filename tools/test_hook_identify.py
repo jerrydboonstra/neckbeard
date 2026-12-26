@@ -28,7 +28,7 @@ def plugin(command, folder="plugin"):
     for rel in ("hooks/where.sh", "hooks/x.sh", "hooks/y.sh", "bin/run", "config.json"):
         os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
         with open(os.path.join(root, rel), "w") as f:
-            f.write("#!/bin/sh\necho hi\n")  # output, so the inventory lists the script by name under injected_content
+            f.write("#!/bin/sh\necho hi\nexit 0\n")  # output and a clean exit, so the inventory lists the script under injected_content
     os.makedirs(os.path.join(root, ".claude-plugin"))
     with open(os.path.join(root, ".claude-plugin", "plugin.json"), "w") as f:
         json.dump({"name": "hqi"}, f)
