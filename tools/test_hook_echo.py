@@ -125,7 +125,7 @@ MORE_STOPS = {
     "heredoc": "#!/bin/sh\ncat <<EOF\nhi\nEOF\nexit 0\n", "eval": "#!/bin/sh\neval \"$x\"\nexit 0\n",
     "source": "#!/bin/sh\nsource ./lib.sh\nexit 0\n", ". file": "#!/bin/sh\n. ./lib.sh\nexit 0\n",
     "function": "#!/bin/sh\nf() { echo hi; }\nexit 0\n", "for": "#!/bin/sh\nfor i in 1 2; do echo $i; done\nexit 0\n",
-    "case": "#!/bin/sh\ncase $x in a) echo hi;; esac\nexit 0\n", "background": "#!/bin/sh\nsleep 1 &\nexit 0\n",
+    "background": "#!/bin/sh\nsleep 1 &\nexit 0\n",
     ">&1": "#!/bin/sh\necho hi >&1\nexit 0\n", "3>&2": "#!/bin/sh\necho hi 3>&2\nexit 0\n",
     "$((...))": "#!/bin/sh\nx=$((1/0))\nexit 0\n", "set": "#!/bin/sh\nset -e\nexit 0\n", "shift": "#!/bin/sh\nshift\nexit 0\n",
     "unset": "#!/bin/sh\nunset x\nexit 0\n", "readonly": "#!/bin/sh\nreadonly x=1\nexit 0\n", "exec": "#!/bin/sh\nexec cat f\nexit 0\n",
@@ -227,6 +227,84 @@ check("GR6. (echo a; >&2) keeps a or stops the trace",
 for _s in ("( echo a ) b", "(echo a) }"):
     check(f"GR7. {_s}: words after the ) stop the trace", *stopped(group(_s), 2, extra="syntax error"))
 check("GR8. ( mkdir d ) 2>&1: a redirect on a group that could print stops the trace", *stopped(group("( mkdir d ) 2>&1"), 2, extra="on a group"))
+
+# ---------------------------------------------------------------- hook-command-traced: `command -v NAME` and a plain `case`
+def sh(body, end="exit 0\n"):
+    return "#!/bin/sh\n" + body + "\n" + end
+
+
+fx = fixture("hooks-capture-case")
+h = (dossier(fx).get("target") or {}).get("hooks") or {}
+e = built_entry(h)
+check("CV1. a hook that asks a tool and echoes one case branch: hooks read in full, the sentence listed once with its event",
+      got(fx, "hooks", "read")[0] and not h.get("unresolved_hooks") and e is not None and e.get("events") == ["SessionStart"]
+      and e.get("template") == ["gatepost: approvals go to \u2026; wait for the tap."], repr((h.get("unresolved_hooks"), e)))
+
+FORMS = (">/dev/null", ">/dev/null 2>/dev/null", ">/dev/null 2>&1", "1>/dev/null", "> /dev/null")
+PLACES = {"alone": "@", "before ||": "@ || exit 0", "before &&": "@ && echo hi", "after !": "! @", "if condition": "if @; then\necho hi\nfi"}
+for _form in FORMS:
+    for _place, _p in PLACES.items():
+        _script = sh(_p.replace("@", f"command -v a.b_c+d-1 {_form}"))
+        check(f"CV2. command -v NAME {_form}, {_place}: traces", *traced(_script, ["hi"] if "echo" in _p else [], writes=[]) if "echo" in _p
+              else (lambda r: (not r[0].get("unresolved_hooks") and not built_entry(r[0]), repr(r[0])))(shell_hook(_script)))
+for _name, _b in {"if !": "if ! command -v x >/dev/null; then\necho hi\nfi",
+                  "if a && b": "if command -v a >/dev/null && command -v b >/dev/null; then\necho hi\nfi",
+                  "after then": "if true; then command -v x >/dev/null; echo hi; fi",
+                  "after do": "while false; do command -v x >/dev/null; echo hi; done"}.items():
+    check(f"CV2. command -v {_name}: traces", *traced(sh(_b), ["hi"]))
+_C = "command -v x >/dev/null"
+for _s in ("command -v x", "command -v x 2>/dev/null", "command -v x 2>&1", "command -v x 2>&1 >/dev/null", "command -v x 2>/dev/null >/dev/null",
+           "command -v x >/dev/null 2>/dev/null 2>&1", "command -v x >/dev/null >/dev/null", "command -v x >>/dev/null", "command -v x >f",
+           "command -v x >&2", 'command -v "x" >/dev/null', "command -v 'x' >/dev/null", "command -v $x >/dev/null", "command -v `x` >/dev/null",
+           "command -v x y >/dev/null", "command -v a/b >/dev/null", "command -v >/dev/null", "command -v >/dev/null x",
+           "command >/dev/null -v x", ">/dev/null command -v x", "command x >/dev/null", "command -V x >/dev/null", "command -p -v x >/dev/null"):
+    check(f"CV3. {_s!r} stops the trace at line 2", *stopped(sh(_s), 2))
+for _name, _b, _line in [("elif", f"if true; then\n:\nelif {_C}; then\n:\nfi", 4), ("elif, after &&", f"if true; then\n:\nelif true && {_C}; then\n:\nfi", 4),
+                         ("while", f"while {_C}; do\n:\ndone", 2), ("until ! ", f"until ! {_C}; do\n:\ndone", 2),
+                         ("while, after &&", f"while true && {_C}; do\n:\ndone", 2)]:
+    check(f"CV3. command -v as the condition of {_name} stops at line {_line}", *stopped(sh(_b), _line))
+
+CASE_PASS = {
+    "two branches and an empty one": ('case $x in\na) echo one ;;\n"b c") echo two\n;;\n*) ;;\nesac', ["one", "two"]),
+    "one line": ("case $x in a) echo hi;; esac", ["hi"]),
+    "one line with ; after esac": ("case ${x} in a) echo hi;; esac;", ["hi"]),
+    "quoted ${name}, ? and * patterns": ('case "${x}" in\n?) echo one ;;\n\'q\'*) echo two ;;\nesac', ["one", "two"]),
+    "several statements in a branch": ("case $x in\na)\nmkdir -p d\ncommand -v y >/dev/null || exit 0\necho hi\n;;\nesac", ["hi"]),
+}
+for _name, (_b, _t) in CASE_PASS.items():
+    check(f"CS1. a plain case ({_name}): every branch's lines are listed", *traced(sh(_b), _t))
+
+
+def branch(pattern="a", body="echo hi", end=";;", word="$x"):
+    return f"case {word} in\n{pattern}) {body} {end}\nesac"
+
+
+for _w in ("$1", "$@", "$?", "x", "$x$y", '"$x"y', "$(id)", "${x:-a}", "'$x'"):
+    check(f"CS2. case on the word {_w!r} stops at line 2", *stopped(sh(branch(word=_w)), 2))
+for _pat in ("a|b", "(a", "[ab]", "\\a", "$y", '"$y"', "`y`", ""):
+    check(f"CS3. the case pattern {_pat!r} stops at line 3", *stopped(sh(branch(pattern=_pat)), 3))
+for _name, _b in {"if": "if true; then echo hi; fi", "loop": "while false; do :; done", "for": "for i in 1; do :; done",
+                  "brace group": "{ echo hi; }", "subshell": "( echo hi )", "case": "case $y in b) : ;; esac", "function": "f() { :; }",
+                  "unknown command": "curl x", "exit 2": "exit 2"}.items():
+    check(f"CS4. a branch body with {_name} stops at line 3", *stopped(sh(branch(body=_b)), 3))
+for _name, _b, _line in [
+    ("the last branch has no ;;", branch(end=""), 4), (";&", branch(end=";&"), 3), (";;&", branch(end=";;&"), 3),
+    (";; outside a case", "echo a ;;", 2), (";& outside a case", "echo a ;&", 2), ("no esac", "case $x in\na) : ;;", 2),
+    ("no in", "case $x\na) : ;;\nesac", 2), ("in on the next line", "case $x\nin a) : ;;\nesac", 2), ("no branches", "case $x in\nesac", 2),
+    ("esac >/dev/null", branch() + " >/dev/null", 4), ("esac >&2", branch() + " >&2", 4), ("esac 2>/dev/null", branch() + " 2>/dev/null", 4),
+    ("esac | cat", branch() + " | cat", 4), ("esac && :", branch() + " && :", 4), ("esac || :", branch() + " || :", 4),
+    ("a word after esac", branch() + " x", 4), ("case after &&", "true && " + branch(), 2), ("case after ||", "true || " + branch(), 2),
+    ("case after !", "! " + branch(), 2), ("case inside if", "if true; then\n" + branch() + "\nfi", 3),
+    ("case inside a loop", "while false; do\n" + branch() + "\ndone", 3), ("case inside a group", "{\n" + branch() + "\n}", 3),
+    ("case inside a subshell", "(\n" + branch() + "\n)", 3), ("a stray esac", "esac", 2)]:
+    check(f"CS5. {_name}: stops at line {_line}", *stopped(sh(_b, end="exit 0\n" if _name != "no esac" else ""), _line))
+
+_END = "does not end with a top-level"
+for _name, _s in {"every branch exits, nothing after esac": "#!/bin/sh\ncase $x in\na) exit 0 ;;\n*) exit 1 ;;\nesac\n",
+                  "a case after the last exit": "#!/bin/sh\nexit 0\ncase $x in\n*) ;;\nesac\n",
+                  "one branch exits, then a plain command": "#!/bin/sh\ncase $x in\na) exit 0 ;;\nesac\ntrue\n"}.items():
+    check(f"CS6. {_name}: the exit status is not known", *stopped(_s, None, extra=_END))
+check("CS6. a branch that exits before a last top-level exit 0 traces", *traced(sh("case $x in\na) exit 1 ;;\nesac\necho hi"), ["hi"]))
 
 print(f"test_hook_echo: {'all passed' if not failures else str(len(failures)) + ' failed'}")
 sys.exit(1 if failures else 0)
