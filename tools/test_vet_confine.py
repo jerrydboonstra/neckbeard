@@ -6,7 +6,7 @@ Claude Code too old for the flags stops the fit report with one line. Run end to
 
     python3 tools/test_vet_confine.py
 """
-import os, re, sys
+import os, re, shutil, sys
 
 import vet_harness
 from vet_harness import *
@@ -62,11 +62,15 @@ for what in ("find pass", "answering judge", "prose judge"):
     chk("confine-link: a link as the %s's output stops the run, no report" % what, (r["rc"] != 0, r["report"], len([l for l in r["out"].splitlines() if "not a plain file" in l])), (True, False, 1))
 
 # a link planted at a side file's path before the run is not followed
+import tempfile
+victim_dir = tempfile.mkdtemp()
+victim = os.path.join(victim_dir, "victim.txt")
 def plant(out, home):
-    victim = os.path.join(home, "victim.txt"); open(victim, "w").write("untouched")
+    open(victim, "w").write("untouched")
     os.symlink(victim, out[:-3] + ".units.json")
 r = run("confine-side", plant=plant)
-chk("confine-side: a link at <stem>.units.json is replaced, not written through", (r["rc"], open(os.path.join(os.path.dirname(os.path.dirname(r["outpath"])), "home", "victim.txt")).read() if os.path.exists(os.path.join(os.path.dirname(os.path.dirname(r["outpath"])), "home", "victim.txt")) else "gone"), (0, "untouched"))
+chk("confine-side: a link at <stem>.units.json is replaced, not written through", (r["rc"], open(victim).read()), (0, "untouched"))
+shutil.rmtree(victim_dir)
 
 # a Claude Code too old for the flags stops the fit report with one line, before the login probe
 r = run("confine-old", fake_env=dict(FAKE_VERSION="2.0.1 (Claude Code)"))

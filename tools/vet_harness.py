@@ -62,7 +62,10 @@ def reply(text):
 m = re.search(r"Write (.+?) as JSON, \{\"conflicts\"", prompt)
 if "FIND PASS" in prompt and m:
     mode = os.environ.get("FAKE_FINDS", "none")
-    n = m.group(1).rsplit("-", 1)[1][0]
+    n = "?"   # the pass number: calls run side by side in folders of their own, so each takes the next free slot
+    for i_ in "123":
+        try: os.close(os.open(os.environ["FAKE_LOG"] + ".find" + i_, os.O_CREAT | os.O_EXCL)); n = i_; break
+        except FileExistsError: continue
     if mode == "tokenanswer":   # the judge answers with the login and writes no candidates (pass 2), or leaves it in its file (the others)
         if n == "2":
             reply(os.environ["FAKE_SECRET"])

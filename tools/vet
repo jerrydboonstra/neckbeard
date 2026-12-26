@@ -12,12 +12,12 @@
 #      three find passes pool their conflict candidates and tools/units-confirm confirms each in a call of its own; the answering
 #      judge (tools/vet-units.md) answers every unit, and the target's carrying cost when a hook is always on; tools/units-verdict computes the verdict and counts by code, carrying cost included; the prose judge
 #      (tools/vet-prose.md) writes only the Why paragraph, the Do this steps and the rules patch; tools/fit draws the verdict strip
-#      and the seven fit cards. Every call is a separate `claude -p` session started in the empty project.
+#      and the seven fit cards. Every call is a separate `claude -p` session started in a fresh empty folder of its own, holding only copies of what it needs, with limiting flags (see `limits`).
 #      --judge reader (what the default tries first) gives it the copy as its config folder too, so it starts with the reader's
-#      rules and nothing else; that needs a login from the environment, as a web session has, or on Linux a copy of
+#      login and nothing else (its settings files are not loaded); that needs a login from the environment, as a web session has, or on Linux a copy of
 #      your login file for the run (for the default judge and for an explicit --judge reader alike). Where the default judge can't
 #      log in (a Mac keeps its login with the default config), it falls back to --judge own, the caller's own config, and says so
-#      and why: the judge is told to ignore those instructions but still starts with them. The fallback is for the default judge
+#      and why: its login comes from your own config, and a login set in your settings file may not work. The fallback is for the default judge
 #      (no --judge given) only: an explicit --judge reader never falls back, and when it can't log in it stops, naming why and
 #      --judge own. The report carries a "Judge:" line beside the Baseline line saying which judge ran.
 #   4. the report: the title and header lines (written here), a Contents list, then three layers, each opened by a `---` rule and its
@@ -35,8 +35,7 @@
 # fingerprint of their relative paths and contents) and a Rule files card of the relative paths (made with tools/cards.py); tools/vet writes it after the
 # judge has, never the judge. The label is "the sample reader" for the default, else the folder's name, and the title and the
 # "Verdict is relative to" paragraph carry it. A reader whose dossier lists no rule files gets the --facts report instead
-# (one stderr line says why, exit 0), with no claude needed. The reader is the config folder of the judge's session, so its
-# settings.json hooks run: vet only readers you trust.
+# (one stderr line says why, exit 0), with no claude needed. The reader is the config folder of the judge's session; the judge's flags make it load no settings file, so its settings.json hooks do not run.
 # --facts also writes neckbeard-badge.json in OUT's folder and prints, as the last line of stdout, one Markdown badge line for OUT
 # ("neckbeard | report", linked to OUT's path as given; no version and no read state): tools/badge says which form. Its other
 # messages go to stderr.
@@ -362,7 +361,7 @@ fi
 
 # 3. the judge (--facts and session mode have none)
 # On Linux the login lives in the config folder's login file, so the default reader gets a copy of the caller's for this
-# run (mode 600, removed with the work folder). A --reader folder never does: its settings.json hooks run.
+# run (mode 600, removed with the work folder). A --reader folder never does.
 credcopy=no credsum="" credtokens=$work/login.tokens login_why=""
 copy_login() {   # sets login_why and returns 1 when there is nothing to copy
   [ "$is_default" = yes ] || { login_why="a --reader folder never gets your login"; return 1; }
@@ -404,7 +403,7 @@ if [ "$facts" = no ] && [ "$session" = no ] && { [ "$judge" = auto ] || [ "$judg
   copy_login || true
   probe_out=$work/probe.out
   probe_dir=$(mktemp -d "$work/call.XXXXXX") && probe_dir=$(cd "$probe_dir" && pwd -P) || die "couldn't make the probe's folder"
-  (cd "$probe_dir" && CLAUDE_CONFIG_DIR=$reader timeout 120 claude -p --model "$model" "${limits[@]}" --tools "" --output-format text <<<"Reply with the single word ok") >"$probe_out" 2>&1
+  (cd "$probe_dir" && CLAUDE_CONFIG_DIR=$reader timeout 120 claude -p --model "$model" ${limits[@]+"${limits[@]}"} --tools "" --output-format text <<<"Reply with the single word ok") >"$probe_out" 2>&1
   if grep -qx ok "$probe_out"; then
     judge=reader
   elif [ "$forced" = yes ]; then   # you asked for the reader, so you get the reader or a reason, never the own judge
@@ -607,7 +606,7 @@ call() {
   d=$(mktemp -d "$work/call.XXXXXX") && d=$(cd "$d" && pwd -P) || return 1
   for c in ${ins[@]+"${ins[@]}"}; do cp "${c%:*}" "$d/${c##*:}" || return 1; done
   local prompt; prompt=$(cat "$pf"); prompt=${prompt//@DIR@/$d}
-  (cd "$d" && ${ucfg[@]+"${ucfg[@]}"} claude -p --model "$model" "${limits[@]}" --tools "$tools" --output-format json <<<"$prompt") >"$pf.json"
+  (cd "$d" && ${ucfg[@]+"${ucfg[@]}"} claude -p --model "$model" ${limits[@]+"${limits[@]}"} --tools "$tools" --output-format json <<<"$prompt") >"$pf.json"
   rc=$?
   [ "$rc" = 0 ] || { : >"${pf%.md}.failed"; return "$rc"; }   # its own error is already in the call's .err file
   if [ -n "${outname:-}" ] && { [ -e "$d/$outname" ] || [ -L "$d/$outname" ]; }; then
