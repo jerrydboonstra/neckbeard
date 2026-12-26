@@ -249,10 +249,11 @@ def _not_traced_reason(script, first):
             rest = [t for t in rest if not t.startswith("-") and "=" not in t]
             prog, rest = (os.path.basename(rest[0]), rest[1:]) if rest else ("", [])
         for name, words in _LANG_BY_NAME:
-            if prog.startswith(name) or (name == "node" and prog == "nodejs"):
+            if re.fullmatch(name + r"(js)?[\d.]*", prog):
                 return f"{words}; neckbeard traces only shell hooks"
         if prog in _SHELL_NAMES:
-            line = ("#!" + prog + (" " + " ".join(rest) if rest else "")).replace(";", ",")
+            opts = [t for t in rest if re.fullmatch(r"-{1,2}[A-Za-z][\w-]{0,20}", t)]   # options only: no target text that could be a link or a table pipe
+            line = "#!" + re.sub(r"[^\w.+-]", "", prog) + "".join(" " + t for t in opts)
             return (f"a shell script whose first line ({line}) the trace does not take "
                     "(it takes sh or bash with no options, by its usual path)")
         return "not a shell script"

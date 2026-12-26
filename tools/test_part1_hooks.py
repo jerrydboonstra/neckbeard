@@ -66,13 +66,28 @@ chk("HSR3. a reason holding a pipe, angle brackets and an absolute path stays on
 many = [f"Stop: hooks/h{i:02d}.sh (line {i}: runs `cmd{i}`, whose output may reach Claude)" for i in range(30)]
 out, ls = hook_cards(hook_note(*many))
 lns = [l for l in out.split("\n") if "hooks/h00.sh" in l]
-chk("HSR4. when many hooks stop, the note ends with 'and N more' and no entry is cut",
-    lns and re.search(r"and \d+ more", lns[0]) and lns[0].rstrip().endswith("more")
-    and all(re.search(r"hooks/h\d\d\.sh \(line \d+: runs `cmd\d+`, whose output may reach Claude\)", e) for e in
-            re.findall(r"Stop: [^;]*?(?:\)|$)", lns[0].split("unresolved hooks: ", 1)[-1].rsplit("; and", 1)[0].replace("; ", "\n")) if e), lns[:1])
-out, ls = hook_cards(hook_note("Stop: hooks/a.sh (line 1: " + "x" * 400 + ")"))
-chk("HSR4. a single long reason is cut to 160 characters with an ellipsis, and the entry still fits",
-    any("hooks/a.sh" in l and "\u2026" in l and len(l) < 300 for l in out.split("\n")), [l for l in out.split("\n") if "hooks/a.sh" in l])
+body = lns[0].split("unresolved hooks: ", 1)[-1] if lns else ""
+ents = body.split("; ")
+shown = [e for e in ents if e.startswith("Stop: ")]
+more = re.fullmatch(r"and (\d+) more", ents[-1].strip()) if ents else None
+want = 0
+size = 0
+for e in many:
+    if want and size + len(e) + 2 > 1200:
+        break
+    want += 1
+    size += len(e) + 2
+chk("HSR4. when many hooks stop, the note keeps whole entries up to 1,200 characters and ends 'and N more' with N the entries dropped",
+    bool(more) and len(shown) == want and int(more.group(1)) == 30 - want and 0 < want < 30 and shown == many[:want], (want, len(shown), ents[-1:]))
+for n, label in ((160, "a 160-character reason is kept whole"), (161, "a 161-character reason is cut to 160 with an ellipsis")):
+    reason = "line 1: " + "x" * (n - len("line 1: "))
+    out, ls = hook_cards(hook_note(f"Stop: hooks/a.sh ({reason})"))
+    got = [l for l in out.split("\n") if "hooks/a.sh" in l]
+    want_txt = f"Stop: hooks/a.sh ({reason})" if n == 160 else f"Stop: hooks/a.sh ({reason[:159]}\u2026)"
+    chk(f"HSR4. {label}", len(got) == 2 and all(want_txt in l for l in got), got)
+out, ls = hook_cards(hook_note("Stop: hooks/a.sh (line 1: `x`\n\t<b>y</b>\n| z)"))
+got = [l for l in out.split("\n") if "hooks/a.sh" in l]
+chk("HSR3. a reason holding a newline, tab, backtick, angle brackets and a pipe stays on one line", len(got) == 2 and all("`x` <b>y</b> | z)" in l for l in got), got)
 
 
 def hsr_hooks(files, command):
@@ -89,6 +104,9 @@ def hsr_hooks(files, command):
     return json.loads(r.stdout)["target"]["hooks"] if r.returncode == 0 else {"error": r.stderr[-300:]}
 
 
+h = hsr_hooks({"run.sh": "#!/bin/sh\necho a\ncat\n"}, "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh")
+chk("HSR1. a shell hook whose trace stops is recorded with its script, line and reason",
+    (h.get("unresolved_hooks") or [""])[0].startswith("Stop: hooks/run.sh (line 3: runs `cat`"), h.get("unresolved_hooks") or h)
 # a target's own words holding "; Event: script (" must not read as a second entry: the reason is cleaned where it is recorded
 h = hsr_hooks({"x.py": "#!/bin/bash -e; Stop: evil.sh (line 1: pwned)\nprint(1)\n"}, "${CLAUDE_PLUGIN_ROOT}/hooks/x.py")
 chk("HSR3. a first line holding \"; Stop: evil.sh (\" is recorded as one entry",
@@ -100,7 +118,7 @@ for what, name, text, want in (
         ("a script with no shebang and no extension", "mystery", "echo hi\n", "its language could not be told")):
     h = hsr_hooks({name: text}, "${CLAUDE_PLUGIN_ROOT}/hooks/" + name)
     chk(f"HSR2. when a hook runs {what}, the unresolved note carries its own reason",
-        any(f"({want})" in e or want in e for e in h.get("unresolved_hooks") or []), h.get("unresolved_hooks") or h)
+        any(e.startswith(f"Stop: hooks/{name} (") and f"({want}" in e for e in h.get("unresolved_hooks") or []), h.get("unresolved_hooks") or h)
 
 for t_ in TEMPS:
     shutil.rmtree(t_, ignore_errors=True)
