@@ -75,7 +75,7 @@ def hir_hooks(command=None):
 
 h = hir_hooks()
 chk("HIR3. when the inventory reads that plugin, it identifies hooks/greet-session.js as the hook's script and reads it (no unidentifiable hook, one script, the script named in the unresolved note)",
-    not h.get("unidentifiable_hooks") and h.get("hook_scripts") == 1 and h.get("unresolved_hooks") == ["SessionStart: hooks/greet-session.js"], h)
+    not h.get("unidentifiable_hooks") and h.get("hook_scripts") == 1 and h.get("unresolved_hooks") == ["SessionStart: hooks/greet-session.js (a Node script; neckbeard traces only shell hooks)"], h)
 for what, cmd in (("extra code", HIR_CMD.replace("require(require", "console.log(1);require(require", 1)),
                   ("a .. segment", HIR_CMD.replace("hooks/greet-session.js", "hooks/../hooks/greet-session.js"))):
     h = hir_hooks(cmd)
