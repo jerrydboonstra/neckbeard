@@ -170,7 +170,7 @@ TABLE = [l for l in SUMMARY.splitlines() if l.startswith("|")]
 QUOTE = ["# \U0001F50D demo{tail}", "", "`2026-11-15` · [a/demo](https://github.com/a/demo) 1.2.3 @ `abc1234` · made by neckbeard 2.0.0", "", *TABLE, "",
          "- \U0001F7E2 **Injects** · 1 skills · ~3 tokens on demand & more", "- \U0001F7E1 **Hooks** · partly read", "- \U0001F7E2 **R&D <tools>** · a & b"]
 WANT_FACTS = "\n".join(("> " + l.format(tail="")).rstrip() for l in QUOTE)
-WANT_FIT = "\n".join(TABLE + [""] + STRIP.split("\n")[:3])
+WANT_FIT = "\n".join(TABLE + [""] + [l.rstrip() for l in STRIP.split("\n")[:3]])
 for name, report, want in (("an old-heading facts report", NEW_FACTS, WANT_FACTS), ("a facts report with both headings", EVERYONE_FACTS, WANT_FACTS), ("a fit report", NEW_FIT, WANT_FIT)):
     r, text = run(report)
     got = text.partition("<!-- report:demo -->\n")[2].partition("\n<!-- /report -->")[0]

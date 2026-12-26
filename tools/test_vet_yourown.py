@@ -136,7 +136,7 @@ for label, bad in BAD.items():
 case("part of a repo, a name that is not a string: the fixed sentence", UNKNOWN, setup=in_repo(name=5, version="1.0.0"))
 case("part of a repo, a bad URL: the fixed sentence whatever the name", UNKNOWN, extra=("--repo", "https://github.com/a/b/c"), setup=in_repo(origin="", name="cool", version="1.0.0"))
 r = case("no origin and no --repo: the fixed sentence, no version", UNKNOWN)
-chk("yourown: with no repository the block names no local path", [p in (got_block(r) or "") for p in (r["target"], os.path.realpath(r["target"]), "/tmp")], [False] * 3)
+chk("yourown: with no repository the block is there and names no local path", (got_block(r) is not None, [p in (got_block(r) or "") for p in (r["target"], os.path.realpath(r["target"]), "/tmp")]), (True, [False] * 3))
 case("an origin outside GitHub: the fixed sentence", UNKNOWN, remote="https://gitlab.com/a/demo.git")
 
 # a fit report knows its reader: no block, and its heading and Contents line stay

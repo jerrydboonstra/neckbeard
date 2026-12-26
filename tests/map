@@ -93,7 +93,7 @@ tools/test_carrying_cost.py test_carrying_cost
 tools/test_badge.py test_badge test_layout
 tools/test_vet.py test_vet test_layout
 tools/test_vet_judge.py test_vet_judge
-tools/vet_harness.py test_vet test_vet_judge test_vet_session test_vet_report test_vet_layers test_badge test_vet_confine
+tools/vet_harness.py test_vet test_vet_judge test_vet_session test_vet_report test_vet_layers test_badge test_vet_confine test_vet_yourown
 tools/test_vet_stability.py test_vet_stability
 tools/test_vet_session.py test_vet_session test_layout
 tests/map test_test_parallel
