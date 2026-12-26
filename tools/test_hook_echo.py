@@ -202,11 +202,11 @@ def group(script):
     return "#!/bin/sh\n" + script + "\nexit 0\n"
 
 
-def listed_or_stopped(script):
-    """A group whose errors go to a file is a file write: the report lists it, or the trace stops."""
+def group_listed(script, shape):
+    """A group whose errors go to a file is a file write, listed under the group's own shape."""
     h, _ = shell_hook(group(script))
     e = built_entry(h)
-    ok = bool(h.get("unresolved_hooks")) or any(w.endswith("2> \u2026") for w in (e or {}).get("writes", []))
+    ok = not h.get("unresolved_hooks") and f"{shape} 2> \u2026" in (e or {}).get("writes", [])
     return ok, repr((h.get("unresolved_hooks"), e))
 
 
@@ -215,16 +215,18 @@ check("GR2. (echo a; echo b) >&2 prints nothing and traces",
       *(lambda r: (not r[0].get("unresolved_hooks") and not built_entry(r[0]), repr(r[0])))(shell_hook(group("(echo a; echo b) >&2"))))
 check("GR3. (echo a; mkdir d 2>/dev/null) keeps a", *traced(group("(echo a; mkdir d 2>/dev/null)"), ["a"]))
 for _s in ("(echo a; echo b >f)", "(echo a; echo b >/dev/null)"):
-    check(f"GR3. {_s}: an echo sent to a file or /dev/null still stops the trace", *stopped(group(_s), 2))
-for _s in ("( mkdir d ) 2>err.log", "(\nmkdir d\n) 2>err.log", "( echo a ) 2>err.log", "{ mkdir d; } 2>err.log",
-           "if true; then mkdir d; fi 2>err.log", "while false; do mkdir d; done 2>err.log"):
-    check(f"GR4. {_s!r}: the group's write to a file is listed or the trace stops", *listed_or_stopped(_s))
+    check(f"GR3. {_s}: an echo sent to a file or /dev/null still stops the trace", *stopped(group(_s), 2, extra="write to a file"))
+for _s, _shape in (("( mkdir d ) 2>err.log", "( \u2026 )"), ("(\nmkdir d\n) 2>err.log", "( \u2026 )"), ("( echo a ) 2>err.log", "( \u2026 )"),
+                   ("{ mkdir d; } 2>err.log", "{ \u2026 }"), ("if true; then mkdir d; fi 2>err.log", "if \u2026 fi"),
+                   ("while false; do mkdir d; done 2>err.log", "while \u2026 done")):
+    check(f"GR4. {_s!r}: the group's write to a file is listed", *group_listed(_s, _shape))
 check("GR5. (echo a; mkdir d >/dev/null) lists a", *traced(group("(echo a; mkdir d >/dev/null)"), ["a"]))
 _h, _ = shell_hook(group("(echo a; >&2)"))
 check("GR6. (echo a; >&2) keeps a or stops the trace",
       bool(_h.get("unresolved_hooks")) or (built_entry(_h) or {}).get("template") == ["a"], repr((_h.get("unresolved_hooks"), built_entry(_h))))
 for _s in ("( echo a ) b", "(echo a) }"):
-    check(f"GR7. {_s}: words after the ) stop the trace", *stopped(group(_s), 2))
+    check(f"GR7. {_s}: words after the ) stop the trace", *stopped(group(_s), 2, extra="syntax error"))
+check("GR8. ( mkdir d ) 2>&1: a redirect on a group that could print stops the trace", *stopped(group("( mkdir d ) 2>&1"), 2, extra="on a group"))
 
 print(f"test_hook_echo: {'all passed' if not failures else str(len(failures)) + ' failed'}")
 sys.exit(1 if failures else 0)
