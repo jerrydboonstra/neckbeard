@@ -111,6 +111,9 @@ chk("HSR1. a shell hook whose trace stops is recorded with its script, line and 
 h = hsr_hooks({"x.py": "#!/bin/bash -e; Stop: evil.sh (line 1: pwned)\nprint(1)\n"}, "${CLAUDE_PLUGIN_ROOT}/hooks/x.py")
 chk("HSR3. a first line holding \"; Stop: evil.sh (\" is recorded as one entry",
     len(h.get("unresolved_hooks") or []) == 1 and "; Stop: " not in h["unresolved_hooks"][0], h.get("unresolved_hooks") or h)
+h = hsr_hooks({"r.sh": "#!/bin/sh\n\"a; Stop: evil.sh (b\" x\n"}, "${CLAUDE_PLUGIN_ROOT}/hooks/r.sh")
+chk("HSR3. a command word holding ';' is recorded with no ';' in its reason, so it cannot start another entry",
+    len(h.get("unresolved_hooks") or []) == 1 and ";" not in h["unresolved_hooks"][0].split(" (", 1)[-1], h.get("unresolved_hooks") or h)
 for what, name, text, want in (
         ("a Python script", "x.py", "#!/usr/bin/env python3\nprint('hi')\n", "a Python script; neckbeard traces only shell hooks"),
         ("a Node script", "x.js", "#!/usr/bin/env node\nconsole.log(1)\n", "a Node script; neckbeard traces only shell hooks"),
