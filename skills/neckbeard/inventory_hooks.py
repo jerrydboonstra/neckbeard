@@ -189,9 +189,10 @@ def _identify_hook_script(cmd, plugin_root):
 
     Deliberately not gated on an extension list or on quoting. Expands the
     plugin-root variable (with its default forms), takes every
-    whitespace-separated token, strips quotes, and returns the first that
-    exists as a file inside the tree. Anything else is unidentifiable, which
-    is a reportable state, not silence."""
+    whitespace-separated token, strips the quotes at its ends (and, if that
+    names nothing, every quote), and returns the first that exists as a file
+    inside the tree. Anything else is unidentifiable, which is a reportable
+    state, not silence."""
     rel = inline_require_script(cmd)
     if rel:   # node -e require(<plugin root>/<rel>): the script is <rel>, read as any hook script is
         c = os.path.normpath(os.path.join(plugin_root, rel))
@@ -202,17 +203,21 @@ def _identify_hook_script(cmd, plugin_root):
     # is never split; the real root goes in per token.
     mark = "\0PLUGIN_ROOT\0"
     for tok in _expand_plugin_root(cmd, mark).split():
-        t = tok.strip("\"'").replace(mark, plugin_root)
-        if not t or t.startswith("-"):
-            continue
-        cands = [t] if os.path.isabs(t) else [
-            os.path.join(plugin_root, t),
-            os.path.join(plugin_root, "hooks", os.path.basename(t)),
-        ]
-        for c in cands:
-            c = os.path.normpath(c)
-            if os.path.isfile(c) and _within(c, plugin_root):
-                return c
+        # A word quoted only in part ("$ROOT"/x.sh) keeps an inner quote after
+        # the ends are stripped, so it gets a second try with none. Quotes go
+        # before the real root goes in: its path may hold an apostrophe.
+        for word in (tok.strip("\"'"), tok.replace('"', "").replace("'", "")):
+            t = word.replace(mark, plugin_root)
+            if not t or t.startswith("-"):
+                continue
+            cands = [t] if os.path.isabs(t) else [
+                os.path.join(plugin_root, t),
+                os.path.join(plugin_root, "hooks", os.path.basename(t)),
+            ]
+            for c in cands:
+                c = os.path.normpath(c)
+                if os.path.isfile(c) and _within(c, plugin_root):
+                    return c
     return None
 
 
