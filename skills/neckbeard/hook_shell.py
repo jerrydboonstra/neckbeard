@@ -24,6 +24,7 @@ JQ_LONG_ARGS = {"--arg": 2, "--argjson": 2, "--slurpfile": 2, "--rawfile": 2, "-
 ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)(\[[^\]]*\])?\+?=")
 REDIR_RE = re.compile(r"^(\d*|&)(>>|>&|>|<<<|<<|<&|<)(.*)$", re.S)
 VAR_REF_RE = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)")
+CASE_END_RE = re.compile(r";;&(?![&>])|;;|;&(?![&>])")
 COMMAND_NAME_RE = re.compile(r"[A-Za-z0-9_.+][A-Za-z0-9_.+-]*")   # command -v NAME
 CASE_WORD_RE = re.compile(r'"?\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})"?')
 CASE_PATTERN_RE = re.compile(r"""(?:'[^']*'|"[^"$`\\]*"|[^\\$`'"()\[\]|<>&;\s])+""")   # one plain, quoted, * or ? pattern
@@ -119,10 +120,10 @@ def tokens(s):
             while i < n and s[i] != "\n":
                 i += 1
         elif c == ";":
-            end = re.match(r";;&(?![&>])|;;|;&(?![&>])", s[i:])
+            end = CASE_END_RE.match(s, i)
             if end:
                 out.append((";;", end.group(), line))
-                i += end.end()
+                i = end.end()
             else:
                 out.append((";", ";", line))
                 i += 1
@@ -508,14 +509,16 @@ def _trace(text):
                 bad_case(line, "has something other than a pattern where a case branch starts")
             if words == ["esac"]:
                 if not branches:
-                    raise Stop(line, "has a case with no branches")
+                    raise Stop(case_line, "has a case with no branches")
                 if n + 1 < len(stmts) and stmts[n + 1][1] in ("&&", "||"):
                     raise Stop(line, "joins a case to another command")
                 case_line = None
                 continue
+            if words[0] == "esac":
+                raise Stop(line, "redirects a case or adds words after its esac")
         if case_line is not None:
             if not in_branch:
-                if len(words) < 2 or words[1] != ")" or words[0] == "esac" or not CASE_PATTERN_RE.fullmatch(words[0]):
+                if len(words) < 2 or words[1] != ")" or not CASE_PATTERN_RE.fullmatch(words[0]):
                     bad_case(line, "has a case pattern that is not one plain word")
                 in_branch, empty, branches = True, True, branches + 1
                 words = words[2:]
@@ -525,7 +528,9 @@ def _trace(text):
                 bad_case(line, "has a case branch that is a syntax error, which prints the line")
             empty = False
             first = next((w for w in words if w != "!"), "")
-            if first in (KEEP_WORDS | OPEN_WORDS | CLOSE_WORDS | {"{", "case", "esac"}) or "(" in words or ")" in words:
+            if first == "esac":
+                bad_case(line, "has a last case branch with no ;; before esac")
+            if first in (KEEP_WORDS | OPEN_WORDS | CLOSE_WORDS | {"{", "case"}) or "(" in words or ")" in words:
                 bad_case(line, "has an if, loop, group or another case inside a case branch")
         # leading keywords, opening the frames they open
         while words and words[0] in KEEP_WORDS | {"{", "("}:
@@ -557,6 +562,8 @@ def _trace(text):
             _close(frames, words, redirs, template, line)
             continue
         head = words[0]
+        if head in ("fi", "done") and conds:
+            raise Stop(line, "has an if or a loop with no then or do, which is a syntax error that prints the line")
         if head in CLOSE_WORDS and len(words) == 1:
             _close_frame(head, frames, redirs, template, writes, line)
             continue

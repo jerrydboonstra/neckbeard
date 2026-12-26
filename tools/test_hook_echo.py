@@ -289,7 +289,7 @@ for _name, _b in {"if": "if true; then echo hi; fi", "loop": "while false; do :;
     check(f"CS4. a branch body with {_name} stops at line 3", *stopped(sh(branch(body=_b)), 3))
 for _name, _b, _line in [
     ("the last branch has no ;;", branch(end=""), 4), (";&", branch(end=";&"), 3), (";;&", branch(end=";;&"), 3),
-    (";; outside a case", "echo a ;;", 2), (";& outside a case", "echo a ;&", 2), ("no esac", "case $x in\na) : ;;", 2),
+    (";; outside a case", "echo a ;;", 2), (";& outside a case", "echo a ;&", 2), (";;& outside a case", "echo a ;;&", 2), ("no esac", "case $x in\na) : ;;", 2),
     ("no in", "case $x\na) : ;;\nesac", 2), ("in on the next line", "case $x\nin a) : ;;\nesac", 2), ("no branches", "case $x in\nesac", 2),
     ("esac >/dev/null", branch() + " >/dev/null", 4), ("esac >&2", branch() + " >&2", 4), ("esac 2>/dev/null", branch() + " 2>/dev/null", 4),
     ("esac | cat", branch() + " | cat", 4), ("esac && :", branch() + " && :", 4), ("esac || :", branch() + " || :", 4),
@@ -316,6 +316,9 @@ for _name, _b in {"while, after ;": "while true; command -v x >/dev/null; do\n:\
                   "if inside a while condition": "while if command -v x >/dev/null; then :; fi; do\n:\ndone"}.items():
     check(f"CV5. command -v in a longer condition ({_name}) stops", *stopped(sh(_b), 2 + _b[:_b.index("command")].count("\n")))
 check("CV6. after elif's then, command -v traces", *traced(sh("if false; then\n:\nelif true; then command -v x >/dev/null; echo hi; fi"), ["hi"]))
+for _name, _b, _line in [("command -v", "if command -v x >/dev/null; echo hi\nfi", 3), ("a plain command", "if true; echo hi\nfi", 3),
+                        ("elif", "if false; then\n:\nelif true; echo hi\nfi", 5), ("a loop", "while false; echo hi\ndone", 3)]:
+    check(f"CV7. a condition with no then or do, after {_name}, stops at line {_line}", *stopped(sh(_b), _line))
 check("CV6. command -v last in a one-line subshell keeps the earlier line", *traced(sh("(echo a; command -v x >/dev/null 2>&1)"), ["a"]))
 
 for _name, _b, _line in [
