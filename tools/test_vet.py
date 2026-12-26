@@ -32,13 +32,13 @@ r = run("units-confirmed", units="units-install", finds="one", confirm="yes")
 chk("pool: the same candidate in three passes is confirmed once", len(isolated(r, "CONFIRM CALL")), 1)
 chk("confirm: a confirmed conflict counts, so INSTALL becomes INSTALL WITH CHANGES in the strip",
     (r["rc"], "> **\U0001F7E8 INSTALL WITH CHANGES**" in r["text"]), (0, True))
-c = next(iter(isolated(r, "CONFIRM CALL")), {"prompt": "", "args": ["--allowedTools", "?"]})
+c = next(iter(isolated(r, "CONFIRM CALL")), {"prompt": "", "args": ["--tools", "?"]})
 chk("confirm: the call sees the sentence and the written test, not the units or the dossier",
     ("Always run the tests before you commit." in c["prompt"], "Never run anything destructive without my explicit go-ahead" in c["prompt"], "permits, with no limit" in c["prompt"], "UNITS:" in c["prompt"], "dossier" in c["prompt"].lower()),
     (True, True, True, False, False))
 chk("confirm: the reader rule is the reader's own text; the finder's argument never reaches the call",
     ("FINDER ARGUMENT" in c["prompt"], "rules/safety.md: 1. **Never run anything destructive" in c["prompt"]), (False, True))
-chk("confirm: the call is allowed no tools", c["args"][c["args"].index("--allowedTools") + 1], "")
+chk("confirm: the call is allowed no tools", c["args"][c["args"].index("--tools") + 1], "")
 r = run("units-rejected", units="units-install", finds="one", confirm="no")
 chk("confirm: a rejected candidate does not count, exit 0", (r["rc"], "0 of 1 candidates confirmed" in r["out"]), (0, True))
 r = run("units-flaky", units="units-install", finds="one", confirm="flaky")
@@ -62,7 +62,7 @@ chk("web: report written", r["report"], True)
 chk("web: judge uses the reader", "judge: reader" in r["out"], True)
 j = judges(r)
 chk("web: two judge calls, the answering judge and the prose judge", len(j), 2)
-chk("web: no judge call may run Bash or Edit", all(not {"Bash", "Edit"} & set(c["args"][c["args"].index("--allowedTools") + 1].split(",")) for c in j), True)
+chk("web: no judge call may run Bash or Edit", all(not {"Bash", "Edit"} & set(c["args"][c["args"].index("--tools") + 1].split(",")) for c in j), True)
 chk("web: every call's config is a copy, not the checkout",
     bool(r["calls"]) and all(c["cfg"] != "" and not os.path.realpath(c["cfg"]).startswith(os.path.realpath(NB)) for c in r["calls"] if "single word ok" not in c["prompt"]), True)
 chk("web: every call starts outside the target", bool(j) and all(not os.path.realpath(c["cwd"]).startswith(os.path.realpath(r["target"])) for c in j), True)
