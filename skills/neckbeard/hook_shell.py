@@ -529,7 +529,7 @@ def _trace(text):
             empty = False
             first = next((w for w in words if w != "!"), "")
             if first == "esac":
-                bad_case(line, "has a last case branch with no ;; before esac")
+                bad_case(line, "has a last case branch that does not end with its terminator before esac")
             if first in (KEEP_WORDS | OPEN_WORDS | CLOSE_WORDS | {"{", "case"}) or "(" in words or ")" in words:
                 bad_case(line, "has an if, loop, group or another case inside a case branch")
         # leading keywords, opening the frames they open
