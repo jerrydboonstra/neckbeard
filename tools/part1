@@ -230,7 +230,12 @@ def clean_note(note, root=""):
     m = re.match(r"^(.*?\b(unidentifiable|unresolved) hooks: )(.*)$", str(note), re.S)
     cap = 400
     if m:
-        items = re.split(r"; (?=\w+: )", m.group(3))
+        body = m.group(3)
+        tail = re.search(r"; and (\d+) more$", body)   # the scan's own "and N more" for entries it dropped
+        dropped = int(tail.group(1)) if tail else 0
+        if tail:
+            body = body[:tail.start()]
+        items = re.split(r"; (?=\w+: )", body)
         fixed = []
         for it in items:
             e = re.match(r"^(\w+): (.*)$", it, re.S)
@@ -248,8 +253,8 @@ def clean_note(note, root=""):
                 break
             kept.append(f)
             size += len(f) + 2
-        if len(kept) < len(fixed):
-            kept.append(f"and {len(fixed) - len(kept)} more")
+        if len(kept) < len(fixed) or dropped:
+            kept.append(f"and {len(fixed) - len(kept) + dropped} more")
         note = m.group(1) + "; ".join(kept)
         cap = len(m.group(1)) + NOTE_CAP + 40
     return safe(note, root, cap)

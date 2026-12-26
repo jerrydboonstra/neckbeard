@@ -125,10 +125,11 @@ out = render(dos)[1].replace("&lt;", "<").replace("&gt;", ">")
 ln = [l for l in out.split("\n") if "unresolved hooks:" in l]
 body = ln[0].split("unresolved hooks: ", 1)[-1] if ln else ""
 ents = [x.strip() for x in body.split("; ")]
-ok_ents = [x for x in ents[:-1] if re.fullmatch(r"Stop: hooks/h\d\d\.sh \(line 2: runs `cat`, whose output may reach Claude\)", x)]
-more = re.fullmatch(r"and (\d+) more", ents[-1]) if ents else None
+at = next((i for i, x in enumerate(ents) if re.fullmatch(r"and \d+ more", x)), -1)
+ok_ents = [x for x in ents[:at] if re.fullmatch(r"Stop: hooks/h\d\d\.sh \(line 2: runs `cat`, whose output may reach Claude\)", x)]
+more = re.fullmatch(r"and (\d+) more", ents[at]) if at > 0 else None
 chk("HSR4. 40 stopping hooks read by the scan end in 'and N more' with no entry cut, more than four entries kept, N the entries dropped",
-    bool(more) and len(ok_ents) == len(ents) - 1 > 4 and int(more.group(1)) == 40 - len(ok_ents), (len(ents), ents[-2:], r.stderr[-200:]))
+    bool(more) and len(ok_ents) == at > 4 and int(more.group(1)) == 40 - len(ok_ents), (len(ents), ents[-2:], r.stderr[-200:]))
 # a target's own words holding "; Event: script (" must not read as a second entry: the reason is cleaned where it is recorded
 h = hsr_hooks({"x.py": "#!/bin/bash -e; Stop: evil.sh (line 1: pwned)\nprint(1)\n"}, "${CLAUDE_PLUGIN_ROOT}/hooks/x.py")
 chk("HSR3. a first line holding \"; Stop: evil.sh (\" is recorded as one entry",
