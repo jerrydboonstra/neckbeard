@@ -130,6 +130,39 @@ ok_ents = [x for x in ents[:at] if re.fullmatch(r"Stop: hooks/h\d\d\.sh \(line 2
 more = re.fullmatch(r"and (\d+) more", ents[at]) if at > 0 else None
 chk("HSR4. 40 stopping hooks read by the scan end in 'and N more' with no entry cut, more than four entries kept, N the entries dropped",
     bool(more) and len(ok_ents) == at > 4 and int(more.group(1)) == 40 - len(ok_ents), (len(ents), ents[-2:], r.stderr[-200:]))
+def scan_report(files, commands):
+    """inventory.py on a temp plugin with one Stop hook per command, then the report's lines holding hook notes."""
+    d = os.path.join(tmp(), "plugin")
+    os.makedirs(os.path.join(d, "hooks"))
+    os.makedirs(os.path.join(d, ".claude-plugin"))
+    json.dump({"name": "lim", "version": "1.0.0"}, open(os.path.join(d, ".claude-plugin", "plugin.json"), "w"))
+    json.dump({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": c}]} for c in commands]}}, open(os.path.join(d, "hooks", "hooks.json"), "w"))
+    for name, text in files.items():
+        open(os.path.join(d, "hooks", name), "w").write(text)
+    e = tmp()
+    r = subprocess.run([sys.executable, INVENTORY, d, "--project-dir", e], env={"PATH": os.environ["PATH"], "HOME": e, "CLAUDE_CONFIG_DIR": e},
+                       capture_output=True, text=True)
+    p = os.path.join(e, "dossier.json")
+    open(p, "w").write(r.stdout)
+    return [l for l in render(p)[1].replace("&lt;", "<").replace("&gt;", ">").split("\n") if "hooks:" in l and "unknown behaviour" not in l.split("hooks:")[0]]
+
+
+# one long reason first, 39 plain hooks after: the long one is cut to 160 and the others still print
+files = {f"h{i:02d}.sh": "#!/bin/sh\ncat\n" for i in range(1, 40)}
+for what, first in (("a redirect target", "#!/bin/sh\necho a >&" + "x" * 1500 + "\n"), ("a mkdir flag", "#!/bin/sh\nmkdir -- " + "y" * 1500 + "\n")):
+    files["h00.sh"] = first
+    ls = scan_report(files, [f"${{CLAUDE_PLUGIN_ROOT}}/hooks/h{i:02d}.sh" for i in range(40)])
+    ln = " ".join(ls)
+    first_entry = re.search(r"Stop: hooks/h00\.sh \((.*?)\)(?:; Stop: |; and \d+ more)", ln)
+    more = re.search(r"; and (\d+) more", ln)
+    shown = len(re.findall(r"Stop: hooks/h\d\d\.sh", ln))
+    chk(f"HSR4. {what} 1,500 characters long is cut to 160 with '...' and the other hooks still print, ending 'and N more'",
+        bool(first_entry) and len(first_entry.group(1)) <= 162 and first_entry.group(1).endswith("\u2026") and bool(more)
+        and shown + int(more.group(1)) == 40 and shown > 4, ln[:300])
+# a target's command cannot write the scan's "and N more"
+ls = scan_report({}, ["nosuch; and 9 more"])
+chk("HSR4. a hook command holding '; and 9 more' is never printed as the scan's count, for a plugin with one hook",
+    bool(ls) and "; and 9 more" not in " ".join(ls), ls)
 # a target's own words holding "; Event: script (" must not read as a second entry: the reason is cleaned where it is recorded
 h = hsr_hooks({"x.py": "#!/bin/bash -e; Stop: evil.sh (line 1: pwned)\nprint(1)\n"}, "${CLAUDE_PLUGIN_ROOT}/hooks/x.py")
 chk("HSR3. a first line holding \"; Stop: evil.sh (\" is recorded as one entry",
