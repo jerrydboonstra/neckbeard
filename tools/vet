@@ -592,7 +592,6 @@ test_text=$(cat "$nb/tools/vet-conflict-test.md")
 ucfg=()
 [ "$judge" = reader ] && ucfg=(env CLAUDE_CONFIG_DIR="$reader")
 usage_log=$work/usage.log
-# an isolated judge call: PROMPT-FILE in, its text answer on stdout; its cost and time go to the usage log
 # an isolated judge call: its prompt file in, its text answer on stdout; its cost and time go to the usage log.
 # call TOOLS PROMPT-FILE [COPY-IN-FILE:NAME ...] [-- OUTNAME:DEST]
 # It runs in a fresh empty folder of its own (a retry gets another), holding only the copies it was given; the prompt's @DIR@ is that

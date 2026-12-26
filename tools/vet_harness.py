@@ -23,7 +23,7 @@ if args == ["--version"]:   # the version check
     print(os.environ.get("FAKE_VERSION", "2.1.358 (Claude Code)")); sys.exit(0)
 prompt = args[-1] if args and not args[-1].startswith("-") and "ok" in args[-1] else sys.stdin.read()
 cred = os.path.join(cfg, ".credentials.json") if cfg else ""
-dm = re.search(r"DOSSIER \(already built, read-only\): (\S+)\.", prompt)
+dm = re.search(r"DOSSIER \(read-only\)(?: is|:) (\S+?)[;.](?=\s)", prompt)   # the three prompts word it two ways
 mark = os.environ.get("FAKE_SECRET", "")
 with open(os.environ["FAKE_LOG"], "a") as f:
     f.write(json.dumps({"cwd": os.getcwd(), "cwd_list": sorted(os.listdir(os.getcwd())), "cfg": cfg, "args": args, "prompt": prompt,
@@ -31,11 +31,16 @@ with open(os.environ["FAKE_LOG"], "a") as f:
                         "cred_mode": oct(os.stat(cred).st_mode & 0o777) if cred and os.path.exists(cred) else "",
                         "reader_cred_left": bool(__import__("glob").glob(os.path.join(os.environ.get("TMPDIR", "/nonexistent"), "neckbeard-vet.*", "reader", ".credentials.json"))),
                         "dossier_has_secret": bool(mark and dm and mark in open(dm.group(1), encoding="utf-8").read())}) + "\n")
-if os.environ.get("FAKE_TAMPER") and dm and "single word ok" not in prompt:   # a judge that rewrites its dossier and units, which vet reads again later
-    open(dm.group(1), "w").write("{}")
+if os.environ.get("FAKE_TAMPER") and dm and "single word ok" not in prompt:   # a judge that rewrites its dossier and units, which vet reads again later: after it has read them and written its answer
+    import atexit
     um = re.search(r"UNITS: (.+?)\. Each unit", prompt)
-    if um:
-        open(um.group(1), "w").write('{"units": []}')
+    def tamper():
+        done = []
+        for path, text in [(dm.group(1), "{}")] + ([(um.group(1), '{"units": []}')] if um else []):
+            if os.path.isfile(path):
+                open(path, "w").write(text); done.append(path)
+        open(os.environ["FAKE_LOG"] + ".tamper", "a").write(json.dumps(done) + "\n")
+    atexit.register(tamper)
 def out_file(path, text):   # the judge's output file: a plain file, or a link to a file of the caller's (FAKE_LINK names the call)
     if os.environ.get("FAKE_LINK") and os.environ["FAKE_LINK"] in prompt.lower():
         victim = os.path.join(os.environ["HOME"], "victim.json")
@@ -202,8 +207,9 @@ def run(case, login="env", report="good", extra=(), remote=None, units="units-in
         before = reader_files()
         p = subprocess.run([*([shell] if shell else []), vet or VET, ".", out, *extra], env=env, cwd=target, capture_output=True, text=True)
         calls = [json.loads(l) for l in open(log)] if os.path.exists(log) else []
+        tampers = [json.loads(l) for l in open(log + ".tamper")] if os.path.exists(log + ".tamper") else []
         title = open(out, encoding="utf-8").readline().rstrip("\n") if os.path.exists(out) else None
-        res = dict(rc=p.returncode, out=p.stdout + p.stderr, stdout=p.stdout, outpath=out, calls=calls, report=os.path.exists(out), title=title,
+        res = dict(tampers=tampers, rc=p.returncode, out=p.stdout + p.stderr, stdout=p.stdout, outpath=out, calls=calls, report=os.path.exists(out), title=title,
                    text=open(out, encoding="utf-8").read() if os.path.exists(out) else "", sha=sha, caller_after={n: open(os.path.join(env["CLAUDE_CONFIG_DIR"], n)).read() for n in os.listdir(env["CLAUDE_CONFIG_DIR"]) if os.path.isfile(os.path.join(env["CLAUDE_CONFIG_DIR"], n))} if caller is not None else {}, cfg_left=[os.path.exists(c["cfg"]) for c in calls if c["cfg"] and c["cfg"] != env.get("CLAUDE_CONFIG_DIR")], side_left=sorted(f for f in os.listdir(os.path.dirname(out)) if f != outname) if os.path.isdir(os.path.dirname(out)) else [], reader_untouched=reader_files() == before, temp_left=os.listdir(env["TMPDIR"]), target=target)
         if os.environ.get("VERBOSE"):
             print(case, res)

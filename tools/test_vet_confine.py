@@ -54,6 +54,7 @@ chk("confine-retry: two confirm calls, each in an empty folder of its own", (len
 # a judge that rewrites its dossier and units changes nothing vet reads later
 clean = run("confine-clean", units="units-install", finds="one", confirm="yes")
 r = run("confine-tamper", units="units-install", finds="one", confirm="yes", fake_env=dict(FAKE_TAMPER="1"))
+chk("confine-tamper: the fake judges did overwrite the dossier and units files their prompts name (a call with both, a call with the dossier only), and the clean run tampered with none", (any(len(t) == 2 for t in r["tampers"]), any(len(t) == 1 for t in r["tampers"]), len(clean["tampers"])), (True, True, 0))
 chk("confine-tamper: a judge that alters its own copies leaves the report as it was", (r["rc"], r["text"]), (clean["rc"], clean["text"]))
 
 # a judge that leaves a link for its output file stops the run with one line, and the link is not followed
