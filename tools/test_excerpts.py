@@ -139,7 +139,9 @@ LAYERS = """# 🔍 demo{tail}
 
 No reader's rules were read: this report lists facts only and carries no verdict.
 """
-NEW_FACTS = LAYERS.format(tail="", strip="")
+NEW_FACTS = LAYERS.format(tail="", strip="")   # the old heading: facts reports made before "How it affects everyone", and the gallery's pinned ones
+EVERYONE_FACTS = NEW_FACTS.replace("](#how-it-affects-you)", "](#how-it-affects-everyone)").replace("## How it affects you\n", "## How it affects everyone\n").replace(
+    "\n---\n\n**2 \u00b7 Facts", "\n## How it affects you\n\nThis report doesn't know your rules.\n\n```\nUse neckbeard\n```\n\n---\n\n**2 \u00b7 Facts")
 STRIP = """> **🟨 COPY RULES, SKIP PLUGIN** · keep one rule as text  
 > ⛔ **0** conflicts · 🔁 **1** covered · 🟩 **1** keep (1 rule) · 🗑️ **2** dropped  
 > *against the sample reader (demo)*
@@ -162,6 +164,17 @@ check("2.0 facts: the card bodies, the colour-rules card, the footer, the positi
       not any(s in text for s in ("demo: description every session", "How the colours are set", "colours follow written rules", "Commits and git", "No reader's rules", "Contents")), text)
 check("2.0 facts: a card's name and gist are unescaped too", "\n> - 🟢 **R&D <tools>** · a & b\n" in text, text)
 check("2.0 facts: no line is quoted twice", len([l for l in text.splitlines() if l.startswith("> - ")]) == 3, text)
+
+# each kind's whole excerpt
+TABLE = [l for l in SUMMARY.splitlines() if l.startswith("|")]
+QUOTE = ["# \U0001F50D demo{tail}", "", "`2026-11-15` · [a/demo](https://github.com/a/demo) 1.2.3 @ `abc1234` · made by neckbeard 2.0.0", "", *TABLE, "",
+         "- \U0001F7E2 **Injects** · 1 skills · ~3 tokens on demand & more", "- \U0001F7E1 **Hooks** · partly read", "- \U0001F7E2 **R&D <tools>** · a & b"]
+WANT_FACTS = "\n".join(("> " + l.format(tail="")).rstrip() for l in QUOTE)
+WANT_FIT = "\n".join(TABLE + [""] + STRIP.split("\n")[:3])
+for name, report, want in (("an old-heading facts report", NEW_FACTS, WANT_FACTS), ("a facts report with both headings", EVERYONE_FACTS, WANT_FACTS), ("a fit report", NEW_FIT, WANT_FIT)):
+    r, text = run(report)
+    got = text.partition("<!-- report:demo -->\n")[2].partition("\n<!-- /report -->")[0]
+    check(f"{name}: the whole excerpt, its summary table included", r.returncode == 0 and got == want, r.stderr + repr(got))
 
 r, text = run(NEW_FIT)
 check("2.0 fit: excerpted, not refused", r.returncode == 0, r.stderr)
