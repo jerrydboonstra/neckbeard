@@ -13,6 +13,8 @@ import inventory_core   # _SKIP_DIRS is set through the module, so the walkers s
 from inventory_core import (
     READ_LIMIT, _Note, _note, _rel, _within, read_json, read_text, rule_item,
 )
+HOOK_REASON_CAP = 160  # one entry's reason, cut with an ellipsis before entries are measured (tools/part1 keeps the same cap)
+HOOK_ENTRY_CAP = 400   # one whole entry, so a long script name cannot fill the note either
 HOOK_NOTE_CAP = 1200   # characters of hook entries in one note; whole entries past it become "and N more" (tools/part1 keeps the same cap)
 from inventory_hooks import (
     inventory_hooks, persistence_keys,
@@ -227,6 +229,17 @@ def read_declared_fixtures(root):
 
 
 # ------------------------------------------------------------------ read status
+def _hook_entry(e):
+    """One unresolved or unidentifiable hook entry as the note carries it: its reason cut to HOOK_REASON_CAP, the whole entry
+    to HOOK_ENTRY_CAP, and any ';' in it (target text; the note's separator) turned into ',', so the target cannot start an
+    entry or write the scan's own '; and N more'."""
+    e = " ".join(str(e).split()).replace(";", ",")
+    m = re.match(r"^(.*? \()(.*)\)$", e)
+    if m and len(m.group(2)) > HOOK_REASON_CAP:
+        e = m.group(1) + m.group(2)[:HOOK_REASON_CAP - 1] + "…)"
+    return e if len(e) <= HOOK_ENTRY_CAP else e[:HOOK_ENTRY_CAP - 1] + "…"
+
+
 def add_read_status(dossier):
     """Add `read_status` to a target dossier: for each of nine sections, whether it was read, partly
     read, failed or does not apply, so a reader of the dossier can tell an empty section from one that
@@ -406,7 +419,7 @@ def add_read_status(dossier):
             if hooks.get(key):
                 head = f"{hf}: {key.split('_')[0]} hooks: "
                 kept, size = [], 0
-                for e in hooks[key]:
+                for e in map(_hook_entry, hooks[key]):
                     if kept and size + len(e) + 2 > HOOK_NOTE_CAP:
                         break
                     kept.append(e)
