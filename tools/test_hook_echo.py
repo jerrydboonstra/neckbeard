@@ -321,7 +321,8 @@ check("CV6. command -v last in a one-line subshell keeps the earlier line", *tra
 for _name, _b, _line in [
     ("&& with nothing after it", branch(body="true &&"), 3), ("|| with nothing after it", branch(body="true ||"), 3),
     (";; twice", branch(end=";; ;;"), 3), (";; twice on two lines", branch(end=";;\n;;"), 4),
-    ("; as the whole branch", branch(body=";"), 3), ("; on its own line as the whole branch", "case $x in\na)\n;\n;;\nesac", 4),
+    ("; as the whole branch", branch(body=";"), 3), ("; on its own line as the whole branch", "case $x in\na)\n;\n;;\nesac", 5),
+    ("a subshell in a branch", branch(body="(echo hi)"), 3), ("a group in a branch", branch(body="{ echo hi; }"), 3),
     ("&& as the whole branch", branch(body="&&"), 3), ("; before the first statement", "case $x in\na)\n; echo hi ;;\nesac", 4),
     ("; before the next pattern", "case $x in\na) : ;; ; b) : ;;\nesac", 3), ("; after in", "case $x in; a) echo hi ;; esac", 2),
     ("a ) after a command", branch(body="echo hi )"), 3), ("the pattern a b", branch(pattern="a b"), 3),

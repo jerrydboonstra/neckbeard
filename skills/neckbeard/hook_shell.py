@@ -24,6 +24,9 @@ JQ_LONG_ARGS = {"--arg": 2, "--argjson": 2, "--slurpfile": 2, "--rawfile": 2, "-
 ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)(\[[^\]]*\])?\+?=")
 REDIR_RE = re.compile(r"^(\d*|&)(>>|>&|>|<<<|<<|<&|<)(.*)$", re.S)
 VAR_REF_RE = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)")
+COMMAND_NAME_RE = re.compile(r"[A-Za-z0-9_.+][A-Za-z0-9_.+-]*")   # command -v NAME
+CASE_WORD_RE = re.compile(r'"?\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})"?')
+CASE_PATTERN_RE = re.compile(r"""(?:'[^']*'|"[^"$`\\]*"|[^\\$`'"()\[\]|<>&;\s])+""")   # one plain, quoted, * or ? pattern
 
 
 class Stop(Exception):
@@ -116,9 +119,10 @@ def tokens(s):
             while i < n and s[i] != "\n":
                 i += 1
         elif c == ";":
-            if s[i + 1:i + 2] == ";":
-                out.append((";;", ";;", line))
-                i += 2
+            end = re.match(r";;&(?![&>])|;;|;&(?![&>])", s[i:])
+            if end:
+                out.append((";;", end.group(), line))
+                i += end.end()
             else:
                 out.append((";", ";", line))
                 i += 1
@@ -421,7 +425,8 @@ def trace_shell_hook(text):
 
 
 def _statements(toks):
-    """[([token, ...], break before it)] split at statement breaks; a ( or ) is its own token. A pipe, & or ;; stops the trace."""
+    """[([token, ...], break before it)] split at statement breaks; a ( or ) is its own token and a case terminator (;; ;& ;;&)
+    is its own statement."""
     out, cur, prev = [], [], "\n"   # prev: the break before the statement being read; a newline right after && or || keeps it
     for kind, text, line in toks:
         if kind == ";":
@@ -430,6 +435,12 @@ def _statements(toks):
                 cur, prev = [], text
             elif text != "\n":
                 prev = text
+        elif kind == ";;":
+            if cur:
+                out.append((cur, prev))
+                cur, prev = [], "\n"
+            out.append(([(kind, text, line)], prev))
+            prev = "\n"
         else:
             cur.append((kind, text, line))
     if cur:
@@ -437,12 +448,35 @@ def _statements(toks):
     return out
 
 
+def _command_v(words):
+    """True for the one `command -v` shape that prints nothing: a plain NAME, stdout to /dev/null, then stderr there or nowhere."""
+    if words[:2] != ["command", "-v"] or len(words) < 4 or not COMMAND_NAME_RE.fullmatch(words[2]):
+        return False
+    rest = words[3:]
+    if rest[0] in (">/dev/null", "1>/dev/null"):
+        rest = rest[1:]
+    elif rest[:2] in ([">", "/dev/null"], ["1>", "/dev/null"]):
+        rest = rest[2:]
+    else:
+        return False
+    return rest in ([], ["2>/dev/null"], ["2>&1"])
+
+
 def _trace(text):
     template, writes, at_least = [], [], False
     file_vars = set()
     frames = []          # open groups: (word, len(template) at open, line)
+    conds = []           # the if, elif, while and until conditions still being read
+    case_line, in_branch, branches, empty = None, False, 0, False   # the top-level case being read
     last = None          # (line, ok) of the latest statement that is not a bare keyword
-    for stmt, after in _statements(tokens(text)):
+    stmts = _statements(tokens(text))
+
+    def bad_case(at, why):
+        if not any(st[0][1] == "esac" for st, _ in stmts[n:]):
+            raise Stop(case_line, "has a case with no esac")
+        raise Stop(at, why)
+
+    for n, (stmt, after) in enumerate(stmts):
         line = stmt[0][2]
         kinds = {k for k, _, _ in stmt}
         if "|" in kinds:
@@ -450,14 +484,57 @@ def _trace(text):
         if "&" in kinds:
             raise Stop(line, "runs a command in the background")
         if ";;" in kinds:
-            raise Stop(line, "uses case")
+            if not in_branch:
+                raise Stop(line, "has a case terminator where none belongs")
+            if stmt[0][1] != ";;":
+                bad_case(line, "lets one case branch fall through to the next")
+            if after in ("&&", "||") or (empty and after != "\n"):
+                bad_case(line, "has a case branch that is a syntax error, which prints the line")
+            in_branch = False
+            continue
         words = []
         for k, w, ln in stmt:
             words.append(w if k == "word" else k)
+        if case_line is None and words[0] == "case":
+            if frames or after in ("&&", "||") or len(words) < 3 or words[2] != "in" or not CASE_WORD_RE.fullmatch(words[1]) or words[1].count('"') == 1:
+                raise Stop(line, "uses case")
+            case_line, in_branch, branches = line, False, 0
+            last = (line, False)
+            words = words[3:]
+            if not words:
+                continue
+        elif case_line is not None and not in_branch:
+            if after != "\n":
+                bad_case(line, "has something other than a pattern where a case branch starts")
+            if words == ["esac"]:
+                if not branches:
+                    raise Stop(line, "has a case with no branches")
+                if n + 1 < len(stmts) and stmts[n + 1][1] in ("&&", "||"):
+                    raise Stop(line, "joins a case to another command")
+                case_line = None
+                continue
+        if case_line is not None:
+            if not in_branch:
+                if len(words) < 2 or words[1] != ")" or words[0] == "esac" or not CASE_PATTERN_RE.fullmatch(words[0]):
+                    bad_case(line, "has a case pattern that is not one plain word")
+                in_branch, empty, branches = True, True, branches + 1
+                words = words[2:]
+                if not words:
+                    continue
+            elif after != "\n" and empty:
+                bad_case(line, "has a case branch that is a syntax error, which prints the line")
+            empty = False
+            first = next((w for w in words if w != "!"), "")
+            if first in (KEEP_WORDS | OPEN_WORDS | CLOSE_WORDS | {"{", "case", "esac"}) or "(" in words or ")" in words:
+                bad_case(line, "has an if, loop, group or another case inside a case branch")
         # leading keywords, opening the frames they open
         while words and words[0] in KEEP_WORDS | {"{", "("}:
             if words[0] in OPEN_WORDS:
                 frames.append((words[0], len(template), line))
+            if words[0] in ("if", "elif", "while", "until"):
+                conds.append(words[0])
+            elif words[0] in ("then", "do") and conds:
+                conds.pop()
             words = words[1:]
         for w in words:
             if "$((" in w or re.search(r"\$\{[^}]*\?|\$\{!", w) or re.search(r"(^|[^\\])[<>]\(", w):
@@ -472,6 +549,7 @@ def _trace(text):
             if rest:
                 raise Stop(line, "has words after a ) where the shell reads a syntax error, which prints the line")
             words = words[:at]
+        raw = words
         words, redirs = _split_redirects(words, line)
         if any(w in ("(", ")") for w in words) and not (len(words) == 1 and words[0] in CLOSE_WORDS):
             raise Stop(line, "has a ( or ) where the shell reads a syntax error, which prints the line")
@@ -502,6 +580,12 @@ def _trace(text):
                     file_vars.add(m.group(1))
         elif head in ("[", "[[", "test", ":", "true", "false"):
             pass
+        elif head == "command":
+            if not _command_v(raw):
+                raise Stop(line, "runs `command`, whose output may reach Claude")
+            if any(c != "if" for c in conds):
+                raise Stop(line, "uses command -v in an elif, while or until condition")
+            redirs = []   # both are discarded, as the shape says
         elif head in ("exit", "return"):
             if not (len(words) == 2 and words[1] in ("0", "1")):
                 raise Stop(line, f"uses `{head}` with something other than a literal 0 or 1, which can exit 2")
@@ -544,9 +628,11 @@ def _trace(text):
         if stmt_template and head in ("mkdir", "touch", "rm"):
             writes.append(stmt_template)
         if words and head not in CLOSE_WORDS:
-            last = (line, ok_exit and not frames and after not in ("&&", "||"))
+            last = (line, ok_exit and not frames and case_line is None and after not in ("&&", "||"))
         if close_paren:
             _close_frame(")", frames, group_redirs, template, writes, line)
+    if case_line is not None:
+        raise Stop(case_line, "has a case with no esac")
     if frames:
         raise Stop(frames[-1][2], "opens a group or loop that is never closed")
     if last is None or not last[1]:
