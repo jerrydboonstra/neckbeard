@@ -83,6 +83,13 @@ def stopped(script, line, cmd=HOOK_CMD, extra=""):
     return (len(u) == 1 and want in u[0] and extra in u[0] and not built_entry(h) and rs.get("state") == "partial"), repr((u, built_entry(h)))
 
 
+def read_in_full(script):
+    """A script that prints nothing: the hooks section was read, with no note and no built entry (an inventory that failed shows neither)."""
+    h, d = shell_hook(script)
+    rs = (d.get("target", {}).get("read_status") or {}).get("hooks") or {}
+    return (rs.get("state") == "read" and not h.get("unresolved_hooks") and not built_entry(h)), repr((rs, h))
+
+
 fx = fixture("hooks-echo-traced")
 h = (dossier(fx).get("target") or {}).get("hooks") or {}
 e = built_entry(h)
@@ -246,7 +253,7 @@ for _form in FORMS:
     for _place, _p in PLACES.items():
         _script = sh(_p.replace("@", f"command -v a.b_c+d-1 {_form}"))
         check(f"CV2. command -v NAME {_form}, {_place}: traces", *traced(_script, ["hi"] if "echo" in _p else [], writes=[]) if "echo" in _p
-              else (lambda r: (not r[0].get("unresolved_hooks") and not built_entry(r[0]), repr(r[0])))(shell_hook(_script)))
+              else read_in_full(_script))
 for _name, _b in {"if !": "if ! command -v x >/dev/null; then\necho hi\nfi",
                   "if a && b": "if command -v a >/dev/null && command -v b >/dev/null; then\necho hi\nfi",
                   "after then": "if true; then command -v x >/dev/null; echo hi; fi",
@@ -313,18 +320,27 @@ for _name, _b in {"while, after ;": "while true; command -v x >/dev/null; do\n:\
                   "while, on the next line": "while true\ncommand -v x >/dev/null\ndo\n:\ndone",
                   "elif, after ;": "if true; then\n:\nelif true; command -v x >/dev/null; then\n:\nfi",
                   "while, after a whole if": "while if true; then :; fi; command -v x >/dev/null; do\n:\ndone",
+                  "while, after a whole if, on the next line": "while if true; then :; fi\ncommand -v x >/dev/null; do\n:\ndone",
                   "if inside a while condition": "while if command -v x >/dev/null; then :; fi; do\n:\ndone"}.items():
-    check(f"CV5. command -v in a longer condition ({_name}) stops", *stopped(sh(_b), 2 + _b[:_b.index("command")].count("\n")))
+    check(f"CV5. command -v in a longer condition ({_name}) stops, for that reason", *stopped(sh(_b), 2 + _b[:_b.index("command")].count("\n"), extra="command -v in an elif"))
 check("CV6. after elif's then, command -v traces", *traced(sh("if false; then\n:\nelif true; then command -v x >/dev/null; echo hi; fi"), ["hi"]))
 for _name, _b, _line in [("command -v", "if command -v x >/dev/null; echo hi\nfi", 3), ("a plain command", "if true; echo hi\nfi", 3),
                         ("elif", "if false; then\n:\nelif true; echo hi\nfi", 5), ("a loop", "while false; echo hi\ndone", 3)]:
     check(f"CV7. a condition with no then or do, after {_name}, stops at line {_line}", *stopped(sh(_b), _line))
+for _name, _b in {"an if in an if condition": "if if true; then :; fi; then echo hi; fi", "a while in an if condition": "if while false; do :; done; then echo hi; fi",
+                  "an if in a while condition": "while if true; then :; fi; do\necho hi\ndone"}.items():
+    check(f"CV8. {_name}: valid, traces", *traced(sh(_b), ["hi"]))
+for _name, _b, _line in [("while ... then", "while true; then\necho hi\ndone", 2), ("if ... do", "if true; do\necho hi\nfi", 2),
+                         ("until, then on its own line", "until true\nthen\n:\ndone", 3), ("while ... then ... do", "while true; then :; do :; done", 2)]:
+    check(f"CV9. {_name}: a then or do of the other kind stops at line {_line}", *stopped(sh(_b), _line))
 check("CV6. command -v last in a one-line subshell keeps the earlier line", *traced(sh("(echo a; command -v x >/dev/null 2>&1)"), ["a"]))
 
 for _name, _b, _line in [
     ("&& with nothing after it", branch(body="true &&"), 3), ("|| with nothing after it", branch(body="true ||"), 3),
     (";; twice", branch(end=";; ;;"), 3), (";; twice on two lines", branch(end=";;\n;;"), 4),
-    ("; as the whole branch", branch(body=";"), 3), ("; on its own line as the whole branch", "case $x in\na)\n;\n;;\nesac", 5),
+    ("; as the whole branch", branch(body=";"), 3), ("; on its own line as the whole branch", "case $x in\na)\n;\n;;\nesac", 4),
+    ("&& on its own line as the whole branch", "case $x in\na) true &&\n;;\nesac", 3),
+    ("the pattern esac on the case line", "case $x in esac) echo hi ;; esac", 2), ("the pattern esac on the case line, esac below", "case $x in esac) echo hi ;;\nesac", 2),
     ("a subshell in a branch", branch(body="(echo hi)"), 3), ("a group in a branch", branch(body="{ echo hi; }"), 3),
     ("&& as the whole branch", branch(body="&&"), 3), ("; before the first statement", "case $x in\na)\n; echo hi ;;\nesac", 4),
     ("; before the next pattern", "case $x in\na) : ;; ; b) : ;;\nesac", 3), ("; after in", "case $x in; a) echo hi ;; esac", 2),
