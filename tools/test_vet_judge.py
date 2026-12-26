@@ -112,8 +112,8 @@ chk("judge-fail: a prose judge that exits non-zero: its last lines reach stderr"
 r = run("judge-fail-token", login="file", uname="Linux", caller=LOGIN, extra=FORCED, fake_env=dict(FAKE_SECRET=ACCESS, FAKE_JUDGE_FAIL="1", FAKE_FAIL_MSG="denied for " + ACCESS))
 chk("judge-fail: a judge message holding the login's token is not printed", (r["rc"] != 0, ACCESS in r["out"], r["report"]), (True, False, False))
 # the judged report names the judge that ran, and vet --check still passes on it
-for name, kw, want in (("judge-line-reader", dict(login="env"), "Judge: the sample reader's config"),
-                       ("judge-line-own", dict(login="default", uname="Darwin"), "Judge: your own config, told to ignore it")):
+for name, kw, want in (("judge-line-reader", dict(login="env"), "Judge: the sample reader's login; its settings files are not loaded"),
+                       ("judge-line-own", dict(login="default", uname="Darwin"), "Judge: your own login; its settings files are not loaded")):
     r = run(name, **kw)
     chk(name + ": the report carries the Judge line", want in r["text"], True)
     why_ = r["text"].split("<b>Why this verdict</b>", 1)[1].split("<b>Conflicts</b>", 1)[0] if "<b>Why this verdict</b>" in r["text"] else ""

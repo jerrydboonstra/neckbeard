@@ -229,7 +229,7 @@ def vet_with_tool(tool, script, **kw):
         shutil.rmtree(fake)
 
 
-judge = lambda r: [c for c in r["calls"] if "--allowedTools" in c["args"] and "--output-format" in c["args"] and c["args"][c["args"].index("--output-format") + 1] == "text"]
+judge = lambda r: [c for c in r["calls"] if "--tools" in c["args"] and "--output-format" in c["args"] and c["args"][c["args"].index("--output-format") + 1] == "json"]
 isolated = lambda r, word: [c for c in r["calls"] if word in c["prompt"]]
 judges = lambda r: isolated(r, "ANSWERING JUDGE") + isolated(r, "PROSE JUDGE")   # the two calls that judge
 
