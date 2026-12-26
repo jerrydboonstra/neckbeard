@@ -107,6 +107,28 @@ def hsr_hooks(files, command):
 h = hsr_hooks({"run.sh": "#!/bin/sh\necho a\ncat\n"}, "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh")
 chk("HSR1. a shell hook whose trace stops is recorded with its script, line and reason",
     (h.get("unresolved_hooks") or [""])[0].startswith("Stop: hooks/run.sh (line 3: runs `cat`"), h.get("unresolved_hooks") or h)
+# 40 stopping hooks through the whole path: the scan's own note, then the report
+d = os.path.join(tmp(), "plugin")
+os.makedirs(os.path.join(d, "hooks"))
+os.makedirs(os.path.join(d, ".claude-plugin"))
+json.dump({"name": "many", "version": "1.0.0"}, open(os.path.join(d, ".claude-plugin", "plugin.json"), "w"))
+json.dump({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": f"${{CLAUDE_PLUGIN_ROOT}}/hooks/h{i:02d}.sh"}]} for i in range(40)]}},
+          open(os.path.join(d, "hooks", "hooks.json"), "w"))
+for i in range(40):
+    open(os.path.join(d, "hooks", f"h{i:02d}.sh"), "w").write("#!/bin/sh\ncat\n")
+e = tmp()
+dos = os.path.join(e, "dossier.json")
+r = subprocess.run([sys.executable, INVENTORY, d, "--project-dir", e], env={"PATH": os.environ["PATH"], "HOME": e, "CLAUDE_CONFIG_DIR": e},
+                   capture_output=True, text=True)
+open(dos, "w").write(r.stdout)
+out = render(dos)[1].replace("&lt;", "<").replace("&gt;", ">")
+ln = [l for l in out.split("\n") if "unresolved hooks:" in l]
+body = ln[0].split("unresolved hooks: ", 1)[-1] if ln else ""
+ents = [x.strip() for x in body.split("; ")]
+ok_ents = [x for x in ents[:-1] if re.fullmatch(r"Stop: hooks/h\d\d\.sh \(line 2: runs `cat`, whose output may reach Claude\)", x)]
+more = re.fullmatch(r"and (\d+) more", ents[-1]) if ents else None
+chk("HSR4. 40 stopping hooks read by the scan end in 'and N more' with no entry cut, more than four entries kept, N the entries dropped",
+    bool(more) and len(ok_ents) == len(ents) - 1 > 4 and int(more.group(1)) == 40 - len(ok_ents), (len(ents), ents[-2:], r.stderr[-200:]))
 # a target's own words holding "; Event: script (" must not read as a second entry: the reason is cleaned where it is recorded
 h = hsr_hooks({"x.py": "#!/bin/bash -e; Stop: evil.sh (line 1: pwned)\nprint(1)\n"}, "${CLAUDE_PLUGIN_ROOT}/hooks/x.py")
 chk("HSR3. a first line holding \"; Stop: evil.sh (\" is recorded as one entry",
@@ -114,6 +136,9 @@ chk("HSR3. a first line holding \"; Stop: evil.sh (\" is recorded as one entry",
 h = hsr_hooks({"r.sh": "#!/bin/sh\n\"a; Stop: evil.sh (b\" x\n"}, "${CLAUDE_PLUGIN_ROOT}/hooks/r.sh")
 chk("HSR3. a command word holding ';' is recorded with no ';' in its reason, so it cannot start another entry",
     len(h.get("unresolved_hooks") or []) == 1 and ";" not in h["unresolved_hooks"][0].split(" (", 1)[-1], h.get("unresolved_hooks") or h)
+h = hsr_hooks({"e.x": "#!/usr/bin/env -S bash -euo pipefail\necho hi\n"}, "${CLAUDE_PLUGIN_ROOT}/hooks/e.x")
+chk("HSR2. an env shebang keeps the shell's own options in the reason",
+    any("(#!bash -euo pipefail)" in e for e in h.get("unresolved_hooks") or []), h.get("unresolved_hooks") or h)
 for what, name, text, want in (
         ("a Python script", "x.py", "#!/usr/bin/env python3\nprint('hi')\n", "a Python script; neckbeard traces only shell hooks"),
         ("a Node script", "x.js", "#!/usr/bin/env node\nconsole.log(1)\n", "a Node script; neckbeard traces only shell hooks"),

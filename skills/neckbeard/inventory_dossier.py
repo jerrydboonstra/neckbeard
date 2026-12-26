@@ -13,6 +13,7 @@ import inventory_core   # _SKIP_DIRS is set through the module, so the walkers s
 from inventory_core import (
     READ_LIMIT, _Note, _note, _rel, _within, read_json, read_text, rule_item,
 )
+HOOK_NOTE_CAP = 1200   # characters of hook entries in one note; whole entries past it become "and N more" (tools/part1 keeps the same cap)
 from inventory_hooks import (
     inventory_hooks, persistence_keys,
 )
@@ -369,8 +370,8 @@ def add_read_status(dossier):
         base = os.path.dirname(base)   # an import is named from the folder the rule file sits in
     notes = {s: list(private.get(s) or []) for s in READ_SECTIONS}
 
-    def add(section, text, level="partial", *, cause):
-        n = _Note(text)
+    def add(section, text, level="partial", *, cause, cap=400):
+        n = _Note(text, cap)
         n.level = level
         n.cause = cause
         notes[section].append(n)
@@ -403,7 +404,16 @@ def add_read_status(dossier):
             add("hooks", f"{hf}: {m}", cause="target-fault")
         for key in ("unresolved_hooks", "unidentifiable_hooks"):
             if hooks.get(key):
-                add("hooks", f"{hf}: {key.split('_')[0]} hooks: " + "; ".join(hooks[key]), cause="tool-limit")
+                head = f"{hf}: {key.split('_')[0]} hooks: "
+                kept, size = [], 0
+                for e in hooks[key]:
+                    if kept and size + len(e) + 2 > HOOK_NOTE_CAP:
+                        break
+                    kept.append(e)
+                    size += len(e) + 2
+                if len(kept) < len(hooks[key]):
+                    kept.append(f"and {len(hooks[key]) - len(kept)} more")
+                add("hooks", head + "; ".join(kept), cause="tool-limit", cap=len(head) + HOOK_NOTE_CAP + 30)
         if hooks.get("injected_content_note"):
             add("hooks", f"{hf}: {hooks['injected_content_note']}", cause="tool-limit")
         if hooks.get("marketplace_note"):

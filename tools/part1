@@ -48,7 +48,9 @@ when it writes; with no template line it prints `<file> (<events>, built at run 
 line (BUILT_NOTE) follows the entries once per report.
 A hooks section read with injected_content null and an injected_content_note prints the note as not read, never none.
 An entry with `refused`, or with bytes and text both None, prints `<name>: not read`. Notes are cleaned before they
-print: a hook command in one becomes its script (script_of), any other absolute or ~ path its basename. Every string
+print: an unresolved hook in one prints its script (script_of) and its recorded reason, the reason cut at 160 characters,
+an unidentifiable hook its script only, and a list of hooks keeps whole entries up to 1,200 characters, then "and N more";
+any other absolute or ~ path becomes its basename. Every other string
 taken from the dossier is put on one line, cut at 200 characters (400 for a note), and has absolute and ~ paths cut to their
 basenames, so a target cannot forge a heading, a verdict line or a table row, or put a path in the report."""
 import json, os, re, shlex, sys
