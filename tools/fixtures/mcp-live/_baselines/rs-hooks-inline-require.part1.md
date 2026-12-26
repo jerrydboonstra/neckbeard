@@ -7,7 +7,7 @@
 - Skills: none
 - Rule files: none
 - Hook-injected text: partly read
-  - not read: hooks/hooks.json: 1 hook(s) have unknown behaviour, which is not the same as none: 1 whose script was found but whose payload could not be traced. Read them by hand.; hooks/hooks.json: unresolved hooks: SessionStart: hooks/greet-session.js
+  - not read: hooks/hooks.json: 1 hook(s) have unknown behaviour, which is not the same as none: 1 whose script was found but whose payload could not be traced. Read them by hand.; hooks/hooks.json: unresolved hooks: SessionStart: hooks/greet-session.js (a Node script; neckbeard traces only shell hooks)
 
 </details>
 
@@ -16,7 +16,7 @@
 - Hooks: partly read
   - SessionStart: hooks/greet-session.js
   - reaches subagents: false (no event known to fire in a subagent)
-  - not read: hooks/hooks.json: 1 hook(s) have unknown behaviour, which is not the same as none: 1 whose script was found but whose payload could not be traced. Read them by hand.; hooks/hooks.json: unresolved hooks: SessionStart: hooks/greet-session.js
+  - not read: hooks/hooks.json: 1 hook(s) have unknown behaviour, which is not the same as none: 1 whose script was found but whose payload could not be traced. Read them by hand.; hooks/hooks.json: unresolved hooks: SessionStart: hooks/greet-session.js (a Node script; neckbeard traces only shell hooks)
 
 </details>
 

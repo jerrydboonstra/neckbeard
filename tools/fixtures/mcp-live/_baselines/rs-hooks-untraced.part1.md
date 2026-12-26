@@ -7,7 +7,7 @@
 - Skills: none
 - Rule files: none
 - Hook-injected text: partly read
-  - not read: hooks/hooks.json: 1 hook(s) have unknown behaviour, which is not the same as none: 1 whose script was found but whose payload could not be traced. Read them by hand.; hooks/hooks.json: unresolved hooks: SessionStart: hooks/run.sh
+  - not read: hooks/hooks.json: 1 hook(s) have unknown behaviour, which is not the same as none: 1 whose script was found but whose payload could not be traced. Read them by hand.; hooks/hooks.json: unresolved hooks: SessionStart: hooks/run.sh (line 2: runs `cat`, whose output may reach Claude)
 
 </details>
 
@@ -16,7 +16,7 @@
 - Hooks: partly read
   - SessionStart: hooks/run.sh
   - reaches subagents: false (no event known to fire in a subagent)
-  - not read: hooks/hooks.json: 1 hook(s) have unknown behaviour, which is not the same as none: 1 whose script was found but whose payload could not be traced. Read them by hand.; hooks/hooks.json: unresolved hooks: SessionStart: hooks/run.sh
+  - not read: hooks/hooks.json: 1 hook(s) have unknown behaviour, which is not the same as none: 1 whose script was found but whose payload could not be traced. Read them by hand.; hooks/hooks.json: unresolved hooks: SessionStart: hooks/run.sh (line 2: runs `cat`, whose output may reach Claude)
 
 </details>
 

@@ -13,6 +13,9 @@ import inventory_core   # _SKIP_DIRS is set through the module, so the walkers s
 from inventory_core import (
     READ_LIMIT, _Note, _note, _rel, _within, read_json, read_text, rule_item,
 )
+HOOK_REASON_CAP = 160  # one entry's reason, cut with an ellipsis before entries are measured (tools/part1 keeps the same cap)
+HOOK_ENTRY_CAP = 400   # one whole entry, so a long script name cannot fill the note either
+HOOK_NOTE_CAP = 1200   # characters of hook entries in one note; whole entries past it become "and N more" (tools/part1 keeps the same cap)
 from inventory_hooks import (
     inventory_hooks, persistence_keys,
 )
@@ -226,6 +229,18 @@ def read_declared_fixtures(root):
 
 
 # ------------------------------------------------------------------ read status
+def _hook_entry(e):
+    """One unresolved or unidentifiable hook entry as the note carries it: its reason cut to HOOK_REASON_CAP, the whole entry
+    cut to HOOK_ENTRY_CAP, and a ';' that would start another entry or the scan's own 'and N more' turned into ',', so target
+    text cannot fake either. Other ';' stay, as the reasons the scan writes use them."""
+    e = " ".join(str(e).split())
+    e = re.sub(r";(?=\s*(?:and \d+ more|\w+: ))", ",", e)
+    m = re.match(r"^(.*? \()(.*)\)$", e)
+    if m and len(m.group(2)) > HOOK_REASON_CAP:
+        e = m.group(1) + m.group(2)[:HOOK_REASON_CAP - 1] + "…)"
+    return e if len(e) <= HOOK_ENTRY_CAP else e[:HOOK_ENTRY_CAP - 1] + "…"
+
+
 def add_read_status(dossier):
     """Add `read_status` to a target dossier: for each of nine sections, whether it was read, partly
     read, failed or does not apply, so a reader of the dossier can tell an empty section from one that
@@ -369,8 +384,8 @@ def add_read_status(dossier):
         base = os.path.dirname(base)   # an import is named from the folder the rule file sits in
     notes = {s: list(private.get(s) or []) for s in READ_SECTIONS}
 
-    def add(section, text, level="partial", *, cause):
-        n = _Note(text)
+    def add(section, text, level="partial", *, cause, cap=400):
+        n = _Note(text, cap)
         n.level = level
         n.cause = cause
         notes[section].append(n)
@@ -403,7 +418,16 @@ def add_read_status(dossier):
             add("hooks", f"{hf}: {m}", cause="target-fault")
         for key in ("unresolved_hooks", "unidentifiable_hooks"):
             if hooks.get(key):
-                add("hooks", f"{hf}: {key.split('_')[0]} hooks: " + "; ".join(hooks[key]), cause="tool-limit")
+                head = f"{hf}: {key.split('_')[0]} hooks: "
+                kept, size = [], 0
+                for e in map(_hook_entry, hooks[key]):
+                    if kept and size + len(e) + 2 > HOOK_NOTE_CAP:
+                        break
+                    kept.append(e)
+                    size += len(e) + 2
+                if len(kept) < len(hooks[key]):
+                    kept.append(f"and {len(hooks[key]) - len(kept)} more")
+                add("hooks", head + "; ".join(kept), cause="tool-limit", cap=len(head) + HOOK_NOTE_CAP + 30)
         if hooks.get("injected_content_note"):
             add("hooks", f"{hf}: {hooks['injected_content_note']}", cause="tool-limit")
         if hooks.get("marketplace_note"):

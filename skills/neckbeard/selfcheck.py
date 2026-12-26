@@ -511,7 +511,7 @@ code, d = run_cli(dflt)
 h = (d or {}).get("target", {}).get("hooks", {})
 chk("a hook run as ${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT}}/bin/meow is found, its payload untraced",
     (code, h.get("unidentifiable_hooks"), h.get("unresolved_hooks")),
-    (0, None, ["SessionEnd: bin/meow"]))
+    (0, None, ["SessionEnd: bin/meow (a Python script; neckbeard traces only shell hooks)"]))
 # Through _identify_hook_script, the call site, so these fail (None, not a crash)
 # on a tool that does not expand the form. Each names a real file in the target.
 ident = lambda c, r=dflt: (lambda p: p and os.path.relpath(p, r))(

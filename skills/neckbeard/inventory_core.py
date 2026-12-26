@@ -56,14 +56,14 @@ class _Note(str):
     """One line of a section's read_status notes, "<path relative to the target>: <reason>".
     `level` says how much of the section the line costs: "failed" (the section could not be
     read), "entry" (one entry of it was not read) or "partial" (part of it was left unread,
-    a cap for one). A note can carry text from the target, so it is one line of at most 400
-    characters whatever the target wrote."""
+    a cap for one). A note can carry text from the target, so it is one line of at most `cap`
+    (400, or what the caller names for a list of hooks) characters whatever the target wrote."""
     level = "partial"
     from_scan = False   # set on a note the tree walk of hooks_outside_manifest or inventory_persistence added (declared fixtures)
     cause = None   # "tool-limit" (neckbeard's limit) or "target-fault" (the plugin's), set by _note and add
 
-    def __new__(cls, text):
-        return super().__new__(cls, " ".join(str(text).split())[:400])
+    def __new__(cls, text, cap=400):
+        return super().__new__(cls, " ".join(str(text).split())[:cap])
 
 
 def _note(notes, text, level="partial", *, cause):
