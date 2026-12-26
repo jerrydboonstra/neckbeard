@@ -306,5 +306,32 @@ for _name, _s in {"every branch exits, nothing after esac": "#!/bin/sh\ncase $x 
     check(f"CS6. {_name}: the exit status is not known", *stopped(_s, None, extra=_END))
 check("CS6. a branch that exits before a last top-level exit 0 traces", *traced(sh("case $x in\na) exit 1 ;;\nesac\necho hi"), ["hi"]))
 
+for _name, _s in [("2> spaced", "command -v x >/dev/null 2> /dev/null"), ("a NAME starting with -", "command -v -p >/dev/null"),
+                  (">/dev/nullx", "command -v x >/dev/nullx"), ("2>/dev/nullx", "command -v x >/dev/null 2>/dev/nullx")]:
+    check(f"CV4. command -v with {_name} stops at line 2", *stopped(sh(_s), 2))
+for _name, _b in {"while, after ;": "while true; command -v x >/dev/null; do\n:\ndone",
+                  "while, on the next line": "while true\ncommand -v x >/dev/null\ndo\n:\ndone",
+                  "elif, after ;": "if true; then\n:\nelif true; command -v x >/dev/null; then\n:\nfi",
+                  "while, after a whole if": "while if true; then :; fi; command -v x >/dev/null; do\n:\ndone",
+                  "if inside a while condition": "while if command -v x >/dev/null; then :; fi; do\n:\ndone"}.items():
+    check(f"CV5. command -v in a longer condition ({_name}) stops", *stopped(sh(_b), 2 + _b[:_b.index("command")].count("\n")))
+check("CV6. after elif's then, command -v traces", *traced(sh("if false; then\n:\nelif true; then command -v x >/dev/null; echo hi; fi"), ["hi"]))
+check("CV6. command -v last in a one-line subshell keeps the earlier line", *traced(sh("(echo a; command -v x >/dev/null 2>&1)"), ["a"]))
+
+for _name, _b, _line in [
+    ("&& with nothing after it", branch(body="true &&"), 3), ("|| with nothing after it", branch(body="true ||"), 3),
+    (";; twice", branch(end=";; ;;"), 3), (";; twice on two lines", branch(end=";;\n;;"), 4),
+    ("; as the whole branch", branch(body=";"), 3), ("; on its own line as the whole branch", "case $x in\na)\n;\n;;\nesac", 4),
+    ("&& as the whole branch", branch(body="&&"), 3), ("; before the first statement", "case $x in\na)\n; echo hi ;;\nesac", 4),
+    ("; before the next pattern", "case $x in\na) : ;; ; b) : ;;\nesac", 3), ("; after in", "case $x in; a) echo hi ;; esac", 2),
+    ("a ) after a command", branch(body="echo hi )"), 3), ("the pattern a b", branch(pattern="a b"), 3),
+    ("the pattern >f", branch(pattern=">f"), 3), ("the pattern esac", branch(pattern="esac"), 3)]:
+    check(f"CS7. {_name}: stops at line {_line}", *stopped(sh(_b), _line))
+for _kw in ("if", "do", "{"):
+    check(f"CS8. the pattern {_kw!r} opens no group", *traced(sh(branch(pattern=_kw)), ["hi"]))
+for _end in (";;", ";&", ";;&"):
+    check(f"CS9. a $(...) holding {_end} that reads a file still counts as reading it",
+          *stopped(sh(f'echo "$(true {_end} cat f)"'), 2, extra="read from a file"))
+
 print(f"test_hook_echo: {'all passed' if not failures else str(len(failures)) + ' failed'}")
 sys.exit(1 if failures else 0)
