@@ -232,20 +232,52 @@ def _command_is_script_alone(cmd, plugin_root):
     return len(toks) == 1 and not re.search(r"[;&|<>`$()]", toks[0].replace(mark, ""))
 
 
+_LANG_BY_NAME = (("python", "a Python script"), ("node", "a Node script"), ("ruby", "a Ruby script"), ("perl", "a Perl script"))
+_LANG_BY_EXT = {".py": "a Python script", ".js": "a Node script", ".mjs": "a Node script", ".cjs": "a Node script",
+                ".rb": "a Ruby script", ".pl": "a Perl script"}
+_SHELL_NAMES = {"sh", "bash", "dash", "zsh", "ksh", "ash"}
+
+
+def _not_traced_reason(script, first):
+    """Why a hook script that is not traced at all was not: its first line (shebang) decides, then its extension. The words
+    can hold the target's text, so a ';' (the note's separator) is turned into ',' before it is recorded."""
+    if first.startswith("#!"):
+        parts = first[2:].split()
+        prog = os.path.basename(parts[0]) if parts else ""
+        rest = parts[1:]
+        if prog == "env":
+            rest = [t for t in rest if not t.startswith("-") and "=" not in t]
+            prog, rest = (os.path.basename(rest[0]), rest[1:]) if rest else ("", [])
+        for name, words in _LANG_BY_NAME:
+            if prog.startswith(name) or (name == "node" and prog == "nodejs"):
+                return f"{words}; neckbeard traces only shell hooks"
+        if prog in _SHELL_NAMES:
+            line = ("#!" + prog + (" " + " ".join(rest) if rest else "")).replace(";", ",")
+            return (f"a shell script whose first line ({line}) the trace does not take "
+                    "(it takes sh or bash with no options, by its usual path)")
+        return "not a shell script"
+    ext = os.path.splitext(script)[1]
+    if ext in _LANG_BY_EXT:
+        return f"{_LANG_BY_EXT[ext]}; neckbeard traces only shell hooks"
+    if ext in (".bash", ".zsh"):
+        return f"a shell script (by its {ext} name) the trace does not take (it takes sh or bash with no options, by its usual path)"
+    return "its language could not be told"
+
+
 def _shell_trace(script, cmd, plugin_root):
     """(trace, detail) for a shell hook script resolve_injected_text found no file in. trace is hook_shell's answer when
     every statement passed, else None; detail is what to add to the unresolved note (None when the script is not a shell
     script, so the note stays as it was)."""
     text = read_text(script, limit=20_000) or ""
     if not (script.endswith(".sh") or SHELL_SHEBANG_RE.match(text.split("\n", 1)[0].strip())):
-        return None, None
+        return None, _not_traced_reason(script, text.split("\n", 1)[0].strip())
     if not _command_is_script_alone(cmd, plugin_root):
         return None, "the hook command runs more than the script"
     if os.path.getsize(script) > 20_000:
         return None, "line 1: longer than the 20000-byte read cap, so not traced"
     r = trace_shell_hook(text)
     if "stop" in r:
-        return None, f"line {r['stop'][0]}: {r['stop'][1]}"
+        return None, f"line {r['stop'][0]}: {r['stop'][1]}".replace(";", ",")
     return r, None
 
 

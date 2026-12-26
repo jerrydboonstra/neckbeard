@@ -216,18 +216,41 @@ def script_of(command, root=""):
     return tok
 
 
+NOTE_CAP = 1200      # characters of hook entries in one note; whole entries are dropped from the end past it
+REASON_CAP = 160     # one entry's reason, cut with an ellipsis
+
+
 def clean_note(note, root=""):
-    """A read_status note as printed: hook commands in an unidentifiable or unresolved list reduced to their script,
-    then the target path dropped and every other absolute path cut to its basename."""
-    m = re.match(r"^(.*?\b(?:unidentifiable|unresolved) hooks: )(.*)$", str(note), re.S)
+    """A read_status note as printed: hook commands in an unidentifiable list reduced to their script; an unresolved hook
+    printed as its script and the reason the scan recorded (`script (reason)`), the reason cleaned like other target text and
+    cut to REASON_CAP; the entries cut, whole, at NOTE_CAP with `and N more`; then the target path dropped and every other
+    absolute path cut to its basename."""
+    m = re.match(r"^(.*?\b(unidentifiable|unresolved) hooks: )(.*)$", str(note), re.S)
+    cap = 400
     if m:
-        items = re.split(r"; (?=\w+: )", m.group(2))
+        items = re.split(r"; (?=\w+: )", m.group(3))
         fixed = []
         for it in items:
             e = re.match(r"^(\w+): (.*)$", it, re.S)
-            fixed.append(f"{e.group(1)}: {script_of(e.group(2), root)}" if e else "<unparsed command>")
-        note = m.group(1) + "; ".join(fixed)
-    return safe(note, root, 400)
+            if not e:
+                fixed.append("<unparsed command>")
+                continue
+            r = re.match(r"^(\S+?) \((.*)\)$", e.group(2), re.S) if m.group(2) == "unresolved" else None
+            if r:
+                fixed.append(f"{e.group(1)}: {script_of(r.group(1), root)} ({safe(r.group(2), root, REASON_CAP)})")
+            else:
+                fixed.append(f"{e.group(1)}: {script_of(e.group(2), root)}")
+        kept, size = [], 0
+        for f in fixed:
+            if kept and size + len(f) + 2 > NOTE_CAP:
+                break
+            kept.append(f)
+            size += len(f) + 2
+        if len(kept) < len(fixed):
+            kept.append(f"and {len(fixed) - len(kept)} more")
+        note = m.group(1) + "; ".join(kept)
+        cap = len(m.group(1)) + NOTE_CAP + 40
+    return safe(note, root, cap)
 
 
 def many(count, noun):
