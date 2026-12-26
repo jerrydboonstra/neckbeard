@@ -425,6 +425,14 @@ def trace_shell_hook(text):
         return {"stop": (1, "could not be read by the trace")}
 
 
+class _Break(str):
+    """A statement break (;, &&, ||) that knows its own line, for a stop that names the line that broke the shape."""
+    def __new__(cls, text, line):
+        b = super().__new__(cls, text)
+        b.line = line
+        return b
+
+
 def _statements(toks):
     """[([token, ...], break before it)] split at statement breaks; a ( or ) is its own token and a case terminator (;; ;& ;;&)
     is its own statement."""
@@ -433,10 +441,10 @@ def _statements(toks):
         if kind == ";":
             if cur:
                 out.append((cur, prev))
-                cur, prev = [], text
+                cur, prev = [], _Break(text, line)
             elif text != "\n":
                 if not (text == ";" and prev in ("&&", "||") and out and [t for _, t, _ in out[-1][0]] == ["esac"]):
-                    prev = text   # `esac && ;` keeps its &&, so the check on what follows esac sees it
+                    prev = _Break(text, line)   # `esac && ;` keeps its &&, so the check on what follows esac sees it
         elif kind == ";;":
             if cur:
                 out.append((cur, prev))
@@ -468,7 +476,7 @@ def _trace(text):
     template, writes, at_least = [], [], False
     file_vars = set()
     frames = []          # open groups: (word, len(template) at open, line)
-    conds = []           # the if, elif, while and until conditions still being read
+    conds = []           # (keyword, len(frames)) of the if, elif, while and until conditions still being read
     case_line, in_branch, branches, empty = None, False, 0, False   # the top-level case being read
     last = None          # (line, ok) of the latest statement that is not a bare keyword
     stmts = _statements(tokens(text))
@@ -493,7 +501,7 @@ def _trace(text):
             if stmt[0][1] != ";;":
                 bad_case(line, "lets one case branch fall through to the next")
             if after in ("&&", "||") or (empty and after != "\n"):
-                bad_case(line, "has a case branch that is a syntax error, which prints the line")
+                bad_case(getattr(after, "line", line), "has a case branch that is a syntax error, which prints the line")
             in_branch = False
             continue
         words = []
@@ -521,7 +529,7 @@ def _trace(text):
                 raise Stop(line, "redirects a case or adds words after its esac")
         if case_line is not None:
             if not in_branch:
-                if len(words) < 2 or words[1] != ")" or not CASE_PATTERN_RE.fullmatch(words[0]):
+                if len(words) < 2 or words[1] != ")" or words[0] == "esac" or not CASE_PATTERN_RE.fullmatch(words[0]):
                     bad_case(line, "has a case pattern that is not one plain word")
                 in_branch, empty, branches = True, True, branches + 1
                 words = words[2:]
@@ -543,8 +551,10 @@ def _trace(text):
             if words[0] in OPEN_WORDS:
                 frames.append((words[0], len(template), line))
             if words[0] in ("if", "elif", "while", "until"):
-                conds.append(words[0])
+                conds.append((words[0], len(frames)))
             elif words[0] in ("then", "do") and conds:
+                if (words[0] == "then") != (conds[-1][0] in ("if", "elif")):
+                    raise Stop(line, "has a then or do that does not match the if, elif, while or until before it, which is a syntax error that prints the line")
                 conds.pop()
             words = words[1:]
         for w in words:
@@ -568,7 +578,7 @@ def _trace(text):
             _close(frames, words, redirs, template, line)
             continue
         head = words[0]
-        if head in ("fi", "done") and conds:
+        if head in ("fi", "done") and conds and conds[-1][1] == len(frames):   # the frame this closes still has its condition open
             raise Stop(line, "has an if or a loop with no then or do, which is a syntax error that prints the line")
         if head in CLOSE_WORDS and len(words) == 1:
             _close_frame(head, frames, redirs, template, writes, line)
@@ -596,7 +606,7 @@ def _trace(text):
         elif head == "command":
             if not _command_v(raw):
                 raise Stop(line, "runs `command`, whose output may reach Claude")
-            if any(c != "if" for c in conds):
+            if any(c != "if" for c, _ in conds):
                 raise Stop(line, "uses command -v in an elif, while or until condition")
             redirs = []   # both are discarded, as the shape says
         elif head in ("exit", "return"):
