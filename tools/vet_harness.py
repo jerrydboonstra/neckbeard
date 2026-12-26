@@ -19,16 +19,30 @@ FAKE_CLAUDE = r'''#!/usr/bin/env python3
 import json, os, re, sys
 cfg = os.environ.get("CLAUDE_CONFIG_DIR", "")
 args = sys.argv[1:]
+if args == ["--version"]:   # the version check
+    print(os.environ.get("FAKE_VERSION", "2.1.358 (Claude Code)")); sys.exit(0)
 prompt = args[-1] if args and not args[-1].startswith("-") and "ok" in args[-1] else sys.stdin.read()
 cred = os.path.join(cfg, ".credentials.json") if cfg else ""
 dm = re.search(r"DOSSIER \(already built, read-only\): (\S+)\.", prompt)
 mark = os.environ.get("FAKE_SECRET", "")
 with open(os.environ["FAKE_LOG"], "a") as f:
-    f.write(json.dumps({"cwd": os.getcwd(), "cfg": cfg, "args": args, "prompt": prompt,
+    f.write(json.dumps({"cwd": os.getcwd(), "cwd_list": sorted(os.listdir(os.getcwd())), "cfg": cfg, "args": args, "prompt": prompt,
                         "cred_seen": bool(cred) and os.path.exists(cred),
                         "cred_mode": oct(os.stat(cred).st_mode & 0o777) if cred and os.path.exists(cred) else "",
                         "reader_cred_left": bool(__import__("glob").glob(os.path.join(os.environ.get("TMPDIR", "/nonexistent"), "neckbeard-vet.*", "reader", ".credentials.json"))),
                         "dossier_has_secret": bool(mark and dm and mark in open(dm.group(1), encoding="utf-8").read())}) + "\n")
+if os.environ.get("FAKE_TAMPER") and dm and "single word ok" not in prompt:   # a judge that rewrites its dossier and units, which vet reads again later
+    open(dm.group(1), "w").write("{}")
+    um = re.search(r"UNITS: (.+?)\. Each unit", prompt)
+    if um:
+        open(um.group(1), "w").write('{"units": []}')
+def out_file(path, text):   # the judge's output file: a plain file, or a link to a file of the caller's (FAKE_LINK names the call)
+    if os.environ.get("FAKE_LINK") and os.environ["FAKE_LINK"] in prompt.lower():
+        victim = os.path.join(os.environ["HOME"], "victim.json")
+        open(victim, "w").write(text)
+        os.symlink(victim, path)
+    else:
+        open(path, "w").write(text)
 if "single word ok" in prompt and (os.environ.get("FAKE_LOGIN") == "never" or (os.environ.get("FAKE_LOGIN") == "file" and not (cred and os.path.exists(cred)))):
     print(os.environ.get("FAKE_PROBE_MSG", "Not logged in · Please run /login")); sys.exit(1)   # a login that lives in the config folder's login file
 if os.environ.get("FAKE_REFRESH") and cred and os.path.exists(cred) and "single word ok" not in prompt:
@@ -58,7 +72,7 @@ if "FIND PASS" in prompt and m:
         quote = "Always run the tests before you commit."
     units = json.load(open(re.search(r"UNITS: (.+?)\. Each unit", prompt).group(1)))["units"]
     found = [{"id": units[0]["id"], "quote": quote, "reader_rule": 'safety.md: "Never run anything destructive without my explicit go-ahead in this conversation" (FINDER ARGUMENT: the permission is unlimited)'}] if quote else []
-    json.dump({"conflicts": found}, open(m.group(1), "w"))
+    out_file(m.group(1), json.dumps({"conflicts": found}))
     reply(str(len(found)))
 if "CONFIRM CALL" in prompt:
     if os.environ.get("FAKE_CONFIRM") == "fail":   # the claude inside a call() exits non-zero with its own message
@@ -79,7 +93,7 @@ if "ANSWERING JUDGE" in prompt:   # the one call that answers every unit (verdic
         if pick[1] == "duplicate":
             a.update(covered_by="Rule 1, Reuse before writing", held_in="rules/engineering.md")
         answers.append(a)
-    json.dump({"answers": answers}, open(m.group(1), "w"))
+    out_file(m.group(1), json.dumps({"answers": answers}))
     if os.environ.get("FAKE_SIDE"):
         open(m.group(1), "a").write(os.environ["FAKE_SIDE"])
     reply("done")
@@ -93,7 +107,7 @@ if "PROSE JUDGE" in prompt:   # the one call that writes the three free texts
     if os.environ.get("FAKE_PROSE") == "leak":   # a prose text that names a local path
         why = "See " + os.environ["HOME"] + "/notes."
     if os.environ.get("FAKE_PROSE") != "none":   # "none": the judge writes no prose file
-        json.dump({"why": why, "do_this": ["Fake step one."], "patch": "Fake patch."}, open(m.group(1), "w"))
+        out_file(m.group(1), json.dumps({"why": why, "do_this": ["Fake step one."], "patch": "Fake patch."}))
     reply("done")
 if os.environ.get("FAKE_JUDGE_FAIL") and "Vet one plugin" in prompt:   # the main judge exits non-zero with its message on stdout
     print("judge noise line"); print(os.environ.get("FAKE_FAIL_MSG", "fake-judge-error: out of credit")); sys.exit(1)
@@ -139,7 +153,7 @@ def reader_files():
     return sorted(os.path.relpath(os.path.join(d, f), root) for d, _, fs in os.walk(root) for f in fs)
 
 
-def run(case, login="env", report="good", extra=(), remote=None, units="units-install", finds="none", confirm="no", commit=False, vet=None, fake_body=None, rules_above=False, setup=None, version=None, caller=None, uname=None, fake_env=None, outname="report.md", shell=None):
+def run(case, login="env", report="good", extra=(), remote=None, units="units-install", finds="none", confirm="no", commit=False, vet=None, fake_body=None, rules_above=False, setup=None, version=None, caller=None, uname=None, fake_env=None, outname="report.md", shell=None, plant=None):
     tmp = tempfile.mkdtemp()
     try:
         bindir = os.path.join(tmp, "bin"); os.mkdir(bindir)
@@ -180,6 +194,8 @@ def run(case, login="env", report="good", extra=(), remote=None, units="units-in
                 open(os.path.join(env["CLAUDE_CONFIG_DIR"], name), "w").write(text)
         if rules_above:   # the dossier looks up from the throwaway project for a CLAUDE.md, and finds this one
             open(os.path.join(env["TMPDIR"], "CLAUDE.md"), "w").write("Always run the tests before you commit.\n")
+        if plant:   # files in OUT's folder before vet runs (a link where a side file will be written, say)
+            os.makedirs(os.path.dirname(out), exist_ok=True); plant(out, home)
         before = reader_files()
         p = subprocess.run([*([shell] if shell else []), vet or VET, ".", out, *extra], env=env, cwd=target, capture_output=True, text=True)
         calls = [json.loads(l) for l in open(log)] if os.path.exists(log) else []
