@@ -2,9 +2,7 @@
 
 # neckbeard
 
-[![CI](https://github.com/jerrydboonstra/neckbeard/actions/workflows/self-check.yml/badge.svg?branch=release/v2.0.7)](https://github.com/jerrydboonstra/neckbeard/actions/workflows/self-check.yml) [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![release](https://img.shields.io/github/v/release/jerrydboonstra/neckbeard)](https://github.com/jerrydboonstra/neckbeard/releases/latest) [![CodeQL](https://github.com/jerrydboonstra/neckbeard/actions/workflows/codeql.yml/badge.svg?branch=release/v2.0.7)](https://github.com/jerrydboonstra/neckbeard/actions/workflows/codeql.yml) [![neckbeard report](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fjerrydboonstra%2Fneckbeard%2FHEAD%2Fdocs%2Fneckbeard-badge.json)](docs/neckbeard-report.md)
-
-What changed in each release: [CHANGELOG.md](./CHANGELOG.md), newest first.
+[![release](https://img.shields.io/github/v/release/jerrydboonstra/neckbeard)](https://github.com/jerrydboonstra/neckbeard/releases/latest) [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![CI](https://github.com/jerrydboonstra/neckbeard/actions/workflows/self-check.yml/badge.svg?branch=release/v2.0.7)](https://github.com/jerrydboonstra/neckbeard/actions/workflows/self-check.yml) [![CodeQL](https://github.com/jerrydboonstra/neckbeard/actions/workflows/codeql.yml/badge.svg?branch=release/v2.0.7)](https://github.com/jerrydboonstra/neckbeard/actions/workflows/codeql.yml) [![neckbeard report](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fjerrydboonstra%2Fneckbeard%2FHEAD%2Fdocs%2Fneckbeard-badge.json)](docs/neckbeard-report.md)
 
 > **I read the whole thing. You’re welcome.**
 >
@@ -12,7 +10,7 @@ What changed in each release: [CHANGELOG.md](./CHANGELOG.md), newest first.
 
 Before you install a plugin into Claude Code, neckbeard reads it and lists what it would add to every session. It can also check the plugin's rules against yours. It changes nothing.
 
-- **Facts report:** the hooks a plugin has, the text it injects, the sessions and subagents it reaches, and the files it may write outside your project. It says which parts it could not read.
+- **Facts report:** the hooks a plugin has, the text it injects, the sessions and subagents it reaches, and the files it may write outside your project. It says which parts it could not read, and ends its first section with a prompt you can paste to check the plugin against your own rules.
 - **Fit report:** each rule the plugin carries, compared with the rules you already run: which duplicate one of yours, which contradict one, and which are new. It needs your own rules.
 
 What a hook, a subagent and the other report terms mean: [docs/report-terms.md](docs/report-terms.md).
@@ -54,7 +52,7 @@ The `.` is the plugin's folder, so this reads neckbeard itself. Give another plu
 
 The report opens with a title, a header line (date, the plugin's version and commit or release tag, and the neckbeard version that made it) and a contents list. Then come three layers:
 
-- **How it affects everyone** (in a published `--facts` report) or **How it affects you** (in a report that judges the plugin against your rules): five rows (cost, reach, leaves state, live surface and read completeness). A published report then adds its own "How it affects you": a prompt and shell lines that vet the plugin against the reader's rules.
+- **How it affects everyone:** five rows (cost, reach, leaves state, live surface and read completeness). Under them, **How it affects you** gives you a prompt, and the same thing as shell lines, to check the plugin against your own rules. A fit report has already done that, so its five rows sit under "How it affects you".
 - **What it adds:** one card each for the text it injects, hooks, subagents and commands, the state it may leave, what it reaches outside the session, and its source. Each card says whether neckbeard read it in full, read it in part, or left something unread. "State it may leave" shows the colour of the leaves state row instead, and says in words when it was not read in full.
 - **Where it takes a position:** the topics its instruction files and hook templates take a position on, from a fixed list, with no judgement.
 
@@ -83,7 +81,7 @@ Here is neckbeard's own report, cut down to its summary rows and one line per ca
 
 How to publish your plugin's report and its badge, and how a repo declares test fixtures: [docs/publish-your-report.md](docs/publish-your-report.md#declared-fixtures).
 
-A fit verdict needs the rules you already run, so a facts report gives none. To get one, point neckbeard at your own rules with `--reader DIR` (a folder of rules standing in for yours), or ask Claude to "vet this plugin" with the skill installed (see below).
+A fit verdict needs the rules you already run, so a facts report gives none. To get one, paste the prompt from the report's "How it affects you" into Claude Code, point neckbeard at your own rules with `--reader DIR` (a folder of rules standing in for yours), or ask Claude to "vet this plugin" with the skill installed (see below).
 
 [docs/report-terms.md](docs/report-terms.md) defines the words in the report (**Injects**, **Hook-injected text**, **Writes**, **MCP servers**).
 
@@ -98,6 +96,7 @@ Building a plugin of your own? **[PLUGIN-GUIDE.md](PLUGIN-GUIDE.md)** lists what
 - **`claude -p`:** without `--facts`, `tools/vet` judges in separate Claude sessions and sends the target's text and the reader's rules to Claude on your account.
   - **Reach:** each session runs in an empty folder of its own, with copies of the files it needs. It can use only the Read and Write tools inside that folder, and the session that confirms a conflict has no tools.
   - **Settings:** it loads none of your settings files or MCP servers ([SECURITY.md](SECURITY.md)).
+  - **Version:** these sessions need Claude Code 2.1.358 or later, and `tools/vet` says so if yours is older. A `--facts` report needs no Claude Code.
   - **Login:** on Linux it may copy your login file into a throwaway folder for the run.
 - **Files:** `tools/vet` writes the report and its JSON files beside it, replacing those from an earlier run. The skill writes the evaluation and its working files.
 - **The installed skill:** it runs `inventory.py` with `python3` in your session. From a plugin install it may also run `tools/rule-units`, and `tools/vet` on answers your session wrote, which calls no model. It registers no hooks, so it runs only when the skill is used.
