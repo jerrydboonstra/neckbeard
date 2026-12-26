@@ -435,7 +435,8 @@ def _statements(toks):
                 out.append((cur, prev))
                 cur, prev = [], text
             elif text != "\n":
-                prev = text
+                if not (text == ";" and prev in ("&&", "||") and out and [t for _, t, _ in out[-1][0]] == ["esac"]):
+                    prev = text   # `esac && ;` keeps its &&, so the check on what follows esac sees it
         elif kind == ";;":
             if cur:
                 out.append((cur, prev))
@@ -481,6 +482,8 @@ def _trace(text):
         line = stmt[0][2]
         kinds = {k for k, _, _ in stmt}
         if "|" in kinds:
+            if case_line is not None and not in_branch:
+                bad_case(line, "has a case pattern that is not one plain word")   # a|b) is two patterns, not a pipe
             raise Stop(line, "uses a pipe, whose output may reach Claude")
         if "&" in kinds:
             raise Stop(line, "runs a command in the background")
@@ -527,6 +530,9 @@ def _trace(text):
             elif after != "\n" and empty:
                 bad_case(line, "has a case branch that is a syntax error, which prints the line")
             empty = False
+            bangs = next((i for i, w in enumerate(words) if w != "!"), len(words))
+            if bangs > 1 or bangs == len(words):   # a bare ! or a doubled ! is a syntax error in bash or dash, which prints the line
+                bad_case(line, "has a ! with no command after it, or a doubled !")
             first = next((w for w in words if w != "!"), "")
             if first == "esac":
                 bad_case(line, "has a last case branch that does not end with its terminator before esac")
