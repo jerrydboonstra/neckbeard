@@ -149,10 +149,10 @@ def scan_report(files, commands):
 
 # one long reason first, 39 plain hooks after: the long one is cut to 160 and the others still print
 files = {f"h{i:02d}.sh": "#!/bin/sh\ncat\n" for i in range(1, 40)}
-for what, first in (("a redirect target", "#!/bin/sh\necho a >&" + "x" * 1500 + "\n"), ("a mkdir flag", "#!/bin/sh\nmkdir -- " + "y" * 1500 + "\n")):
+for what, first in (("a redirect target", "#!/bin/sh\necho a >&" + "x" * 1500 + "\n"), ("a mkdir flag", "#!/bin/sh\nmkdir --" + "y" * 1500 + "\n")):
     files["h00.sh"] = first
     ls = scan_report(files, [f"${{CLAUDE_PLUGIN_ROOT}}/hooks/h{i:02d}.sh" for i in range(40)])
-    ln = " ".join(ls)
+    ln = next((l for l in ls if "unresolved hooks:" in l), "")
     first_entry = re.search(r"Stop: hooks/h00\.sh \((.*?)\)(?:; Stop: |; and \d+ more)", ln)
     more = re.search(r"; and (\d+) more", ln)
     shown = len(re.findall(r"Stop: hooks/h\d\d\.sh", ln))
