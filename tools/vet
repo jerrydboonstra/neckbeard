@@ -604,7 +604,7 @@ call() {
   if [ "${1:-}" = -- ]; then shift; outname=${1%%:*} dest=${1#*:}; fi
   rm -f "${pf%.md}.failed"
   d=$(mktemp -d "$work/call.XXXXXX") && d=$(cd "$d" && pwd -P) || return 1
-  for c in ${ins[@]+"${ins[@]}"}; do cp "${c%:*}" "$d/${c##*:}" || return 1; done
+  for c in ${ins[@]+"${ins[@]}"}; do cp "${c%:*}" "$d/${c##*:}" || { echo "vet: could not copy ${c##*:} for a judge" >>"$work/bad-output"; return 1; }; done
   local prompt; prompt=$(cat "$pf"); prompt=${prompt//@DIR@/$d}
   (cd "$d" && ${ucfg[@]+"${ucfg[@]}"} claude -p --model "$model" ${limits[@]+"${limits[@]}"} --tools "$tools" --output-format json <<<"$prompt") >"$pf.json"
   rc=$?

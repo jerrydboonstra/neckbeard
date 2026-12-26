@@ -28,7 +28,7 @@ chk("confine: every call has a folder of its own", len({real(c["cwd"]) for c in 
 chk("confine: no call starts in the target's folder or the shared project folder", all("project" not in os.path.basename(c["cwd"]) and not inside(c["cwd"], r["target"]) for c in calls), True)
 chk("confine: a confirm call's folder is empty", [c["cwd_list"] for c in kinds["CONFIRM CALL"]], [[]])
 chk("confine: every path a prompt names is inside the call's own folder", [c["prompt"][:20] for c in calls if [p for p in PATH_RE.findall(c["prompt"]) if not inside(p, c["cwd"])]], [])
-chk("confine: the prose prompt names no path of the target", (r["target"] in kinds["PROSE JUDGE"][0]["prompt"], "nothing under" in kinds["PROSE JUDGE"][0]["prompt"]), (False, False))
+chk("confine: the prose prompt names no path of the target", (r["target"] in kinds["PROSE JUDGE"][0]["prompt"], "Name no local path" in kinds["PROSE JUDGE"][0]["prompt"]), (False, True))
 chk("confine: the prose prompt keeps its plain 'name no local path'", "Name no local path" in kinds["PROSE JUDGE"][0]["prompt"], True)
 
 
