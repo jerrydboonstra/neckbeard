@@ -223,6 +223,8 @@ check("GR5. (echo a; mkdir d >/dev/null) lists a", *traced(group("(echo a; mkdir
 _h, _ = shell_hook(group("(echo a; >&2)"))
 check("GR6. (echo a; >&2) keeps a or stops the trace",
       bool(_h.get("unresolved_hooks")) or (built_entry(_h) or {}).get("template") == ["a"], repr((_h.get("unresolved_hooks"), built_entry(_h))))
+for _s in ("( echo a ) b", "(echo a) }"):
+    check(f"GR7. {_s}: words after the ) stop the trace", *stopped(group(_s), 2))
 
 print(f"test_hook_echo: {'all passed' if not failures else str(len(failures)) + ' failed'}")
 sys.exit(1 if failures else 0)
