@@ -63,7 +63,7 @@ def run(report, *args):
         return r, doc.read_text()
 
 
-# The 2.0 layout (report-assembly-2-0): the report opens with the "How it affects you" summary table, the facts are cards under
+# The 2.0 layout (report-assembly-2-0): the report opens with the summary table ("How it affects everyone" in a facts report, "How it affects you" in a fit one), the facts are cards under
 # "What it adds", and a fit report's verdict is a strip inside the first layer. A report in the old layout is refused.
 SUMMARY = """| | Row | In short |
 |---|---|---|
@@ -165,6 +165,7 @@ check("2.0 facts: the card bodies, the colour-rules card, the footer, the positi
 check("2.0 facts: a card's name and gist are unescaped too", "\n> - 🟢 **R&D <tools>** · a & b\n" in text, text)
 check("2.0 facts: no line is quoted twice", len([l for l in text.splitlines() if l.startswith("> - ")]) == 3, text)
 
+check("the two-heading fixture really holds both headings", EVERYONE_FACTS.count("\n## How it affects everyone\n") == 1 and EVERYONE_FACTS.count("\n## How it affects you\n") == 1, EVERYONE_FACTS)
 # each kind's whole excerpt
 TABLE = [l for l in SUMMARY.splitlines() if l.startswith("|")]
 QUOTE = ["# \U0001F50D demo{tail}", "", "`2026-11-15` · [a/demo](https://github.com/a/demo) 1.2.3 @ `abc1234` · made by neckbeard 2.0.0", "", *TABLE, "",

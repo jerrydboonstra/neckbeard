@@ -91,6 +91,8 @@ case("a trailing newline on the version is dropped", own(), remote=URL, setup=ma
 case("a version with a plus and a dash is used", own(version="1.2.3-rc.1+b7"), remote=URL, version="1.2.3-rc.1+b7")
 case("own repo, a name that is not plain: the URL stays", own(), remote=URL, setup=manifest(name="my plugin; rm", version="1.0.0"))
 
+case("a trailing newline on --repo is dropped", own(), extra=("--repo", URL + "\n"))
+
 # part of a repo
 case("part of a repo: the prompt names plugin.json's name", part("cool-plugin_2.x"), setup=in_repo(name="cool-plugin_2.x", version="1.0.0"))
 case("part of a repo, no name: the folder's", part("demo"), setup=in_repo(version="1.0.0"))
@@ -147,6 +149,9 @@ chk("yourown: a fit report's first Contents line links 'you' only", (r["text"].p
 # vet's own check of the headings for each kind of report
 r = vet_with_tool("summary", "print('| | Row | In short |\\n|---|---|---|\\n\\n## How it affects everyone')\n", units="units-install")
 chk("yourown: a fit report that holds 'How it affects everyone' is refused and not written", (r["rc"] != 0, r["report"], "How it affects everyone" in r["out"]), (True, False, True))
+
+r = vet_with_tool("summary", "print('| | Row | In short |\\n|---|---|---|\\n\\n## How it affects everyone')\n", extra=("--facts",), fake_body=NO_CLAUDE)
+chk("yourown: a facts report that holds 'everyone' twice is refused and not written", (r["rc"] != 0, r["report"], "holds it 2 times" in r["out"]), (True, False, True))
 
 CHECK = 'die() { echo "vet: $*" >&2; exit 1; }\neval "$(sed -n \'/^check_report()/,/^}/p\' "$1")"\ncheck_report "$2" "$3"\n'
 
