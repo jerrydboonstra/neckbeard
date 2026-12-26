@@ -28,7 +28,7 @@ def plugin(command, folder="plugin"):
     for rel in ("hooks/where.sh", "hooks/x.sh", "hooks/y.sh", "bin/run", "config.json"):
         os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
         with open(os.path.join(root, rel), "w") as f:
-            f.write("#!/bin/sh\n:\n")
+            f.write("#!/bin/sh\necho hi\n")  # output, so the inventory lists the script by name under injected_content
     os.makedirs(os.path.join(root, ".claude-plugin"))
     with open(os.path.join(root, ".claude-plugin", "plugin.json"), "w") as f:
         json.dump({"name": "hqi"}, f)
@@ -57,17 +57,19 @@ for what, folder in (("", "plugin"), (" and the plugin root's path holds a space
                      (" and the plugin root's path holds an apostrophe", "jerry's plugin")):
     h = hooks_read(POCKET, folder)
     chk(f"when the quotes close right after the variable{what}, the inventory names hooks/where.sh and no hook is unidentifiable",
-        not h.get("unidentifiable_hooks") and h.get("hook_scripts") == 1 and "SessionStart: hooks/where.sh" in json.dumps(h), h)
+        not h.get("unidentifiable_hooks") and [e["file"] for e in h.get("injected_content") or []] == ["hooks/where.sh"], h)
 
-# The order of the words: the first that names a plugin file wins, as before.
+# The order of the words: the first that names a plugin file wins, as before. These pass without the fix too: they guard
+# against the fix changing which script is named.
 for what, cmd in (("sits in a bash -c word with an argument and a second file follows", f'bash -c "{R}/hooks/x.sh arg" "{R}/hooks/y.sh"'),
                   ("is followed by an unclosed brace", f'"{R}/hooks/x.sh" ${{CLAUDE_PLUGIN_ROOT:-${{X}}'),
                   ("is followed by an unclosed quote", f'"{R}/hooks/x.sh" "{R}/hooks/y.sh')):
     got = named(cmd)
     chk(f"when the script {what}, the first script is named", got == "hooks/x.sh", got)
 
-got = named(f'"{R}"/bin/run "{R}/config.json"')
-chk("when a partly quoted program takes a fully quoted file argument, the program is named", got == "bin/run", got)
+h = hooks_read(f'"{R}"/bin/run "{R}/config.json"')
+chk("when a partly quoted program takes a fully quoted file argument, the program is named",
+    h.get("unresolved_hooks") == ["SessionStart: bin/run (the hook command runs more than the script)"], h)
 
 for t in TEMPS:
     shutil.rmtree(t, ignore_errors=True)
