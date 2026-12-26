@@ -462,10 +462,17 @@ def _trace(text):
         for w in words:
             if "$((" in w or re.search(r"\$\{[^}]*\?|\$\{!", w) or re.search(r"(^|[^\\])[<>]\(", w):
                 raise Stop(line, "uses an expansion that can exit 2 or print through another process")
+        # `( cmd )` on one line: this ) closes the group this statement opened or one still open. A redirect before it is
+        # the command's, one after it is the group's.
+        close_paren = bool(")" in words[1:] and frames and frames[-1][0] == "(")
+        group_redirs = []
+        if close_paren:
+            at = words.index(")", 1)
+            rest, group_redirs = _split_redirects(words[at + 1:], line)
+            if rest:
+                raise Stop(line, "has words after a ) where the shell reads a syntax error, which prints the line")
+            words = words[:at]
         words, redirs = _split_redirects(words, line)
-        close_paren = bool(len(words) > 1 and words[-1] == ")" and frames and frames[-1][0] == "(")
-        if close_paren:   # `( cmd )` on one line: the trailing ) closes the group this statement opened or one still open
-            words = words[:-1]
         if any(w in ("(", ")") for w in words) and not (len(words) == 1 and words[0] in CLOSE_WORDS):
             raise Stop(line, "has a ( or ) where the shell reads a syntax error, which prints the line")
         if not words:
@@ -539,7 +546,7 @@ def _trace(text):
         if words and head not in CLOSE_WORDS:
             last = (line, ok_exit and not frames and after not in ("&&", "||"))
         if close_paren:
-            _close_frame(")", frames, redirs, template, writes, line)
+            _close_frame(")", frames, group_redirs, template, writes, line)
     if frames:
         raise Stop(frames[-1][2], "opens a group or loop that is never closed")
     if last is None or not last[1]:
@@ -623,11 +630,13 @@ def _close_frame(word, frames, redirs, template, writes, line):
     if opener not in (want if isinstance(want, tuple) else (want,)):
         raise Stop(line, f"closes a `{opener}` with `{word}`")
     drop = False
+    shape = {"(": "( … )", "{": "{ … }"}.get(opener, f"{opener} … {word}")
     for fd, op, target in redirs:
         if op == ">&" and target == "2" and fd in ("", "1"):
             drop = True
         elif fd == "2" and op in (">", ">>"):
-            pass
+            if target != "/dev/null":
+                writes.append(f"{shape} 2> {BLANK}")
         elif fd in ("", "1") and op in (">", ">>"):
             # a group's output to a file stops the trace whether or not it prints: it writes
             raise Stop(line, "redirects a group's output to a file, which could put text in a project file")
