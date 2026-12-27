@@ -143,6 +143,8 @@ chk("4. without --out, stdout still parses as JSON", ok, r.stdout[:200])
 r, first = run_inv(os.path.join(home3, "skills", "neckbeard", "inventory.py"), small_target("tools: /somewhere\n"))
 chk("4. a target line 'tools: /somewhere' does not become the first line", first == "tools: none", repr(first))
 r, first = run_inv(INVENTORY, small_target("tools: /somewhere\n"))
+bad = subprocess.run([sys.executable, INVENTORY], capture_output=True, text=True, cwd=tmp("inv-cwd-"))   # no target: argparse refuses
+chk("4. a usage error still starts with the tools line", bad.returncode != 0 and bad.stderr.split("\n", 1)[0] == "tools: " + os.path.join(os.path.realpath(NB), "tools"), repr(bad.stderr[:120]))
 chk("4. target text is never echoed to stderr", "/somewhere" not in r.stderr, r.stderr[:200])
 chk("4. a look-alike line in the target leaves the repo's own line first", first == "tools: " + os.path.join(os.path.realpath(NB), "tools"), repr(first))
 
