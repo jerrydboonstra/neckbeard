@@ -17,28 +17,30 @@ What a hook, a subagent and the other report terms mean: [docs/report-terms.md](
 
 **Tested by trying to break it, fifteen times, and every round is published.** Each [case study](CASE-STUDIES.md) shows what the tool printed and what that round cost it: the bug, the version that fixed it, and the check that guards it now.
 
+## What it adds to your sessions
+
+One skill, no hooks and no agents. A tool that catches plugins for running in the background cannot run in the background. It works when you ask, reports, and stops.
+
+The sizes are the same whichever way you install it, by its [published report](docs/neckbeard-report.md) (tokens estimated as bytes / 4):
+
+- **In every session:** the skill's description, 764 characters, about 190 tokens. That is all Claude Code loads to know the tool is there.
+- **Each time you use it:** the skill file, 17,832 bytes, about 4,460 tokens.
+
 ## Install
 
-Paste this into Claude Code (in the terminal, or in the Code tab of the Claude desktop app):
+There are two ways, a skill or a plugin. The skill is the simplest to understand; the plugin is the one to pick, since only it can count on having the scripts that build the full report. Install one, not both, or you have the same skill twice.
 
-> Install the plugin neckbeard from the marketplace jerrydboonstra/neckbeard: run `claude plugin marketplace add jerrydboonstra/neckbeard`, then `claude plugin install neckbeard@neckbeard`. Check that `python3 --version` is 3.11 or later, and if it isn't, tell me in plain words how to get it. Then tell me to run /reload-plugins, and that I can say "vet this plugin" with a plugin's name or folder.
+| | As a skill | As a plugin (recommended) |
+|---|---|---|
+| **Install** | clone the repo, link one folder | one line in Claude Code |
+| **Call it as** | `/neckbeard` | `/neckbeard:neckbeard` |
+| **Fit report** | often written by Claude, by hand | colours, counts and verdict set by code |
+| **Update** | `git pull` in the clone | `claude plugin update neckbeard@neckbeard` |
+| **Remove** | delete the link and the clone | `claude plugin uninstall neckbeard@neckbeard` |
 
-Or type this one line in Claude Code (version 2.1.275 or later):
+### As a skill
 
-```text
-/plugin install neckbeard --marketplace jerrydboonstra/neckbeard
-```
-
-It asks you to confirm the marketplace (press `y`), then where to install: pick "for you", the first option.
-
-Or run these two lines in a shell:
-
-```bash
-claude plugin marketplace add jerrydboonstra/neckbeard
-claude plugin install neckbeard@neckbeard
-```
-
-Or install it as a plain skill, with no plugin at all. Everything the skill needs is in one folder, so you clone the repo and link that folder. `git pull` updates it:
+A skill is a folder of instructions that Claude Code reads when you ask for it. Clone the repo and link the folder:
 
 ```bash
 git clone https://github.com/jerrydboonstra/neckbeard.git ~/src/neckbeard
@@ -46,13 +48,44 @@ mkdir -p ~/.claude/skills
 ln -s ~/src/neckbeard/skills/neckbeard ~/.claude/skills/neckbeard
 ```
 
-Install the plugin or the plain skill, not both: two copies means two skills with the same name.
+**What you give up:** the scripts that set the report's colours, counts and verdict are in the clone's `tools/` folder, outside the skill's own. Claude doesn't always find them through the link, and never from a copied folder. Then it writes the report by hand, in plain Markdown, and says the colours and counts are its own.
 
-It needs Claude Code and Python 3.11 or later (standard library only), plus git to read a plugin from a git URL. It is tested on macOS and, in CI, Linux.
+### As a plugin (recommended)
 
-Want the report without installing anything? [Try it](#try-it-three-lines-then-the-report) runs it from a clone. See [What it runs, fetches and sends](#what-it-runs-fetches-and-sends).
+The same skill, with its scripts beside it, so code sets the report's colours, counts and verdict. There is no clone to keep, and you can turn it off or remove it from `/plugin`.
 
-## Try it: three lines, then the report
+**Paste into Claude Code** (in the terminal, or in the Code tab of the Claude desktop app):
+
+> Install the plugin neckbeard from the marketplace jerrydboonstra/neckbeard: run `claude plugin marketplace add jerrydboonstra/neckbeard`, then `claude plugin install neckbeard@neckbeard`. Check that `python3 --version` is 3.11 or later, and if it isn't, tell me in plain words how to get it. Then tell me to run /reload-plugins, and that I can say "vet this plugin" with a plugin's name or folder.
+
+**Or type one line in Claude Code** (version 2.1.275 or later):
+
+```text
+/plugin install neckbeard --marketplace jerrydboonstra/neckbeard
+```
+
+It asks you to confirm the marketplace (press `y`), then where to install: pick "for you", the first option.
+
+**Or run two lines in a shell:**
+
+```bash
+claude plugin marketplace add jerrydboonstra/neckbeard
+claude plugin install neckbeard@neckbeard
+```
+
+Claude Code doesn't update it by itself unless you turn that on: open `/plugin`, go to Marketplaces and pick neckbeard.
+
+### What it needs
+
+Claude Code and Python 3.11 or later (standard library only), plus git to read a plugin from a git URL. It is tested on macOS and, in CI, Linux.
+
+### Then ask it
+
+Say "vet this plugin" to Claude, with a plugin's name, folder or git URL. That gives you the fit report, against your own rules. [Point it at the next plugin](#point-it-at-the-next-plugin-before-you-install-it) has the details.
+
+## See a sample report before you install
+
+These three lines write a facts report to `report.md` and print it. The sample is neckbeard's report on itself, since you will have just cloned it:
 
 ```bash
 git clone https://github.com/jerrydboonstra/neckbeard && cd neckbeard
@@ -60,11 +93,11 @@ tools/vet . report.md --facts
 cat report.md
 ```
 
-The `.` is the plugin's folder, so this reads neckbeard itself. Give another plugin's folder to read that one. It needs Python 3.11 or later and no login. See [What it runs, fetches and sends](#what-it-runs-fetches-and-sends).
+To read another plugin, put its folder in place of the `.`. It needs Python 3.11 or later and no login. See [What it runs, fetches and sends](#what-it-runs-fetches-and-sends).
 
-The report opens with a title, a header line (date, the plugin's version and commit or release tag, and the neckbeard version that made it) and a contents list. Then come three layers:
+The report opens with a title, a header line (date, the plugin's version and commit or release tag, and the neckbeard version that made it), and a contents list. Three layers follow:
 
-- **How it affects everyone:** five rows (cost, reach, leaves state, live surface and read completeness). Under them, **How it affects you** gives you a prompt, and the same thing as shell lines, to check the plugin against your own rules. A fit report is already judged against one set of rules, so its five rows sit under "How it affects you".
+- **How it affects everyone:** five rows (cost, reach, leaves state, live surface, and read completeness). Below them, **How it affects you** gives you a prompt, and the same thing as shell lines, to check the plugin against your own rules. A fit report is already judged against one set of rules, so its five rows sit under "How it affects you".
 - **What it adds:** one card each for the text it injects, hooks, subagents and commands, the state it may leave, what it reaches outside the session, and its source. Each card says whether neckbeard read it in full, read it in part, or left something unread. "State it may leave" shows the colour of the leaves state row instead, and says in words when it was not read in full.
 - **Where it takes a position:** the topics its instruction files and hook templates take a position on, from a fixed list, with no judgement.
 
@@ -93,7 +126,7 @@ Here is neckbeard's own report, cut down to its summary rows and one line per ca
 
 How to publish your plugin's report and its badge, and how a repo declares test fixtures: [docs/publish-your-report.md](docs/publish-your-report.md#declared-fixtures).
 
-A fit verdict needs the rules you already run, so a facts report gives none. To get one, paste the prompt from the report's "How it affects you" into Claude Code, point neckbeard at your own rules with `--reader DIR` (a folder of rules standing in for yours), or ask Claude to "vet this plugin" with the skill installed (see below).
+A fit verdict needs the rules you already run, so a facts report gives none. To get one, paste the prompt from the report's "How it affects you" into Claude Code, point neckbeard at your own rules with `--reader DIR` (a folder of rules standing in for yours), or ask Claude to "vet this plugin" once neckbeard is [installed](#install).
 
 [docs/report-terms.md](docs/report-terms.md) defines the words in the report (**Injects**, **Hook-injected text**, **Writes**, **MCP servers**).
 
@@ -111,16 +144,7 @@ Building a plugin of your own? **[PLUGIN-GUIDE.md](PLUGIN-GUIDE.md)** lists what
   - **Version:** these sessions need Claude Code 2.1.358 or later, and `tools/vet` says so if yours is older. A `--facts` report needs no Claude Code.
   - **Login:** on Linux it may copy your login file into a throwaway folder for the run.
 - **Files:** `tools/vet` writes the report and its JSON files beside it, replacing those from an earlier run. The skill writes the evaluation and its working files.
-- **The installed skill:** it runs `inventory.py` with `python3` in your session. From a plugin install it may also run `tools/rule-units`, and `tools/vet` on answers your session wrote, which calls no model. It registers no hooks, so it runs only when the skill is used.
-
-## What it adds to your sessions
-
-One skill, no hooks and no agents. The [published report](docs/neckbeard-report.md) gives the sizes, with tokens estimated as bytes / 4:
-
-- **In every session:** the skill's description, 764 characters, about 190 tokens. That is all Claude Code loads to know the tool is there.
-- **Each time you use it:** the skill file, 17,832 bytes, about 4,460 tokens.
-
-Both are the same whichever way you install it. A tool that catches plugins for running in the background cannot run in the background. It works when you ask, reports, and stops.
+- **The installed skill:** it runs `inventory.py` with `python3` in your session. From a plugin install, and from a linked skill that finds them, it may also run `tools/rule-units`, and `tools/vet` on answers your session wrote, which calls no model. It registers no hooks, so it runs only when the skill is used.
 
 ## Point it at the next plugin before you install it
 
