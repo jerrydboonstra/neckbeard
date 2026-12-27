@@ -330,6 +330,24 @@ def add_live_mcp(target_dossier, path, name, timeout, max_bytes, max_pages=16, m
             entry["live"] = live
 
 
+def find_tools(script=None):
+    """The neckbeard tools folder two folders above this skill's real folder, or None.
+    Named only when that root's .claude-plugin/plugin.json is neckbeard's and tools/vet, rule-units and vet-units.md are there,
+    so a copied skill folder never picks up an unrelated tools/vet."""
+    skill_dir = os.path.dirname(os.path.realpath(script or __file__))
+    root = os.path.dirname(os.path.dirname(skill_dir))
+    try:
+        with open(os.path.join(root, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
+            if json.load(f).get("name") != "neckbeard":
+                return None
+    except (OSError, ValueError, AttributeError):
+        return None
+    tools = os.path.join(root, "tools")
+    if all(os.path.isfile(os.path.join(tools, n)) for n in ("vet", "rule-units", "vet-units.md")):
+        return tools
+    return None
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("target")
@@ -346,6 +364,8 @@ def main():
                     help=argparse.SUPPRESS)
     ap.add_argument("--live-mcp-max-pages", type=int, default=16, help=argparse.SUPPRESS)
     ap.add_argument("--live-mcp-max-items", type=int, default=500, help=argparse.SUPPRESS)
+    # First line of output, before arguments, the target or any rule file are read; SKILL.md Step 3 takes its path from it.
+    print(f"tools: {find_tools() or 'none'}", file=sys.stderr, flush=True)
     args = ap.parse_args()
 
     with tempfile.TemporaryDirectory(prefix="neckbeard-") as tmp:

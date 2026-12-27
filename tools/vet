@@ -12,20 +12,21 @@
 #      three find passes pool their conflict candidates and tools/units-confirm confirms each in a call of its own; the answering
 #      judge (tools/vet-units.md) answers every unit, and the target's carrying cost when a hook is always on; tools/units-verdict computes the verdict and counts by code, carrying cost included; the prose judge
 #      (tools/vet-prose.md) writes only the Why paragraph, the Do this steps and the rules patch; tools/fit draws the verdict strip
-#      and the seven fit cards. Every call is a separate `claude -p` session started in the empty project.
+#      and the seven fit cards. Every call is a separate `claude -p` session started in a fresh empty folder of its own, holding only copies of what it needs, with limiting flags (see `limits`).
 #      --judge reader (what the default tries first) gives it the copy as its config folder too, so it starts with the reader's
-#      rules and nothing else; that needs a login from the environment, as a web session has, or on Linux a copy of
+#      login and nothing else (its settings files are not loaded); that needs a login from the environment, as a web session has, or on Linux a copy of
 #      your login file for the run (for the default judge and for an explicit --judge reader alike). Where the default judge can't
 #      log in (a Mac keeps its login with the default config), it falls back to --judge own, the caller's own config, and says so
-#      and why: the judge is told to ignore those instructions but still starts with them. The fallback is for the default judge
+#      and why: its login comes from your own config, and a login set in your settings file may not work. The fallback is for the default judge
 #      (no --judge given) only: an explicit --judge reader never falls back, and when it can't log in it stops, naming why and
 #      --judge own. The report carries a "Judge:" line beside the Baseline line saying which judge ran.
 #   4. the report: the title and header lines (written here), a Contents list, then three layers, each opened by a `---` rule and its
 #      label line: "How it affects you" (a heading written here, then tools/summary's table, the notes under it and its "How the colours are set" card,
-#      then tools/fit's verdict strip and seven fit cards), "What it adds" (tools/part1: what the target injects, reaches and leaves
+#      then tools/fit's verdict strip and seven fit cards). A --facts report heads that table "How it affects everyone" and, after the colour card,
+#      still in layer 1, adds "How it affects you": the prompt and shell lines that vet the target against the reader's own rules (yourown). "What it adds" (tools/part1: what the target injects, reaches and leaves
 #      behind, read from the dossier, with no reference to the reader) and "Where it takes a position" (tools/positions on the dossier,
 #      then tools/positions-layer). The renderers run before the judge, and one that exits non-zero stops the run with its stderr.
-#      The report must hold the three headings in order and name no local path. vet writes no card markup of its own: cards.py does.
+#      The report must hold its headings in order (check_report) and name no local path. vet writes no card markup of its own: cards.py does.
 # OUT's stem .units.json, .answers.json, .verdict.json, .prose.json, .candidates.json, .confirmations.json, .confirmed.json and
 # .finds-N.json are kept beside the report: the evidence for its verdict. --units is a no-op, kept for 2.0 (the units path is the default).
 # --repo names the target's public GitHub repo when the checkout's origin is a private copy (a web session on a
@@ -35,8 +36,7 @@
 # fingerprint of their relative paths and contents) and a Rule files card of the relative paths (made with tools/cards.py); tools/vet writes it after the
 # judge has, never the judge. The label is "the sample reader" for the default, else the folder's name, and the title and the
 # "Verdict is relative to" paragraph carry it. A reader whose dossier lists no rule files gets the --facts report instead
-# (one stderr line says why, exit 0), with no claude needed. The reader is the config folder of the judge's session, so its
-# settings.json hooks run: vet only readers you trust.
+# (one stderr line says why, exit 0), with no claude needed. The reader is the config folder of the judge's session; the judge's flags make it load no settings file, so its settings.json hooks do not run.
 # --facts also writes neckbeard-badge.json in OUT's folder and prints, as the last line of stdout, one Markdown badge line for OUT
 # ("neckbeard | report", linked to OUT's path as given; no version and no read state): tools/badge says which form. Its other
 # messages go to stderr.
@@ -362,7 +362,7 @@ fi
 
 # 3. the judge (--facts and session mode have none)
 # On Linux the login lives in the config folder's login file, so the default reader gets a copy of the caller's for this
-# run (mode 600, removed with the work folder). A --reader folder never does: its settings.json hooks run.
+# run (mode 600, removed with the work folder). A --reader folder never does.
 credcopy=no credsum="" credtokens=$work/login.tokens login_why=""
 copy_login() {   # sets login_why and returns 1 when there is nothing to copy
   [ "$is_default" = yes ] || { login_why="a --reader folder never gets your login"; return 1; }
@@ -388,11 +388,23 @@ PYEOF
   (umask 077; cp "$f" "$reader/.credentials.json") && chmod 600 "$reader/.credentials.json" || { login_why="your login file couldn't be read"; return 1; }
   credcopy=yes credsum=$(cksum <"$reader/.credentials.json")
 }
+# every judge call (and the login probe) carries these flags, which hold whatever settings files load: --restricted ignores the user,
+# project and local settings (so no allow rule, default mode, extra folder, hook or MCP server of theirs applies) and confines the file
+# tools to the call's own folder; --strict-mcp-config adds no MCP server; --permission-prompts none denies what would ask;
+# acceptEdits approves a write inside that folder only. Managed settings still apply.
+limits=(--restricted --strict-mcp-config --permission-prompts none --permission-mode acceptEdits --no-session-persistence)
+min_claude=2.1.358
+if [ "$facts" = no ] && [ "$session" = no ]; then   # before the login probe; a facts report and a session need no Claude here
+  have_claude=$(claude --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+  [ -n "$have_claude" ] && [ "$(printf '%s\n%s\n' "$min_claude" "$have_claude" | sort -V | head -1)" = "$min_claude" ] ||
+    die "vet needs Claude Code $min_claude or newer to limit its judges (this is ${have_claude:-not readable}); update it, or run --facts, which needs no Claude"
+fi
 if [ "$facts" = no ] && [ "$session" = no ] && { [ "$judge" = auto ] || [ "$judge" = reader ]; }; then
   forced=no; [ "$judge" = reader ] && forced=yes
   copy_login || true
   probe_out=$work/probe.out
-  (cd "$project" && CLAUDE_CONFIG_DIR=$reader timeout 120 claude -p --model "$model" "Reply with the single word ok") >"$probe_out" 2>&1
+  probe_dir=$(mktemp -d "$work/call.XXXXXX") && probe_dir=$(cd "$probe_dir" && pwd -P) || die "couldn't make the probe's folder"
+  (cd "$probe_dir" && CLAUDE_CONFIG_DIR=$reader timeout 120 claude -p --model "$model" ${limits[@]+"${limits[@]}"} --tools "" --output-format text <<<"Reply with the single word ok") >"$probe_out" 2>&1
   if grep -qx ok "$probe_out"; then
     judge=reader
   elif [ "$forced" = yes ]; then   # you asked for the reader, so you get the reader or a reason, never the own judge
@@ -407,14 +419,14 @@ if [ "$facts" = no ] && [ "$session" = no ] && { [ "$judge" = auto ] || [ "$judg
       [ "$(cksum <"$reader/.credentials.json" 2>/dev/null)" = "$credsum" ] || echo "vet: the probe rewrote its login file, so you may need to log in again" >&2
       login_why="your login didn't work as the reader"; rm -f "$reader/.credentials.json" "$credtokens"; credcopy=no
     fi
-    echo "vet: the judge can't log in with $label as its config folder here ($login_why), so it runs with your own config and is told to ignore it" >&2
+    echo "vet: the judge can't log in with $label as its config folder here ($login_why), so it runs with your own login, and a login set in your settings file may not work (the same variables set in your shell still do)" >&2
   fi
 fi
 if [ "$facts" = no ]; then   # the report names the judge that ran, beside the Baseline line
   if [ "$session" = yes ]; then judge_says="this session"
-  elif [ "$judge" = own ]; then judge_says="your own config, told to ignore it"
-  elif [ "$is_default" = yes ]; then judge_says="the sample reader's config"
-  else judge_says="$label's config"; fi
+  elif [ "$judge" = own ]; then judge_says="your own login; its settings files are not loaded"
+  elif [ "$is_default" = yes ]; then judge_says="the sample reader's login; its settings files are not loaded"
+  else judge_says="$label's login; its settings files are not loaded"; fi
   python3 - "$baseline_file" "Judge: $judge_says" <<'PYEOF' || die "couldn't name the judge in the baseline"
 import sys
 lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
@@ -480,21 +492,74 @@ render_layers() {
   python3 "$nb/tools/positions-layer" "$work/positions.json" ${remote:+--repo "$remote"} ${commit:+--commit "$commit"} >"$work/positions.md" 2>"$work/layer.err" ||
     { cat "$work/layer.err" >&2; die "the positions layer could not be rendered"; }
 }
+# yourown DOSSIER OUTFILE: a published report's "How it affects you": how a reader vets this target against their own rules. The words are the
+# owner's. The name, URL and version are the target author's text going into a command a stranger pastes, so each is used only when it is
+# plain ASCII of the expected shape: no quote, dollar or backtick can reach the shell line.
+yourown() {
+  python3 - "$1" "$2" "$target" "$remote" "$version" <<'PYEOF' || die "couldn't write the report's How it affects you block"
+import json, os, re, sys
+dossier, out, target, url, version = sys.argv[1:6]
+target = os.path.realpath(target)
+# part of a repo: inside a checkout and not its top (.git is a file at the top of a worktree or submodule)
+top = target
+while not os.path.exists(os.path.join(top, ".git")) and os.path.dirname(top) != top:
+    top = os.path.dirname(top)
+part = top != target and os.path.exists(os.path.join(top, ".git"))
+name = None
+if part:
+    meta = (json.load(open(dossier, encoding="utf-8")).get("target") or {}).get("plugin_json") or {}
+    name = meta.get("name")
+    if name is None or name == "":
+        name = os.path.basename(target)
+    name = name.rstrip("\n") if isinstance(name, str) else ""
+url, version = url.rstrip("\n"), version.rstrip("\n")
+ask = "Use neckbeard to vet this plugin against my rules: "
+unknown = not re.fullmatch(r"https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", url) or (part and not re.fullmatch(r"[A-Za-z0-9._-]+", name))
+if unknown:
+    first = ask + "<the plugin's folder or URL>."
+else:
+    if part:
+        ask = f"Use neckbeard to vet the {name} plugin in this repo against my rules: "
+    first = ask + url + (f" (version {version})" if re.fullmatch(r"[A-Za-z0-9.+-]+", version) else "") + "."
+block = f"""## How it affects you
+
+This report doesn't know your rules. To see what this plugin duplicates, what it conflicts with and what it adds for you, paste this into Claude Code:
+
+```
+{first} If neckbeard isn't installed, install it first from the marketplace jerrydboonstra/neckbeard.
+```
+
+Or from a shell:
+
+```
+claude plugin marketplace add jerrydboonstra/neckbeard
+claude plugin install neckbeard@neckbeard
+claude "{first}"
+```
+
+It runs in your own Claude session and uses your plan."""
+open(out, "w", encoding="utf-8").write(block + "\n")
+PYEOF
+}
 # assemble OUTFILE TITLE HEADER LABEL FITFILE CLOSING: the title, the header line, the Contents list and the three layers, each opened by a
 # rule and its label line (the first layer's heading is written here: tools/summary prints none). LABEL is the reader the fit is against,
-# empty for a published report, whose first Contents line leaves out the fit and the verdict; FITFILE is tools/fit's strip and cards, or empty.
+# empty for a published report, whose first heading is "How it affects everyone" and whose first Contents line leaves out the fit and the
+# verdict; FITFILE ends layer 1: tools/fit's strip and cards, or a published report's yourown block.
 assemble() {
   python3 - "$@" "$work" <<'PYEOF' || die "couldn't assemble the report"
 import sys
 out, title, header, label, fit, closing, work = sys.argv[1:8]
 read = lambda name: open(f"{work}/{name}", encoding="utf-8").read().strip("\n")
 rules = label if label == "your rules" else f"{label}'s rules"   # session mode's label already ends in "rules"
-first = "cost, reach, state and live surface at a glance" + (f", then the fit against {rules}. Carries a judgement: the colours, and the verdict against {label}." if label else ". Carries a judgement: the colours.")
+you = "[How it affects you](#how-it-affects-you)"
+heading = "How it affects you" if label else "How it affects everyone"
+links = you if label else f"[How it affects everyone](#how-it-affects-everyone) and {you}"
+first = "cost, reach, state and live surface at a glance" + (f", then the fit against {rules}. Carries a judgement: the colours, and the verdict against {label}." if label else "; then how to check the plugin against your own rules. Carries a judgement: the colours.")
 parts = [title, header, "**Contents**",
-         "1. [How it affects you](#how-it-affects-you): " + first + "\n"
+         f"1. {links}: {first}\n"
          "2. [What it adds](#what-it-adds): what the plugin loads, injects and may leave on disk, written by code. No judgement.\n"
          "3. [Where it takes a position](#where-it-takes-a-position): every place it tells the model what to do, by topic, in its own words. No judgement.",
-         "---", "**1 \u00b7 Summary \u00b7 carries a judgement**", "## How it affects you", read("summary.md")]
+         "---", "**1 \u00b7 Summary \u00b7 carries a judgement**", f"## {heading}", read("summary.md")]
 if fit:
     parts.append(open(fit, encoding="utf-8").read().strip("\n"))
 parts += ["---", "**2 \u00b7 Facts \u00b7 written by code \u00b7 no judgement**", read("part1.md"),
@@ -504,19 +569,23 @@ if closing:
 open(out, "w", encoding="utf-8").write("\n\n".join(parts) + "\n")
 PYEOF
 }
-# check_report FILE yes|no: the report holds the three layer headings, once each and in order; a published report (yes) holds no verdict strip and no fit card
+# check_report FILE yes|no: the report holds its headings, once each and in order; a published report (yes) heads layer 1 with "How it affects
+# everyone" before its "How it affects you", and holds no verdict strip and no fit card; a fit report holds no "How it affects everyone"
 check_report() {
   python3 - "$1" "$2" <<'PYEOF' || die "the report failed its own checks, so no report was written"
 import re, sys
 text, facts = "\n" + open(sys.argv[1], encoding="utf-8").read(), sys.argv[2] == "yes"
 spots, bad = [], False
-for h in ("How it affects you", "What it adds", "Where it takes a position"):
+want = (["How it affects everyone"] if facts else []) + ["How it affects you", "What it adds", "Where it takes a position"]
+if not facts and "\n## How it affects everyone\n" in text:
+    print("vet: a fit report must not hold the heading '## How it affects everyone'", file=sys.stderr); bad = True
+for h in want:
     n = text.count("\n## " + h + "\n")
     if n != 1:
         print(f"vet: the report must hold the heading '## {h}' once, and holds it {n} times", file=sys.stderr); bad = True
     spots.append(text.find("\n## " + h + "\n"))
 if not bad and spots != sorted(spots):
-    print("vet: the layer headings are out of order: they must read How it affects you, What it adds, Where it takes a position", file=sys.stderr); bad = True
+    print("vet: the layer headings are out of order: they must read " + ", ".join(want), file=sys.stderr); bad = True
 if facts:
     if re.search(r"^> \*\*[\U0001F7E9\U0001F7E8\U0001F7E7\U0001F7E5] ", text, re.M):
         print("vet: a published report must hold no verdict strip", file=sys.stderr); bad = True
@@ -528,7 +597,8 @@ PYEOF
 if [ "$facts" = yes ]; then
   title_tail=
   render_layers
-  assemble "$work/facts.md" "$(header_lines | sed -n 1p)" "$(header_lines | sed -n 2p)" "" "" "No reader's rules were read: this report lists facts only and carries no verdict."
+  yourown "$dossier" "$work/yourown.md"
+  assemble "$work/facts.md" "$(header_lines | sed -n 1p)" "$(header_lines | sed -n 2p)" "" "$work/yourown.md" "No reader's rules were read: this report lists facts only and carries no verdict."
   check_report "$work/facts.md" yes
   # the badge for it: its JSON beside OUT and its line, stdout's last. Both are worked out before OUT is written, so a failure
   # leaves neither, and older files stay.
@@ -569,6 +639,7 @@ if [ "$session" = yes ]; then
 else
   rm -f "$out" "$answers" "$cands" "$confs" "$confirmed" "$verdictf" "$prose" "$stem".finds-*.json
 fi
+rm -f -- "$unitsf"   # a link left there is not written through
 python3 "$nb/tools/rule-units" "$dossier" "$unitsf" >&2 || die "rule-units failed"
 if [ "$session" = yes ]; then
   # the answers are the session's: only the verdict and counts are computed here, by code
@@ -580,27 +651,48 @@ test_text=$(cat "$nb/tools/vet-conflict-test.md")
 ucfg=()
 [ "$judge" = reader ] && ucfg=(env CLAUDE_CONFIG_DIR="$reader")
 usage_log=$work/usage.log
-# an isolated judge call: PROMPT-FILE in, its text answer on stdout; its cost and time go to the usage log
-call() { # call TOOLS PROMPT-FILE
-  local rc
-  rm -f "${2%.md}.failed"
-  (cd "$project" && ${ucfg[@]+"${ucfg[@]}"} claude -p --model "$model" --allowedTools "$1" --output-format json < "$2") >"$2.json"
+# an isolated judge call: its prompt file in, its text answer on stdout; its cost and time go to the usage log.
+# call TOOLS PROMPT-FILE [COPY-IN-FILE:NAME ...] [-- OUTNAME:DEST]
+# It runs in a fresh empty folder of its own (a retry gets another), holding only the copies it was given; the prompt's @DIR@ is that
+# folder. The output is copied to DEST only when it is a plain file there, never a link; the folder goes with $work.
+call() {
+  local tools=$1 pf=$2 d rc c outname dest; shift 2
+  local -a ins=()
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do ins+=("$1"); shift; done
+  if [ "${1:-}" = -- ]; then shift; outname=${1%%:*} dest=${1#*:}; fi
+  rm -f "${pf%.md}.failed"
+  d=$(mktemp -d "$work/call.XXXXXX") && d=$(cd "$d" && pwd -P) || return 1
+  for c in ${ins[@]+"${ins[@]}"}; do cp "${c%:*}" "$d/${c##*:}" || { echo "vet: could not copy ${c##*:} for a judge" >>"$work/bad-output"; return 1; }; done
+  local prompt; prompt=$(cat "$pf"); prompt=${prompt//@DIR@/$d}
+  (cd "$d" && ${ucfg[@]+"${ucfg[@]}"} claude -p --model "$model" ${limits[@]+"${limits[@]}"} --tools "$tools" --output-format json <<<"$prompt") >"$pf.json"
   rc=$?
-  [ "$rc" = 0 ] || { : >"${2%.md}.failed"; return "$rc"; }   # its own error is already in the call's .err file
+  [ "$rc" = 0 ] || { : >"${pf%.md}.failed"; return "$rc"; }   # its own error is already in the call's .err file
+  if [ -n "${outname:-}" ] && { [ -e "$d/$outname" ] || [ -L "$d/$outname" ]; }; then
+    if [ -f "$d/$outname" ] && [ ! -L "$d/$outname" ]; then
+      rm -f -- "$dest" && cp "$d/$outname" "$dest" || return 1
+    else
+      echo "vet: the judge's output $outname is not a plain file, so the run stops" >>"$work/bad-output"; return 1
+    fi
+  fi
   python3 -c 'import json,sys
 r = json.load(sys.stdin)
 print(r.get("result", ""))
-open(sys.argv[1], "a").write("%s %s\n" % (r.get("total_cost_usd", 0), r.get("duration_ms", 0)))' "$usage_log" <"$2.json"
+open(sys.argv[1], "a").write("%s %s\n" % (r.get("total_cost_usd", 0), r.get("duration_ms", 0)))' "$usage_log" <"$pf.json"
+}
+check_bad() {   # a call refused its output: say so once and stop
+  [ -e "$work/bad-output" ] || return 0
+  head -1 "$work/bad-output" >&2; die "a judge's output was refused"
 }
 # 3a. three find passes, side by side, each writing its own candidates
 for i in 1 2 3; do
   python3 -c 'import sys
 print(open(sys.argv[1], encoding="utf-8").read().format(units=sys.argv[2], dossier=sys.argv[3], finds=sys.argv[4], test=sys.argv[5]))' \
-    "$nb/tools/vet-find.md" "$unitsf" "$dossier" "$stem.finds-$i.json" "$test_text" >"$work/find-$i.md"
-  call Read,Write,Glob,Grep "$work/find-$i.md" >"$work/find-$i.out" 2>"$work/find-$i.err" &
+    "$nb/tools/vet-find.md" "@DIR@/units.json" "@DIR@/dossier.json" "@DIR@/finds.json" "$test_text" >"$work/find-$i.md"
+  call Read,Write "$work/find-$i.md" "$unitsf:units.json" "$dossier:dossier.json" -- "finds.json:$stem.finds-$i.json" >"$work/find-$i.out" 2>"$work/find-$i.err" &
 done
 wait
 show_call_errors
+check_bad
 for i in 1 2 3; do [ -s "$stem.finds-$i.json" ] || die "find pass $i wrote no candidates ($(head -c 300 "$work/find-$i.out" "$work/find-$i.err"))"; done
 python3 "$nb/tools/units-confirm" pool "$unitsf" "$dossier" "$cands" "$stem".finds-[123].json >&2 || die "pooling the candidates failed"
 # 3b. each candidate confirmed alone: it sees the reader rule (with its file and heading), the sentence and the written test, and nothing else
@@ -651,8 +743,8 @@ PYEOF2
 cat "$work/confirm-parse.err" >&2   # the python step's one summary line
 # 3c. the answering judge: one call that answers every unit
 python3 -c 'import sys
-print(open(sys.argv[1], encoding="utf-8").read().format(units=sys.argv[2], dossier=sys.argv[3], answers=sys.argv[4]))' "$nb/tools/vet-units.md" "$unitsf" "$dossier" "$answers" >"$work/answer.md" || die "couldn't write the answering prompt"
-call Read,Write,Glob,Grep "$work/answer.md" >"$work/answer.out" 2>"$work/answer.err" || { show_call_errors; echo "vet: the answering judge said:" >&2; safe_tail "$work/answer.md.json" 5; die "the answering judge exited non-zero"; }
+print(open(sys.argv[1], encoding="utf-8").read().format(units=sys.argv[2], dossier=sys.argv[3], answers=sys.argv[4]))' "$nb/tools/vet-units.md" "@DIR@/units.json" "@DIR@/dossier.json" "@DIR@/answers.json" >"$work/answer.md" || die "couldn't write the answering prompt"
+call Read,Write "$work/answer.md" "$unitsf:units.json" "$dossier:dossier.json" -- "answers.json:$answers" >"$work/answer.out" 2>"$work/answer.err" || { check_bad; show_call_errors; echo "vet: the answering judge said:" >&2; safe_tail "$work/answer.md.json" 5; die "the answering judge exited non-zero"; }
 show_call_errors
 login_scan || die "the judge's output held your login's secrets, so no report was written"
 [ -s "$answers" ] || die "the answering judge wrote no answers to $answers ($(head -c 300 "$work/answer.out" "$work/answer.err"))"
@@ -664,10 +756,11 @@ echo "vet: units: $computed" >&2
 python3 "$nb/tools/units-verdict" "$unitsf" "$answers" --json >"$verdictf" || die "couldn't write the verdict records"
 # 3e. the prose judge: only the Why paragraph, the Do this steps and the rules patch
 python3 -c 'import sys
-print(open(sys.argv[1], encoding="utf-8").read().format(reader_noun=sys.argv[2], reader_cite=sys.argv[3], name=sys.argv[4], target=sys.argv[5], dossier=sys.argv[6], verdict_json=open(sys.argv[7], encoding="utf-8").read(), prose=sys.argv[8]))' \
-  "$nb/tools/vet-prose.md" "$reader_noun" "$reader_cite" "$name${version:+ $version}" "$target" "$dossier" "$verdictf" "$prose" >"$work/prose.md" || die "couldn't write the prose prompt"
-call Read,Write,Glob,Grep "$work/prose.md" >"$work/prose.out" 2>"$work/prose.err"
+print(open(sys.argv[1], encoding="utf-8").read().format(reader_noun=sys.argv[2], reader_cite=sys.argv[3], name=sys.argv[4], dossier=sys.argv[5], verdict_json=open(sys.argv[6], encoding="utf-8").read(), prose=sys.argv[7]))' \
+  "$nb/tools/vet-prose.md" "$reader_noun" "$reader_cite" "$name${version:+ $version}" "@DIR@/dossier.json" "$verdictf" "@DIR@/prose.json" >"$work/prose.md" || die "couldn't write the prose prompt"
+call Read,Write "$work/prose.md" "$dossier:dossier.json" -- "prose.json:$prose" >"$work/prose.out" 2>"$work/prose.err"
 prose_rc=$?
+check_bad
 if [ "$credcopy" = yes ]; then
   [ "$(cksum <"$reader/.credentials.json" 2>/dev/null)" = "$credsum" ] || echo "vet: the judge rewrote its login file, so you may need to log in again" >&2
   login_scan || die "the judge's output held your login's secrets, so no report was written"

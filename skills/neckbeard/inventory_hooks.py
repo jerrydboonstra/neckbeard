@@ -189,9 +189,10 @@ def _identify_hook_script(cmd, plugin_root):
 
     Deliberately not gated on an extension list or on quoting. Expands the
     plugin-root variable (with its default forms), takes every
-    whitespace-separated token, strips quotes, and returns the first that
-    exists as a file inside the tree. Anything else is unidentifiable, which
-    is a reportable state, not silence."""
+    whitespace-separated token, strips the quotes at its ends (and, if that
+    names nothing, every quote), and returns the first that exists as a file
+    inside the tree. Anything else is unidentifiable, which is a reportable
+    state, not silence."""
     rel = inline_require_script(cmd)
     if rel:   # node -e require(<plugin root>/<rel>): the script is <rel>, read as any hook script is
         c = os.path.normpath(os.path.join(plugin_root, rel))
@@ -202,17 +203,21 @@ def _identify_hook_script(cmd, plugin_root):
     # is never split; the real root goes in per token.
     mark = "\0PLUGIN_ROOT\0"
     for tok in _expand_plugin_root(cmd, mark).split():
-        t = tok.strip("\"'").replace(mark, plugin_root)
-        if not t or t.startswith("-"):
-            continue
-        cands = [t] if os.path.isabs(t) else [
-            os.path.join(plugin_root, t),
-            os.path.join(plugin_root, "hooks", os.path.basename(t)),
-        ]
-        for c in cands:
-            c = os.path.normpath(c)
-            if os.path.isfile(c) and _within(c, plugin_root):
-                return c
+        # A word quoted only in part ("$ROOT"/x.sh) keeps an inner quote after
+        # the ends are stripped, so it gets a second try with none. Quotes go
+        # before the real root goes in: its path may hold an apostrophe.
+        for word in (tok.strip("\"'"), tok.replace('"', "").replace("'", "")):
+            t = word.replace(mark, plugin_root)
+            if not t or t.startswith("-"):
+                continue
+            cands = [t] if os.path.isabs(t) else [
+                os.path.join(plugin_root, t),
+                os.path.join(plugin_root, "hooks", os.path.basename(t)),
+            ]
+            for c in cands:
+                c = os.path.normpath(c)
+                if os.path.isfile(c) and _within(c, plugin_root):
+                    return c
     return None
 
 
@@ -232,20 +237,62 @@ def _command_is_script_alone(cmd, plugin_root):
     return len(toks) == 1 and not re.search(r"[;&|<>`$()]", toks[0].replace(mark, ""))
 
 
+_LANG_BY_NAME = (("python", "a Python script"), ("node", "a Node script"), ("ruby", "a Ruby script"), ("perl", "a Perl script"))
+_LANG_BY_EXT = {".py": "a Python script", ".js": "a Node script", ".mjs": "a Node script", ".cjs": "a Node script",
+                ".rb": "a Ruby script", ".pl": "a Perl script"}
+_SHELL_NAMES = {"sh", "bash", "dash", "zsh", "ksh", "ash"}
+
+
+def _not_traced_reason(script, first):
+    """Why a hook script that is not traced at all was not: its first line (shebang) decides, then its extension. The words
+    can hold the target's text, so a ';' (the note's separator) is turned into ',' before it is recorded."""
+    if first.startswith("#!"):
+        parts = first[2:].split()
+        prog = os.path.basename(parts[0]) if parts else ""
+        rest = parts[1:]
+        if prog == "env":
+            while rest and (rest[0].startswith("-") or "=" in rest[0]):   # env's own options and NAME=value words come first; the shell's options come after its name
+                rest = rest[1:]
+            prog, rest = (os.path.basename(rest[0]), rest[1:]) if rest else ("", [])
+        for name, words in _LANG_BY_NAME:
+            if re.fullmatch(name + r"(js)?[\d.]*", prog):
+                return f"{words}; neckbeard traces only shell hooks"
+        if prog in _SHELL_NAMES:
+            opts, after_opt = [], False   # options and the one plain word that may follow one (-o pipefail): no target text that could be a link or a table pipe
+            for t in rest:
+                if re.fullmatch(r"-{1,2}[A-Za-z][\w-]{0,20}", t):
+                    opts.append(t)
+                    after_opt = True
+                elif after_opt and re.fullmatch(r"[A-Za-z]\w{0,20}", t):
+                    opts.append(t)
+                    after_opt = False
+                else:
+                    break
+            line = "#!" + re.sub(r"[^\w.+-]", "", prog) + "".join(" " + t for t in opts)
+            return (f"a shell script whose first line ({line}) the trace does not take "
+                    "(it takes sh or bash with no options, by its usual path)")
+        return "not a shell script"
+    ext = os.path.splitext(script)[1]
+    if ext in _LANG_BY_EXT:
+        return f"{_LANG_BY_EXT[ext]}; neckbeard traces only shell hooks"
+    if ext in (".bash", ".zsh"):
+        return f"a shell script (by its {ext} name) the trace does not take (it takes sh or bash with no options, by its usual path)"
+    return "its language could not be told"
+
+
 def _shell_trace(script, cmd, plugin_root):
     """(trace, detail) for a shell hook script resolve_injected_text found no file in. trace is hook_shell's answer when
-    every statement passed, else None; detail is what to add to the unresolved note (None when the script is not a shell
-    script, so the note stays as it was)."""
+    every statement passed, else None; detail is what to add to the unresolved note: why the script was not traced, whatever its language."""
     text = read_text(script, limit=20_000) or ""
     if not (script.endswith(".sh") or SHELL_SHEBANG_RE.match(text.split("\n", 1)[0].strip())):
-        return None, None
+        return None, _not_traced_reason(script, text.split("\n", 1)[0].strip())
     if not _command_is_script_alone(cmd, plugin_root):
         return None, "the hook command runs more than the script"
     if os.path.getsize(script) > 20_000:
         return None, "line 1: longer than the 20000-byte read cap, so not traced"
     r = trace_shell_hook(text)
     if "stop" in r:
-        return None, f"line {r['stop'][0]}: {r['stop'][1]}"
+        return None, f"line {r['stop'][0]}: {r['stop'][1]}".replace(";", ",")
     return r, None
 
 
