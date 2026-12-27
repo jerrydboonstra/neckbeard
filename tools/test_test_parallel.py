@@ -320,5 +320,41 @@ sel = [l for l in r.stdout.splitlines() if l.startswith("test-changed: test_")]
 check("this repo's map: a diff touching only tools/vet selects test_badge, test_carrying_cost, test_read_status, test_slim, test_vet, test_vet_confine, test_vet_judge, test_vet_layers, test_vet_report, test_vet_session, test_vet_stability and test_vet_target_git and nothing else",
       len(sel) == 1 and sorted(sel[0].split()[1:]) == ["test_badge", "test_carrying_cost", "test_read_status", "test_slim", "test_vet", "test_vet_confine", "test_vet_judge", "test_vet_layers", "test_vet_report", "test_vet_session", "test_vet_stability", "test_vet_target_git"], r.stdout + r.stderr)
 
+# ---------------------------------------------------------------- temp folders: one per module, removed when it ends
+import signal, time
+LEAK = ("import os, sys, tempfile\nbase = os.environ['BASE']\nt = os.environ.get('TMPDIR', '')\ntempfile.mkdtemp()\n"
+        "open('leak.mark', 'w').close()\n")
+
+
+def leak_run(body, extra=(), env=None, stop_after_mark=False):
+    base = Path(tempfile.mkdtemp(prefix="tp-base-"))
+    TEMPS.append(base)
+    d = project({"test_leak": LEAK + body})
+    mark = d / "leak.mark"
+    e = {"BASE": str(base), "TMPDIR": str(base), **(env or {})}
+    proc = subprocess.Popen([sys.executable, str(d / "tools" / "test-parallel"), *extra], cwd=d, env={**os.environ, "TEST_PARALLEL_LOAD": "0.01", **e},
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if stop_after_mark:
+        end = time.time() + 30
+        while time.time() < end and not mark.exists():
+            time.sleep(0.1)
+        proc.send_signal(signal.SIGTERM)
+    try:
+        out = proc.communicate(timeout=60)[0]
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        out = proc.communicate()[0]
+    return proc.returncode, out, sorted(os.listdir(base))
+
+
+rc, out, left = leak_run("sys.exit(0 if t != base and t.startswith(base) else 1)\n")
+check("a module gets a TMPDIR of its own inside the runner's, and a passing module leaves nothing in it", (rc, left), (0, []))
+rc, out, left = leak_run("sys.exit(1)\n")
+check("a failing module leaves nothing in the runner's TMPDIR", (rc, left), (1, []))
+rc, out, left = leak_run("import time\ntime.sleep(60)\n", env={"TEST_PARALLEL_UNIT_LIMIT": "2"})
+check("a module stopped at the time limit leaves nothing in the runner's TMPDIR", left, [])
+rc, out, left = leak_run("import time\ntime.sleep(60)\n", stop_after_mark=True)
+check("a run stopped by SIGTERM exits 143 and leaves nothing in the runner's TMPDIR", (rc, left), (143, []))
+
 print(f"test_test_parallel: {'all passed' if not failures else str(len(failures)) + ' failed'}")
 sys.exit(1 if failures else 0)
