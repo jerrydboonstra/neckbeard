@@ -28,37 +28,9 @@ The sizes are the same whichever way you install it, by its [published report](d
 
 ## Install
 
-There are two ways, a skill or a plugin. The skill is the simplest to understand; the plugin is the one to pick, since only it can count on having the scripts that build the full report. Install one, not both, or you have the same skill twice.
-
-| | As a skill | As a plugin (recommended) |
-|---|---|---|
-| **Install** | clone the repo, link one folder | one line in Claude Code |
-| **Call it as** | `/neckbeard` | `/neckbeard:neckbeard` |
-| **Fit report** | often written by Claude, by hand | colours, counts and verdict set by code |
-| **Update** | `git pull` in the clone | `claude plugin update neckbeard@neckbeard` |
-| **Remove** | delete the link and the clone | `claude plugin uninstall neckbeard@neckbeard` |
-
-### As a skill
-
-A skill is a folder of instructions that Claude Code reads when you ask for it. Clone the repo and link the folder:
-
-```bash
-git clone https://github.com/jerrydboonstra/neckbeard.git ~/src/neckbeard
-mkdir -p ~/.claude/skills
-ln -s ~/src/neckbeard/skills/neckbeard ~/.claude/skills/neckbeard
-```
-
-**What you give up:** the scripts that set the report's colours, counts and verdict are in the clone's `tools/` folder, outside the skill's own. Claude doesn't always find them through the link, and never from a copied folder. Then it writes the report by hand, in plain Markdown, and says the colours and counts are its own.
-
 ### As a plugin (recommended)
 
-The same skill, with its scripts beside it, so code sets the report's colours, counts and verdict. There is no clone to keep, and you can turn it off or remove it from `/plugin`.
-
-**Paste into Claude Code** (in the terminal, or in the Code tab of the Claude desktop app):
-
-> Install the plugin neckbeard from the marketplace jerrydboonstra/neckbeard: run `claude plugin marketplace add jerrydboonstra/neckbeard`, then `claude plugin install neckbeard@neckbeard`. Check that `python3 --version` is 3.11 or later, and if it isn't, tell me in plain words how to get it. Then tell me to run /reload-plugins, and that I can say "vet this plugin" with a plugin's name or folder.
-
-**Or type one line in Claude Code** (version 2.1.275 or later):
+Type this in Claude Code (version 2.1.275 or later):
 
 ```text
 /plugin install neckbeard --marketplace jerrydboonstra/neckbeard
@@ -66,14 +38,37 @@ The same skill, with its scripts beside it, so code sets the report's colours, c
 
 It asks you to confirm the marketplace (press `y`), then where to install: pick "for you", the first option.
 
-**Or run two lines in a shell:**
+Or paste this into Claude Code, in the terminal or in the Code tab of the Claude desktop app:
+
+> Install the plugin neckbeard from the marketplace jerrydboonstra/neckbeard: run `claude plugin marketplace add jerrydboonstra/neckbeard`, then `claude plugin install neckbeard@neckbeard`. Check that `python3 --version` is 3.11 or later, and if it isn't, tell me in plain words how to get it. Then tell me to run /reload-plugins, and that I can say "vet this plugin" with a plugin's name or folder.
+
+Or run these two lines in a shell:
 
 ```bash
 claude plugin marketplace add jerrydboonstra/neckbeard
 claude plugin install neckbeard@neckbeard
 ```
 
-Claude Code doesn't update it by itself unless you turn that on: open `/plugin`, go to Marketplaces and pick neckbeard.
+- **You get:** the skill and the scripts that build its report, so code sets the colours, counts and verdict.
+- **Call it:** `/neckbeard:neckbeard`
+- **Update:** `claude plugin update neckbeard@neckbeard`. Claude Code won't do it by itself unless you turn that on: open `/plugin`, go to Marketplaces and pick neckbeard.
+- **Remove:** `claude plugin uninstall neckbeard@neckbeard`
+
+### As a skill
+
+Pick this when you'd rather not add a marketplace or a plugin, and want a folder you can open and read. Use it instead of the plugin, not beside it, or you have the same skill twice. Clone the repo and link the skill's folder:
+
+```bash
+git clone https://github.com/jerrydboonstra/neckbeard.git ~/src/neckbeard
+mkdir -p ~/.claude/skills
+ln -s ~/src/neckbeard/skills/neckbeard ~/.claude/skills/neckbeard
+```
+
+- **You get:** the same skill, under a shorter name.
+- **You give up:** a report you can count on code to build. The scripts sit in the clone's `tools/` folder, and Claude doesn't always find them through the link (never from a copied folder). Then it writes the report by hand, in plain Markdown, and says the colours and counts are its own.
+- **Call it:** `/neckbeard`
+- **Update:** `git -C ~/src/neckbeard pull`
+- **Remove:** `rm ~/.claude/skills/neckbeard`, then delete the clone.
 
 ### What it needs
 
