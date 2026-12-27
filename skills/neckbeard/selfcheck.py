@@ -25,6 +25,9 @@ repo exists to catch, so the standard applies to its own code first.
 5. CLAUDE.md @-IMPORTS. A rules file can pull in others; discovery must follow those
    imports the way Claude Code does, and must still refuse one that points outside
    the target.
+
+6. THE TOOLS FOLDER. Which folder holds tools/vet decides whether a report is built by
+   code or by hand; a wrong answer prints a plausible line and says nothing.
 """
 import sys, os, json, subprocess, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -655,13 +658,22 @@ chk("the dossier names each skill, command and agent whose frontmatter fails, an
 # ------------------------------------------------------------ 6. the tools folder
 # Which folder holds tools/vet decides whether a report is built by code or by hand, and a
 # wrong answer prints a plausible line and says nothing (skill-link-misses-tools).
-import shutil
+import atexit, shutil
+MADE = []
+atexit.register(lambda: [shutil.rmtree(d, True) for d in MADE])
+
+
+def mk(prefix):
+    MADE.append(os.path.realpath(tempfile.mkdtemp(prefix=prefix)))
+    return MADE[-1]
+
+
 SRC = os.path.dirname(os.path.realpath(inventory.__file__))
 TOOLS = ("vet", "rule-units", "vet-units.md")
 
 
 def layout(name="neckbeard", tools=TOOLS, skill=("skills",)):
-    r = os.path.realpath(tempfile.mkdtemp(prefix="sc-t-"))
+    r = mk("sc-t-")
     write(os.path.join(r, ".claude-plugin", "plugin.json"), {"name": name})
     os.makedirs(os.path.join(r, "tools"))
     for n in tools:
@@ -671,13 +683,13 @@ def layout(name="neckbeard", tools=TOOLS, skill=("skills",)):
 
 
 def line1(script):
-    t = os.path.realpath(tempfile.mkdtemp(prefix="sc-x-"))
+    t = mk("sc-x-")
     write(os.path.join(t, ".claude-plugin", "plugin.json"), {"name": "d"})
     return subprocess.run([sys.executable, script, t], capture_output=True, text=True, cwd=t).stderr.split("\n", 1)[0]
 
 
 root, script = layout()
-home = os.path.realpath(tempfile.mkdtemp(prefix="sc-h-"))
+home = mk("sc-h-")
 os.makedirs(os.path.join(home, "skills"))
 os.symlink(os.path.dirname(script), os.path.join(home, "skills", "neckbeard"))
 link = os.path.join(home, "skills", "neckbeard", "inventory.py")
