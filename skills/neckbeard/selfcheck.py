@@ -29,7 +29,9 @@ repo exists to catch, so the standard applies to its own code first.
 6. THE TOOLS FOLDER. Which folder holds tools/vet decides whether a report is built by
    code or by hand; a wrong answer prints a plausible line and says nothing.
 """
-import sys, os, json, subprocess, tempfile
+import sys, os, json, subprocess, tempfile, atexit, shutil
+MADE = []   # temp folders, removed at exit
+atexit.register(lambda: [shutil.rmtree(d, True) for d in MADE])
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from inventory import classifiable_items
 import inventory
@@ -83,7 +85,7 @@ def write(path, obj):
         json.dump(obj, f)
 
 
-tmp = tempfile.mkdtemp()
+tmp = tempfile.mkdtemp(); MADE.append(tmp)
 home, proj = os.path.join(tmp, "home"), os.path.join(tmp, "proj")
 os.makedirs(home); os.makedirs(proj)
 inventory.CLAUDE_HOME = home          # set directly: the module read it at import
@@ -144,7 +146,7 @@ chk("settings with no enabledPlugins key", merge(nokey), {"alpha@example-market"
 # ------------------------------------------------------------------- 3. the wiring
 # Every case here goes through a real call site: discover_current_rules(), or the CLI
 # itself in a subprocess, so main()'s decision is the one under test.
-w = tempfile.mkdtemp()
+w = tempfile.mkdtemp(); MADE.append(w)
 wh, wp = os.path.join(w, "home"), os.path.join(w, "proj")
 os.makedirs(wp)
 mkt = os.path.join(w, "mkt")
@@ -658,9 +660,6 @@ chk("the dossier names each skill, command and agent whose frontmatter fails, an
 # ------------------------------------------------------------ 6. the tools folder
 # Which folder holds tools/vet decides whether a report is built by code or by hand, and a
 # wrong answer prints a plausible line and says nothing (skill-link-misses-tools).
-import atexit, shutil
-MADE = []
-atexit.register(lambda: [shutil.rmtree(d, True) for d in MADE])
 
 
 def mk(prefix):

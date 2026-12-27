@@ -102,8 +102,10 @@ def run_one(item):
             with open(os.path.join(d, "n", name), "w") as f:
                 f.write(body)
         try:
+            tmpd = os.path.join(d, "tmp")   # the child's temp folders go inside d, which is deleted below
+            os.makedirs(tmpd, exist_ok=True)
             r = subprocess.run([sys.executable, os.path.join(d, "n", "selfcheck.py")], capture_output=True,
-                               text=True, timeout=120)
+                               text=True, timeout=120, env=dict(os.environ, TMPDIR=tmpd))
             failed = set(FAIL_RE.findall(r.stdout))
             crash = "Traceback" in r.stderr
             if crash:
