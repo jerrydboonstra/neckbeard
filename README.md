@@ -4,11 +4,13 @@
 
 [![release](https://img.shields.io/github/v/release/jerrydboonstra/neckbeard)](https://github.com/jerrydboonstra/neckbeard/releases/latest) [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![CI](https://github.com/jerrydboonstra/neckbeard/actions/workflows/self-check.yml/badge.svg?branch=release/v2.0.7)](https://github.com/jerrydboonstra/neckbeard/actions/workflows/self-check.yml) [![CodeQL](https://github.com/jerrydboonstra/neckbeard/actions/workflows/codeql.yml/badge.svg?branch=release/v2.0.7)](https://github.com/jerrydboonstra/neckbeard/actions/workflows/codeql.yml) [![neckbeard report](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fjerrydboonstra%2Fneckbeard%2FHEAD%2Fdocs%2Fneckbeard-badge.json)](docs/neckbeard-report.md)
 
-> **I read the whole thing. You’re welcome.**
->
-> Reads the plugin. Writes the verdict. Edits nothing.
+**Reads the plugin. Writes the verdict. Edits nothing.**
 
-A Claude Code plugin can add text to every session, run hooks, and carry rules that clash with yours. neckbeard reads one before you install it, lists what it adds, and checks its rules against your `CLAUDE.md` and skills. It cites both rules so you can check, and never edits your rules or settings.
+> I read the whole thing. You’re welcome.
+
+A Claude Code plugin can add text to every session, run hooks, and carry rules that clash with yours.
+
+neckbeard reads one before you install it, lists what it adds, and checks its rules against your `CLAUDE.md` and skills. It cites both rules so you can check, and never edits your rules or settings.
 
 - **Facts report:** the hooks a plugin has, the text it injects, the sessions and subagents it reaches, and the files it may write outside your project. It says which parts it could not read. You run it from a clone, with nothing installed.
 - **Fit report:** each rule the plugin carries, compared with yours: which duplicate one, which contradict one, and which are new. Install neckbeard and say "vet this plugin".
