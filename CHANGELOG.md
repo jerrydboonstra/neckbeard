@@ -4,6 +4,26 @@
 
 What each round cost the tool is written up in `CASE-STUDIES.md`. This file is the short version.
 
+## 2.1.0 (2026-12-27)
+
+### Report
+- **A facts report now helps you check the plugin against your own rules.** Its first table is headed "How it affects everyone". Under it, "How it affects you" gives you a prompt to paste into Claude Code, and the same thing as shell lines.
+- **The report says why a hook wasn't read.** The reason stands next to the script's name, on both the "Injects" and "Hooks" cards. A long list is cut between hooks, never in the middle of one, and says how many more there are.
+- **A skill linked from a clone now builds the same report as the plugin.** Its script tells Claude where the report tools are. Before, Claude sometimes missed them and wrote the report by hand.
+
+### Hooks
+- **More short shell hooks are read in full:** those that check for a tool with `command -v NAME >/dev/null`, and those that choose what to print with a simple `case` on a variable. The report lists what every branch prints.
+- **A hook is named even when only part of its path is quoted,** as in `"${CLAUDE_PLUGIN_ROOT}"/hooks/x.sh`. It used to read as unidentifiable.
+- **A `( … )` group keeps all its printed lines.** When its last command sent output elsewhere, the earlier lines were lost. A group that sends its errors to a file now counts as writing that file.
+
+### Security
+- **Each judge `tools/vet` starts now works in an empty folder of its own.** It gets copies of the files it needs and only the Read and Write tools inside that folder; the one that confirms a conflict gets no tools. None of your settings files are loaded. Under `--judge own`, a login that is set only in a settings file may stop working; set it in your shell instead.
+- **A fit report from `tools/vet` needs Claude Code 2.1.358 or later.** With an older one it stops and says so. Facts reports are not affected.
+- **The skill now tells Claude to judge a plugin by reading it, and never to run its code,** not even a copy in a scratch folder. Nothing told it so before. SECURITY.md now says which limits neckbeard's own code enforces and which are instructions to Claude.
+
+### For contributors
+- **The self-check, the mutation tool and the test runner remove the temp folders they make.** In 2.0.7 the self-check left two behind each time.
+
 ## 2.0.7 (2026-11-29)
 
 ### Report
