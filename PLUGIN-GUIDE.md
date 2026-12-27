@@ -86,7 +86,7 @@ What neckbeard looks for under each rule, and how plugins usually comply.
 | live surface | MCP servers, network access, and commands its hooks and skills run | name each; keep hook commands local and bounded by a timeout |
 | refused reads | any path that leaves the plugin's tree, through a symlink or `../` | none; any refusal fails the card |
 
-**Write hook commands the inventory can follow.** Use `${CLAUDE_PLUGIN_ROOT}/path/to/script`. neckbeard 1.14.0 and earlier don't follow the shell's default forms, such as `${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT}}`; the next release does. A command the inventory can't tie to a file lands in `unidentifiable_hooks`, and the judge then has to read your scripts itself. A script whose output is built at run time lands in `unresolved_hooks`: found, but what it injects is not traced.
+**Write hook commands the inventory can follow.** Use `${CLAUDE_PLUGIN_ROOT}/path/to/script`. The shell's default forms, such as `${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT}}`, work too, and so does quoting only part of the path. A command the inventory can't tie to a file lands in `unidentifiable_hooks`, and the judge then has to read your scripts itself. A script it finds but can't follow to the end lands in `unresolved_hooks`, and the report says why. [SECURITY.md](SECURITY.md) lists the shell shapes it can follow.
 
 ## Patterns
 

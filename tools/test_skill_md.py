@@ -68,6 +68,10 @@ check("Step 3 gives a conflict in units-confirm's form (quote, reader_rule, held
       all(w in step3 for w in ("quote", "reader_rule", "held_in", "hard_stop")))
 check("Step 3 names the plain path for a skill folder with no tools/ beside it, and says the colours are the model's",
       "plain skill folder" in step3 and "model's work" in step3 and "makes them by code" in step3)
+step1 = " ".join(section(SKILL, "## Step 1", "## Step 2").split())   # hard-wrapped, so join before looking
+said = step1.find("judge the target by reading it, and never run its code")
+check("Step 1 says to judge the target by reading it and never run its code, before it names --live-mcp",
+      0 <= said < step1.find("--live-mcp"), f"sentence at {said}, --live-mcp at {step1.find('--live-mcp')}")
 
 # 3. the verdict list equals tools/fit's table; the plain template's Key lists exactly the marks the tools use
 fit = load("fit")
