@@ -356,16 +356,21 @@ check("a module stopped at the time limit leaves nothing in the runner's TMPDIR"
 rc, out, left = leak_run("import time\ntime.sleep(60)\n", stop_after_mark=True)
 check("a run stopped by SIGTERM exits 143 and leaves nothing in the runner's TMPDIR", (rc, left) == (143, []), repr((rc, left)))
 
-# stopped with modules still queued: the next module must never start, and nothing is left behind
+# stopped with a module still queued: -j 2, three modules. The first two install a SIGTERM handler that takes a second to
+# exit, then write their mark; the third writes its mark as its first act. After both marks, SIGTERM: whichever of the two
+# the old handler stops first frees its thread to start the third while the runner waits on the other.
+SLOW = ("import signal, sys, time, tempfile\ntempfile.mkdtemp()\n"
+        "signal.signal(signal.SIGTERM, lambda *_: (time.sleep(1), sys.exit(0)))\n"
+        "open('{n}.mark', 'w').close()\ntime.sleep(60)\n")
 base = Path(tempfile.mkdtemp(prefix="tp-base-"))
 TEMPS.append(base)
-d = project({"test_leak": LEAK + "import time\ntime.sleep(60)\n",
-             "test_leak2": "import os, tempfile, time\ntempfile.mkdtemp()\nopen('second.mark', 'w').close()\ntime.sleep(5)\n"})
-proc = subprocess.Popen([sys.executable, str(d / "tools" / "test-parallel"), "-j", "1"], cwd=d,
-                        env={**os.environ, "TEST_PARALLEL_LOAD": "0.01", "BASE": str(base), "TMPDIR": str(base)},
+d = project({"test_a": SLOW.format(n="a"), "test_b": SLOW.format(n="b"),
+             "test_c": "import tempfile\nopen('c.mark', 'w').close()\ntempfile.mkdtemp()\n"})
+proc = subprocess.Popen([sys.executable, str(d / "tools" / "test-parallel"), "-j", "2"], cwd=d,
+                        env={**os.environ, "TEST_PARALLEL_LOAD": "0.01", "TMPDIR": str(base)},
                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 end = time.time() + 30
-while time.time() < end and not (d / "leak.mark").exists():
+while time.time() < end and not ((d / "a.mark").exists() and (d / "b.mark").exists()):
     time.sleep(0.1)
 proc.send_signal(signal.SIGTERM)
 try:
@@ -374,7 +379,7 @@ except subprocess.TimeoutExpired:
     proc.kill()
     proc.communicate()
 time.sleep(2)
-check("a run stopped with a module still queued never starts that module", not (d / "second.mark").exists(), "the second module started")
+check("a run stopped with a module still queued never starts that module", not (d / "c.mark").exists(), "the third module started")
 check("a run stopped with a module still queued leaves nothing in the runner's TMPDIR", os.listdir(base) == [], repr(sorted(os.listdir(base))))
 
 print(f"test_test_parallel: {'all passed' if not failures else str(len(failures)) + ' failed'}")
