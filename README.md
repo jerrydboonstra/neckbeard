@@ -153,7 +153,7 @@ Rounds: [ponytail](CASE-STUDIES.md#1-ponytail-the-one-that-started-it) · [itsel
 - **It reads** the plugin you point it at and the rules you already run. It never edits a rules file, never touches `settings.json`, and never uninstalls or disables anything.
 - **It fetches** with `git clone`, only when you give it a git URL.
 - **It sends** nothing for a facts report, which calls no model. For a fit report, `tools/vet` runs `claude -p`, and the plugin's text and the rules it is judged against go to Claude on your account. The installed skill does that judging in your own session.
-- **It starts the plugin's code** only with `--live-mcp NAME`, which runs one MCP server the plugin declares, under your account.
+- **It starts the plugin's code** only with `--live-mcp NAME`, which runs one MCP server the plugin declares, under your account ([its limits](docs/live-mcp.md)).
 
 Every file it reads and writes, and what each step can reach: [docs/what-it-reads-and-runs.md](docs/what-it-reads-and-runs.md).
 
