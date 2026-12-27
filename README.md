@@ -140,9 +140,9 @@ From a clone, `tools/vet` writes the finished report and `tools/neckbeard` print
 - **It reads** the plugin you point it at and the rules you already run. It never edits a rules file, never touches `settings.json`, and never uninstalls or disables anything.
 - **It fetches** with `git clone`, only when you give it a git URL.
 - **It sends** nothing for a facts report, which calls no model. For a fit report, `tools/vet` runs `claude -p`, and the plugin's text and the rules it is judged against go to Claude on your account. The installed skill does that judging in your own session.
-- **Its own code starts the plugin's** only with `--live-mcp NAME`, which runs one MCP server the plugin declares, under your account ([its limits](docs/live-mcp.md)). The skill tells Claude never to run it. That is an instruction; your permission settings are the guard.
+- **Its own code starts the plugin's** only with `--live-mcp NAME`, which runs one MCP server the plugin declares, under your account ([its limits](docs/live-mcp.md)). The skill tells Claude never to run it. That's an instruction; your permission settings are the guard.
 
-In full: [docs/what-it-reads-and-runs.md](docs/what-it-reads-and-runs.md).
+More: [docs/what-it-reads-and-runs.md](docs/what-it-reads-and-runs.md).
 
 ## What it does not do
 
