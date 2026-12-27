@@ -128,7 +128,7 @@ r, first = run_inv(os.path.join(partial, "skills", "neckbeard", "inventory.py"),
 chk("4. a root missing tools/vet-units.md: tools: none", first == "tools: none", repr(first))
 
 r, first = run_inv(INVENTORY, small_target())
-chk("4. run from the repo: the line names the repo's tools", first == "tools: " + os.path.join(NB, "tools"), repr(first))
+chk("4. run from the repo: the line names the repo's tools", first == "tools: " + os.path.join(os.path.realpath(NB), "tools"), repr(first))
 r, first = run_inv(os.path.join(clone, "skills", "neckbeard", "inventory.py"), small_target())
 chk("4. run from a plugin folder: the line names that folder's tools", first == "tools: " + os.path.join(clone, "tools"), repr(first))
 
@@ -143,7 +143,8 @@ chk("4. without --out, stdout still parses as JSON", ok, r.stdout[:200])
 r, first = run_inv(os.path.join(home3, "skills", "neckbeard", "inventory.py"), small_target("tools: /somewhere\n"))
 chk("4. a target line 'tools: /somewhere' does not become the first line", first == "tools: none", repr(first))
 r, first = run_inv(INVENTORY, small_target("tools: /somewhere\n"))
-chk("4. a look-alike line in the target leaves the repo's own line first", first == "tools: " + os.path.join(NB, "tools"), repr(first))
+chk("4. target text is never echoed to stderr", "/somewhere" not in r.stderr, r.stderr[:200])
+chk("4. a look-alike line in the target leaves the repo's own line first", first == "tools: " + os.path.join(os.path.realpath(NB), "tools"), repr(first))
 
 for t_ in TEMPS:
     shutil.rmtree(t_, ignore_errors=True)

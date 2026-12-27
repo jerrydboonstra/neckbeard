@@ -364,9 +364,9 @@ def main():
                     help=argparse.SUPPRESS)
     ap.add_argument("--live-mcp-max-pages", type=int, default=16, help=argparse.SUPPRESS)
     ap.add_argument("--live-mcp-max-items", type=int, default=500, help=argparse.SUPPRESS)
-    args = ap.parse_args()
-    # First line of output, before the target or any rule file is read; SKILL.md Step 3 takes its path from it.
+    # First line of output, before arguments, the target or any rule file are read; SKILL.md Step 3 takes its path from it.
     print(f"tools: {find_tools() or 'none'}", file=sys.stderr, flush=True)
+    args = ap.parse_args()
 
     with tempfile.TemporaryDirectory(prefix="neckbeard-") as tmp:
         path, resolution = resolve_target(args.target, tmp)

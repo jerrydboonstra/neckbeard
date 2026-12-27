@@ -32,6 +32,8 @@ loads; use it:
 python3 <this skill's directory>/inventory.py <target> [--project-dir DIR] [--extra-rules PATH] [--out FILE]
 ```
 
+First stderr line: `tools: <folder>` or `tools: none`. Keep stderr; Step 3 uses it.
+
 The default is static and must stay that way. Only when the user explicitly
 asks to inspect a live MCP server, add `--live-mcp NAME`, where `NAME` is one
 server in the target's checked-in declaration. That option starts a contained
@@ -60,7 +62,7 @@ adds a file or directory to the current-rules corpus when the auto-discovery
 below would miss something (a rules file with a name Claude Code doesn't look
 for on its own).
 
-The script's first stderr line is `tools: <folder>` or `tools: none` (Step 3 uses it; keep stderr). It prints one JSON dossier, or with `--out` writes it to `FILE` (Step 3's tools/ path wants `<stem>.dossier.json` beside the report): `target` (what the thing actually does —
+The script prints one JSON dossier, or with `--out` writes it to `FILE` (Step 3's tools/ path wants `<stem>.dossier.json` beside the report): `target` (what the thing actually does —
 its manifest, every skill, command and agent it bundles with their full text,
 any `CLAUDE.md` at its root under `rule_files`, every hook it registers and
 what each one injects where that's statically resolvable, whether
@@ -163,7 +165,7 @@ so and ask before writing.
 
 Path A's working files go beside the report as `<stem>.dossier.json`, `<stem>.units.json`, `<stem>.answers.json` and `<stem>.prose.json` (`<stem>`: the report's path without `.md`). They quote the user's rules: check they are ignored too.
 
-**Two paths.** If Step 1's first line was `tools: <folder>`, take path A and call that folder `<tools>`. If it was `tools: none`, take path B. No other check.
+**Two paths.** If Step 1's first line was `tools: <folder>`, take path A and call that folder `<tools>` (quote it). If it was `tools: none`, take path B. No other check.
 
 **Path A: the session judges, code reports.** Code gives the colours, counts and verdict; you write none.
 
