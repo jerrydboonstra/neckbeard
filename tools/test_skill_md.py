@@ -53,7 +53,7 @@ heads = ["## How it affects you", "## What it adds", "## Where it takes a positi
 lines3 = step3.split("\n")
 at = [lines3.index(h) if h in lines3 else -1 for h in heads]   # the heading lines themselves, not the Contents line that names them
 check("Step 3 names the three 2.0 layer headings, in order", all(i >= 0 for i in at) and at == sorted(at), repr(at))
-call = [l for l in step3.split("\n") if "tools/vet" in l and "--dossier" in l and "--answers" in l and "--prose" in l]
+call = [l for l in step3.split("\n") if "<tools>/vet" in l and "--dossier" in l and "--answers" in l and "--prose" in l]
 check("Step 3 gives the `tools/vet ... --dossier ... --answers ... --prose ...` call", bool(call))
 check('no line of SKILL.md is exactly "## ⚡ At a glance"', "## ⚡ At a glance" not in SKILL.split("\n"))
 check("path A runs tools/vet itself, as the bash script it is, not through python3", "python3 <tools>/vet" not in step3 and "`<tools>/vet <target>" in step3)
@@ -63,7 +63,7 @@ check("Step 1 says the script's first output line names the tools folder; Step 3
 check("Step 1 writes the dossier to a file beside the report (inventory's --out, <stem>.dossier.json)",
       "--out" in section(SKILL, "## Step 1", "## Step 2") and ".dossier.json" in section(SKILL, "## Step 1", "## Step 2"))
 check("Step 3 points at tools/rule-units and tools/vet-units.md for the units and the answer fields",
-      "tools/rule-units" in step3 and "vet-units.md" in step3)
+      "<tools>/rule-units" in step3 and "vet-units.md" in step3)
 check("Step 3 gives a conflict in units-confirm's form (quote, reader_rule, held_in, hard_stop)",
       all(w in step3 for w in ("quote", "reader_rule", "held_in", "hard_stop")))
 check("Step 3 names the plain path for a skill folder with no tools/ beside it, and says the colours are the model's",
