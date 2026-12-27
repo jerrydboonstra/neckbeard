@@ -30,6 +30,8 @@ import argparse
 import concurrent.futures
 import os
 import signal
+import shutil
+import tempfile
 import subprocess
 import sys
 import threading
@@ -119,6 +121,7 @@ class Quiet:
 
 CHILDREN = set()
 CHILDREN_LOCK = threading.Lock()
+TMPDIRS = set()   # each running module's own TMPDIR; removed when the module ends, however it ends
 
 
 def stop_group(proc):
@@ -136,10 +139,12 @@ def run_module(module, path, progress, loaded_at_fail=True):
     """(module, returncode or TIMED_OUT, output, seconds, position, under_load text or None)."""
     position = progress.start(module)
     began = time.monotonic()
+    tmpd = tempfile.mkdtemp(prefix="test-parallel-")
     proc = subprocess.Popen([sys.executable, path], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            text=True, errors="replace", start_new_session=True)
+                            text=True, errors="replace", start_new_session=True, env=dict(os.environ, TMPDIR=tmpd))
     with CHILDREN_LOCK:
         CHILDREN.add(proc)
+        TMPDIRS.add(tmpd)
     try:
         output, _ = proc.communicate(timeout=number("TEST_PARALLEL_UNIT_LIMIT", 900))
         code = proc.returncode
@@ -154,6 +159,8 @@ def run_module(module, path, progress, loaded_at_fail=True):
     finally:
         with CHILDREN_LOCK:
             CHILDREN.discard(proc)
+        shutil.rmtree(tmpd, ignore_errors=True)
+        TMPDIRS.discard(tmpd)
     elapsed = time.monotonic() - began
     under = None
     if code not in (0, TIMED_OUT) and loaded_at_fail:
@@ -195,7 +202,7 @@ def main(argv=None):
     chosen.sort(key=lambda m: (m != "test_selfcheck", m))
     # each module runs in a session of its own, so a signal to this runner never reaches it: pass SIGTERM, SIGINT and SIGHUP on
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        signal.signal(sig, lambda *_: ([stop_group(p) for p in list(CHILDREN)], os._exit(143)))
+        signal.signal(sig, lambda *_: ([stop_group(p) for p in list(CHILDREN)], [shutil.rmtree(t, True) for t in list(TMPDIRS)], os._exit(143)))
     progress = Progress(len(chosen))
     done = threading.Event()
 

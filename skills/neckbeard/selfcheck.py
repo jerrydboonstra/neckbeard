@@ -3,9 +3,7 @@
 
     python3 skills/neckbeard/selfcheck.py
 
-Each is load-bearing and none announces a mistake on its own. A tool that reads the
-wrong corpus and then reports a clean comparison is the decorative-guard shape this
-repo exists to catch, so the standard applies to its own code first.
+Each is load-bearing and none announces a mistake on its own.
 
 1. WHETHER TO READ THE READER'S PRIVATE RULE FILES. A security path: wrong in one
    direction it embeds the global CLAUDE.md in a dossier for a target that cannot use
@@ -29,9 +27,10 @@ repo exists to catch, so the standard applies to its own code first.
 6. THE TOOLS FOLDER. Which folder holds tools/vet decides whether a report is built by
    code or by hand; a wrong answer prints a plausible line and says nothing.
 """
-import sys, os, json, subprocess, tempfile, atexit, shutil
+import sys, os, json, subprocess, tempfile, atexit, shutil, signal
 MADE = []   # temp folders, removed at exit
 atexit.register(lambda: [shutil.rmtree(d, True) for d in MADE])
+for s in signal.SIGTERM, signal.SIGHUP: signal.signal(s, lambda *_: sys.exit(1))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from inventory import classifiable_items
 import inventory
