@@ -653,62 +653,43 @@ chk("the dossier names each skill, command and agent whose frontmatter fails, an
     (0, ["a"], ["c"], []))
 
 # ------------------------------------------------------------ 6. the tools folder
-# Which folder holds tools/vet decides whether a report is built by code or written by
-# hand, and a wrong answer prints a plausible line and says nothing. find_tools() takes a
-# script path, so each case is a small fake layout. See skill-link-misses-tools.
+# Which folder holds tools/vet decides whether a report is built by code or by hand, and a
+# wrong answer prints a plausible line and says nothing (skill-link-misses-tools).
 import shutil
-SKILL_SRC = os.path.dirname(os.path.realpath(inventory.__file__))
+SRC = os.path.dirname(os.path.realpath(inventory.__file__))
+TOOLS = ("vet", "rule-units", "vet-units.md")
 
 
-def layout(name="neckbeard", tools=("vet", "rule-units", "vet-units.md")):
-    root = os.path.realpath(tempfile.mkdtemp(prefix="sc-tools-"))
-    write(os.path.join(root, ".claude-plugin", "plugin.json"), {"name": name})
-    os.makedirs(os.path.join(root, "tools"))
+def layout(name="neckbeard", tools=TOOLS, skill=("skills",)):
+    r = os.path.realpath(tempfile.mkdtemp(prefix="sc-t-"))
+    write(os.path.join(r, ".claude-plugin", "plugin.json"), {"name": name})
+    os.makedirs(os.path.join(r, "tools"))
     for n in tools:
-        open(os.path.join(root, "tools", n), "w").write("x\n")
-    shutil.copytree(SKILL_SRC, os.path.join(root, "skills", "neckbeard"),
-                    ignore=shutil.ignore_patterns("__pycache__"))
-    return root
+        open(os.path.join(r, "tools", n), "w").write("x")
+    shutil.copytree(SRC, os.path.join(r, *skill, "neckbeard"), ignore=shutil.ignore_patterns("__pycache__"))
+    return r, os.path.join(r, *skill, "neckbeard", "inventory.py")
 
 
-def first_line(script):
-    t = os.path.realpath(tempfile.mkdtemp(prefix="sc-target-"))
-    write(os.path.join(t, ".claude-plugin", "plugin.json"), {"name": "demo"})
-    r = subprocess.run([sys.executable, script, t], capture_output=True, text=True, cwd=t)
-    return r.stderr.split("\n", 1)[0]
+def line1(script):
+    t = os.path.realpath(tempfile.mkdtemp(prefix="sc-x-"))
+    write(os.path.join(t, ".claude-plugin", "plugin.json"), {"name": "d"})
+    return subprocess.run([sys.executable, script, t], capture_output=True, text=True, cwd=t).stderr.split("\n", 1)[0]
 
 
-ok_root = layout()
-ok_script = os.path.join(ok_root, "skills", "neckbeard", "inventory.py")
-chk("the clone's tools folder is found from the skill's own folder",
-    inventory.find_tools(ok_script), os.path.join(ok_root, "tools"))
-link_home = os.path.realpath(tempfile.mkdtemp(prefix="sc-home-"))
-os.makedirs(os.path.join(link_home, "skills"))
-os.symlink(os.path.join(ok_root, "skills", "neckbeard"), os.path.join(link_home, "skills", "neckbeard"))
-chk("a linked skill folder finds the clone's tools, not the link's neighbours",
-    inventory.find_tools(os.path.join(link_home, "skills", "neckbeard", "inventory.py")),
-    os.path.join(ok_root, "tools"))
-copy_home = os.path.realpath(tempfile.mkdtemp(prefix="sc-copy-"))
-shutil.copytree(SKILL_SRC, os.path.join(copy_home, ".claude", "skills", "neckbeard"),
-                ignore=shutil.ignore_patterns("__pycache__"))
-os.makedirs(os.path.join(copy_home, "tools"))
-for n in ("vet", "rule-units", "vet-units.md"):
-    open(os.path.join(copy_home, "tools", n), "w").write("x\n")
-chk("a copied skill folder finds none, even with an unrelated tools two folders up",
-    inventory.find_tools(os.path.join(copy_home, ".claude", "skills", "neckbeard", "inventory.py")), None)
-chk("a root whose plugin.json is not neckbeard's finds none",
-    inventory.find_tools(os.path.join(layout("other"), "skills", "neckbeard", "inventory.py")), None)
-chk("a root missing tools/vet-units.md finds none",
-    inventory.find_tools(os.path.join(layout(tools=("vet", "rule-units")), "skills", "neckbeard", "inventory.py")), None)
-chk("a root missing tools/vet finds none",
-    inventory.find_tools(os.path.join(layout(tools=("rule-units", "vet-units.md")), "skills", "neckbeard", "inventory.py")), None)
-chk("a root missing tools/rule-units finds none",
-    inventory.find_tools(os.path.join(layout(tools=("vet", "vet-units.md")), "skills", "neckbeard", "inventory.py")), None)
-# The print line has its own `or 'none'`: run the script as a command, in a layout with tools and one without.
-chk("the command's first stderr line names the tools folder when there is one",
-    first_line(ok_script), "tools: " + os.path.join(ok_root, "tools"))
-chk("the command's first stderr line is 'tools: none' when there is none",
-    first_line(os.path.join(copy_home, ".claude", "skills", "neckbeard", "inventory.py")), "tools: none")
+root, script = layout()
+home = os.path.realpath(tempfile.mkdtemp(prefix="sc-h-"))
+os.makedirs(os.path.join(home, "skills"))
+os.symlink(os.path.dirname(script), os.path.join(home, "skills", "neckbeard"))
+link = os.path.join(home, "skills", "neckbeard", "inventory.py")
+croot, cscript = layout(skill=("x", "y"))  # a copy: two folders up is no plugin root
+chk("the real folder's tools are found, through a link too",
+    (inventory.find_tools(script), inventory.find_tools(link)), (root + "/tools",) * 2)
+chk("a copied skill folder, two folders below no plugin root, finds none", inventory.find_tools(cscript), None)
+chk("a root whose plugin.json is not neckbeard's finds none", inventory.find_tools(layout("other")[1]), None)
+chk("a root missing any one of the three tools files finds none",
+    [inventory.find_tools(layout(tools=tuple(n for n in TOOLS if n != m))[1]) for m in TOOLS], [None] * 3)
+chk("the command's first stderr line names the tools, or says none",
+    (line1(link), line1(cscript)), ("tools: " + root + "/tools", "tools: none"))
 
 print(f"\n{checks - fail} passed, {fail} failed")
 sys.exit(1 if fail else 0)
