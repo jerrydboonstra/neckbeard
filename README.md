@@ -74,6 +74,8 @@ ln -s ~/src/neckbeard/skills/neckbeard ~/.claude/skills/neckbeard
 
 Claude Code and Python 3.11 or later (standard library only), plus git to read a plugin from a git URL. It is tested on macOS and, in CI, Linux.
 
+A facts report calls no model. A fit report sends the plugin's text, and the rules it is judged against, to Claude on your account: see [What it runs, fetches and sends](#what-it-runs-fetches-and-sends).
+
 ### Then ask it
 
 Say "vet this plugin" to Claude, with a plugin's name, folder or git URL. That gives you the fit report, against your own rules. [Point it at the next plugin](#point-it-at-the-next-plugin-before-you-install-it) has the details.
@@ -128,18 +130,6 @@ A fit verdict needs the rules you already run, so a facts report gives none. To 
 The [gallery](examples/README.md) has seven public plugins and skill packs as facts reports, and neckbeard's fit report on itself, as a labelled demo of what a fit report looks like.
 
 Building a plugin of your own? **[PLUGIN-GUIDE.md](PLUGIN-GUIDE.md)** lists what neckbeard looks for under each of the sample reader's rules and on each card, and gives a ledger format for recording, rule by rule, how far your plugin means to comply.
-
-## What it runs, fetches and sends
-
-- **git:** when the target is a git URL, neckbeard runs `git clone --depth 1` of it into a temporary folder. `tools/vet` also runs `git` in the target's folder to name its commit and repo.
-- **`--live-mcp NAME`:** only when this option is given, by you or by Claude at your request, neckbeard starts that one local MCP server from the target and asks for its metadata. The server is the target's code, running under your account.
-- **`claude -p`:** without `--facts`, `tools/vet` judges in separate Claude sessions and sends the target's text and the reader's rules to Claude on your account.
-  - **Reach:** each session runs in an empty folder of its own, with copies of the files it needs. It can use only the Read and Write tools inside that folder, and the session that confirms a conflict has no tools.
-  - **Settings:** it loads none of your settings files or MCP servers ([SECURITY.md](SECURITY.md)).
-  - **Version:** these sessions need Claude Code 2.1.358 or later, and `tools/vet` says so if yours is older. A `--facts` report needs no Claude Code.
-  - **Login:** on Linux it may copy your login file into a throwaway folder for the run.
-- **Files:** `tools/vet` writes the report and its JSON files beside it, replacing those from an earlier run. The skill writes the evaluation and its working files.
-- **The installed skill:** it runs `inventory.py` with `python3` in your session. From a plugin install, and from a linked skill that finds them, it may also run `tools/rule-units`, and `tools/vet` on answers your session wrote, which calls no model. It registers no hooks, so it runs only when the skill is used.
 
 ## Point it at the next plugin before you install it
 
@@ -203,6 +193,18 @@ It then sorts every rule the target carries into one bucket:
 | **new, on-demand behavior** | new, and describes a one-shot job. Propose it as a skill, never a rule and never a hook. |
 
 You get an evaluation, not a patch. **It never edits a rules file, never touches `settings.json`, and never uninstalls or disables anything.** Acting on it is a separate step, and yours. A tool that judges what other plugins do to your config does not get to change your config unasked.
+
+## What it runs, fetches and sends
+
+- **git:** when the target is a git URL, neckbeard runs `git clone --depth 1` of it into a temporary folder. `tools/vet` also runs `git` in the target's folder to name its commit and repo.
+- **`--live-mcp NAME`:** only when this option is given, by you or by Claude at your request, neckbeard starts that one local MCP server from the target and asks for its metadata. The server is the target's code, running under your account.
+- **`claude -p`:** without `--facts`, `tools/vet` judges in separate Claude sessions and sends the target's text and the reader's rules to Claude on your account.
+  - **Reach:** each session runs in an empty folder of its own, with copies of the files it needs. It can use only the Read and Write tools inside that folder, and the session that confirms a conflict has no tools.
+  - **Settings:** it loads none of your settings files or MCP servers ([SECURITY.md](SECURITY.md)).
+  - **Version:** these sessions need Claude Code 2.1.358 or later, and `tools/vet` says so if yours is older. A `--facts` report needs no Claude Code.
+  - **Login:** on Linux it may copy your login file into a throwaway folder for the run.
+- **Files:** `tools/vet` writes the report and its JSON files beside it, replacing those from an earlier run. The skill writes the evaluation and its working files.
+- **The installed skill:** it runs `inventory.py` with `python3` in your session. From a plugin install, and from a linked skill that finds them, it may also run `tools/rule-units`, and `tools/vet` on answers your session wrote, which calls no model. It registers no hooks, so it runs only when the skill is used.
 
 ## What it does not do
 
