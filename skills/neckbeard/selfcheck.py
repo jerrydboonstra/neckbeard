@@ -85,6 +85,8 @@ def write(path, obj):
 
 
 tmp = tempfile.mkdtemp(); MADE.append(tmp)
+# children make their temp folders in here: one killed by a stop cannot remove its own, and atexit removes this folder
+os.environ["TMPDIR"] = tmp
 home, proj = os.path.join(tmp, "home"), os.path.join(tmp, "proj")
 os.makedirs(home); os.makedirs(proj)
 inventory.CLAUDE_HOME = home          # set directly: the module read it at import
