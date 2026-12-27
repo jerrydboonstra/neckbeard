@@ -675,9 +675,8 @@ TOOLS = ("vet", "rule-units", "vet-units.md")
 def layout(name="neckbeard", tools=TOOLS, skill=("skills",)):
     r = mk("sc-t-")
     write(os.path.join(r, ".claude-plugin", "plugin.json"), {"name": name})
-    os.makedirs(os.path.join(r, "tools"))
     for n in tools:
-        open(os.path.join(r, "tools", n), "w").write("x")
+        write(os.path.join(r, "tools", n), "x")
     shutil.copytree(SRC, os.path.join(r, *skill, "neckbeard"), ignore=shutil.ignore_patterns("__pycache__"))
     return r, os.path.join(r, *skill, "neckbeard", "inventory.py")
 
@@ -694,9 +693,11 @@ os.makedirs(os.path.join(home, "skills"))
 os.symlink(os.path.dirname(script), os.path.join(home, "skills", "neckbeard"))
 link = os.path.join(home, "skills", "neckbeard", "inventory.py")
 croot, cscript = layout(skill=("x", "y"))  # a copy: two folders up is no plugin root
+for n in TOOLS:
+    write(os.path.join(croot, "x", "tools", n), "x")  # unrelated tools two folders above the copy
 chk("the real folder's tools are found, through a link too",
     (inventory.find_tools(script), inventory.find_tools(link)), (root + "/tools",) * 2)
-chk("a copied skill folder, two folders below no plugin root, finds none", inventory.find_tools(cscript), None)
+chk("a copied skill folder finds none, though unrelated tools sit two folders above it", inventory.find_tools(cscript), None)
 chk("a root whose plugin.json is not neckbeard's finds none", inventory.find_tools(layout("other")[1]), None)
 chk("a root missing any one of the three tools files finds none",
     [inventory.find_tools(layout(tools=tuple(n for n in TOOLS if n != m))[1]) for m in TOOLS], [None] * 3)
