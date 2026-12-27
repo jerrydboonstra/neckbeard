@@ -348,13 +348,13 @@ def leak_run(body, extra=(), env=None, stop_after_mark=False):
 
 
 rc, out, left = leak_run("sys.exit(0 if t != base and t.startswith(base) else 1)\n")
-check("a module gets a TMPDIR of its own inside the runner's, and a passing module leaves nothing in it", (rc, left), (0, []))
+check("a module gets a TMPDIR of its own inside the runner's, and a passing module leaves nothing in it", (rc, left) == (0, []), repr((rc, left, out[-300:])))
 rc, out, left = leak_run("sys.exit(1)\n")
-check("a failing module leaves nothing in the runner's TMPDIR", (rc, left), (1, []))
+check("a failing module leaves nothing in the runner's TMPDIR", (rc, left) == (1, []), repr((rc, left)))
 rc, out, left = leak_run("import time\ntime.sleep(60)\n", env={"TEST_PARALLEL_UNIT_LIMIT": "2"})
-check("a module stopped at the time limit leaves nothing in the runner's TMPDIR", left, [])
+check("a module stopped at the time limit leaves nothing in the runner's TMPDIR", left == [], repr(left))
 rc, out, left = leak_run("import time\ntime.sleep(60)\n", stop_after_mark=True)
-check("a run stopped by SIGTERM exits 143 and leaves nothing in the runner's TMPDIR", (rc, left), (143, []))
+check("a run stopped by SIGTERM exits 143 and leaves nothing in the runner's TMPDIR", (rc, left) == (143, []), repr((rc, left)))
 
 print(f"test_test_parallel: {'all passed' if not failures else str(len(failures)) + ' failed'}")
 sys.exit(1 if failures else 0)
