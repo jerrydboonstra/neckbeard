@@ -178,6 +178,10 @@ for case, subs in getattr(m, "TARGETED", []):
     except BaseException as e:
         bad_rows.append((case, str(e)[:80]))
 chk("TARGETED is not empty", len(getattr(m, "TARGETED", [])) > 0, True)
+names = [case for case, _ in getattr(m, "TARGETED", [])]
+chk("TARGETED has a row for the no-frontmatter case and one for the copied-folder case",
+    [c for c in ("a file with no frontmatter has no errors",
+                 "a copied skill folder finds none, though unrelated tools sit two folders above it") if c not in names], [])
 chk("every TARGETED row applies to the skill folder", bad_rows, [])
 
 sys.exit(1 if fails else 0)
