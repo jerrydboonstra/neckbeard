@@ -323,7 +323,7 @@ chk("release runs report-check, on the tag or on HEAD when there is no tag yet, 
     (len(re.findall(r"report-check( REF=HEAD)? \|\| \{ [^}]*exit 1; \}", release)), release.find("report-check") < release.find("tools/release-push") != -1), (2, True))
 readme = open(os.path.join(NB, "README.md"), encoding="utf-8").read()
 badge_line = readme.split("\n")[4]
-chk("README line 5: badges read CI, license, release, CodeQL, neckbeard", [re.sub(r":.*", "", a) for a in re.findall(r"\[!\[([^\]]*)\]", badge_line)], ["CI", "license", "release", "CodeQL", "neckbeard report"])
+chk("README line 5: badges read release, license, CI, CodeQL, neckbeard", [re.sub(r":.*", "", a) for a in re.findall(r"\[!\[([^\]]*)\]", badge_line)], ["release", "license", "CI", "CodeQL", "neckbeard report"])
 # 12. the header's label names what was read: "+ uncommitted changes" on a dirty checkout, the tag under --release-tag
 def dirty(target):   # a commit, then a tracked file changed after it
     for c in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x"]):
