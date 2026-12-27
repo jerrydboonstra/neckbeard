@@ -38,16 +38,21 @@ Type this in Claude Code (version 2.1.275 or later):
 
 It asks you to confirm the marketplace (press `y`), then where to install: pick "for you", the first option.
 
-Or paste this into Claude Code, in the terminal or in the Code tab of the Claude desktop app:
+On an older Claude Code, or if you'd rather Claude did it, paste this instead:
 
-> Install the plugin neckbeard from the marketplace jerrydboonstra/neckbeard: run `claude plugin marketplace add jerrydboonstra/neckbeard`, then `claude plugin install neckbeard@neckbeard`. Check that `python3 --version` is 3.11 or later, and if it isn't, tell me in plain words how to get it. Then tell me to run /reload-plugins, and that I can say "vet this plugin" with a plugin's name or folder.
+```text
+Install the plugin neckbeard for me:
 
-Or run these two lines in a shell:
+1. Run: claude plugin marketplace add jerrydboonstra/neckbeard
+2. Run: claude plugin install neckbeard@neckbeard
+3. Check that python3 --version is 3.11 or later.
+   If it isn't, tell me in plain words how to get it.
 
-```bash
-claude plugin marketplace add jerrydboonstra/neckbeard
-claude plugin install neckbeard@neckbeard
+Then tell me to run /reload-plugins, and that I can say
+"vet this plugin" with a plugin's name or folder.
 ```
+
+It works in the terminal and in the Code tab of the Claude desktop app.
 
 - **You get:** the skill and the scripts that build its report, so code sets the colours, counts and verdict.
 - **Call it:** `/neckbeard:neckbeard`
@@ -167,11 +172,11 @@ It resolves hook injection **statically, or says it could not**. A hook that bui
 
 ## Why
 
-I nearly installed [ponytail](https://github.com/DietrichGebert/ponytail), the lazy-senior-dev persona plugin, which at the time injected about 1,300 tokens into every session and every subagent, permanently.
+neckbeard started with [ponytail](https://github.com/DietrichGebert/ponytail), a lazy-senior-dev persona plugin. It was already running in three projects when a closer look showed what it added: at the time, about 1,300 tokens in every session and every subagent.
 
-I asked an LLM to compare its rules with mine, and the answer was a list of overlaps and clashes with rules I rely on (never act on something risky without my approval). I had no good way to tell whether that answer was right.
+An LLM asked to compare its rules with the ones already there listed overlaps and clashes, some with rules that mattered, such as never doing something risky without approval. Nothing in the answer showed whether it was right.
 
-So I copied the rules I wanted into my config as plain text, deleted the plugin, and wrote neckbeard to make that comparison something you can check: every call cites the rule on each side.
+So the useful rules were copied out, the plugin was removed, and neckbeard was written to make that comparison one you can check: every call cites the rule on each side.
 
 The method is [Yanhua's](https://x.com/yanhua1010/status/2094612609932910828), who did the same audit by hand, against his own config, and published it. See [ATTRIBUTION.md](./ATTRIBUTION.md).
 
