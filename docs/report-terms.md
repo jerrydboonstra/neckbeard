@@ -15,4 +15,12 @@ What the words in the [README](../README.md) and in a neckbeard report mean.
 - **Card markers:** in "What it adds", a round marker says how much of a card neckbeard read. The square on "State it may leave" takes the colour of the Leaves state row in "How it affects everyone" ("How it affects you" in a fit report), and that card says in words when its list was not read in full.
 - **MCP servers:** programs a plugin can start to give Claude extra tools. [live-mcp.md](live-mcp.md) says how neckbeard can start one, and what it records.
 
-A fit verdict needs your rules, so a facts report gives none. The [README](../README.md) says how to get one.
+## How a report is laid out
+
+A report opens with a title, a header line (date, the plugin's version and commit or release tag, and the neckbeard version that made it) and a contents list. Then come three layers:
+
+- **How it affects everyone:** five rows (cost, reach, leaves state, live surface and read completeness). Under them, **How it affects you** gives you a prompt, and the same thing as shell lines, to check the plugin against your own rules. A fit report is already judged against one set of rules, so its five rows sit under "How it affects you".
+- **What it adds:** one card each for the text it injects, hooks, subagents and commands, the state it may leave, what it reaches outside the session, and its source. Each card says whether neckbeard read it in full, read it in part, or left something unread. "State it may leave" shows the colour of the leaves state row instead, and says in words when it was not read in full.
+- **Where it takes a position:** the topics its instruction files and hook templates take a position on, from a fixed list, with no judgement.
+
+A fit verdict needs your rules, so a facts report gives none. To get one, paste the prompt from the report's "How it affects you" into Claude Code, ask Claude to "vet this plugin" once neckbeard is [installed](../README.md#install), or run `tools/vet` with `--reader DIR` ([publish-your-report.md](publish-your-report.md) says how DIR is laid out).

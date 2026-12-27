@@ -8,14 +8,12 @@
 >
 > Reads the plugin. Writes the verdict. Edits nothing.
 
-Before you install a plugin into Claude Code, neckbeard reads it and lists what it would add to every session. It can also check the plugin's rules against yours. It changes nothing.
+A Claude Code plugin can add text to every session, run hooks, and carry rules that clash with yours. neckbeard reads one before you install it, lists what it adds, and checks its rules against your `CLAUDE.md` and skills. It cites both rules so you can check, and never edits your rules or settings.
 
-- **Facts report:** the hooks a plugin has, the text it injects, the sessions and subagents it reaches, and the files it may write outside your project. It says which parts it could not read, and ends its first section with a prompt you can paste to check the plugin against your own rules.
-- **Fit report:** each rule the plugin carries, compared with the rules you already run: which duplicate one of yours, which contradict one, and which are new. It needs your own rules.
+- **Facts report:** the hooks a plugin has, the text it injects, the sessions and subagents it reaches, and the files it may write outside your project. It says which parts it could not read. You run it from a clone, with nothing installed.
+- **Fit report:** each rule the plugin carries, compared with yours: which duplicate one, which contradict one, and which are new. Install neckbeard and say "vet this plugin".
 
 What a hook, a subagent and the other report terms mean: [docs/report-terms.md](docs/report-terms.md).
-
-**Tested by trying to break it, fifteen times, and every round is published.** Each [case study](CASE-STUDIES.md) shows what the tool printed and what that round cost it: the bug, the version that fixed it, and the check that guards it now.
 
 ## What it adds to your sessions
 
@@ -23,10 +21,49 @@ One skill, no hooks and no agents. A tool that catches plugins for running in th
 
 The sizes are the same whichever way you install it, by its [published report](docs/neckbeard-report.md) (tokens estimated as bytes / 4):
 
-- **In every session:** the skill's description, 764 characters, about 190 tokens. That is all Claude Code loads to know the tool is there.
+- **In every session:** the skill's description, 764 characters, about 190 tokens.
 - **Each time you use it:** the skill file, 17,832 bytes, about 4,460 tokens.
 
+## See a sample report before you install
+
+This is what neckbeard found when it read itself. It adds about 190 tokens to every session and runs only when you ask. The orange row counts files that write to disk: mostly neckbeard's own tests, then scripts such as the one that writes this report.
+
+<!-- report:docs/neckbeard-report -->
+> # 🔍 neckbeard
+>
+> `2026-11-29` · [jerrydboonstra/neckbeard](https://github.com/jerrydboonstra/neckbeard) 2.0.7 @ `v2.0.7` · made by neckbeard 2.0.7
+>
+> | | Row | In short |
+> |---|---|---|
+> | 🟩 | Cost | adds 764 characters to every session, ~191 tokens (764 characters of skill descriptions, 0 agent descriptions, 0 rule files, 0 hook text) |
+> | 🟩 | Reach | on demand only |
+> | 🟧 | Leaves state | 56 files write state (to: settings, temp, working folder, other absolute path, device, unknown); 3 more mention a home or config path, no write seen |
+> | 🟩 | Live surface | no hook commands, MCP servers or mods found |
+> | 🟩 | Read completeness | read in full |
+>
+> - 🟢 **Injects** · 1 skill · ~4458 tokens on demand · ~764 chars of skill descriptions every session · hook text read in full
+> - 🟢 **Hooks** · 0 hooks · read in full
+> - 🟢 **Subagents and commands** · no agents · 0 commands
+> - 🟧 **State it may leave** · 56 files write state; 3 files mention a home or config path · 13 named
+> - 🟢 **Reaches outside the session** · no MCP servers
+> - 🟢 **Source** · plugin · neckbeard 2.0.7 from plugin.json · commit v2.0.7 · no marketplace
+<!-- /report -->
+
+That is the top of a facts report: [the full one](docs/neckbeard-report.md). The [gallery](examples/README.md) has seven more, and a fit report.
+
+To make one yourself, put any plugin's folder in place of the `.`:
+
+```bash
+git clone https://github.com/jerrydboonstra/neckbeard && cd neckbeard
+tools/vet . report.md --facts
+cat report.md
+```
+
+It needs Python 3.11 or later and no login. The report includes a prompt you can paste to check that plugin against your rules.
+
 ## Install
+
+Pick the plugin: it comes with the scripts that build the report. Pick the skill only if you'd rather not add a marketplace or a plugin. Both add the same amount to your sessions. Install one, not both, or you have the same skill twice.
 
 ### As a plugin (recommended)
 
@@ -61,7 +98,7 @@ It works in the terminal and in the Code tab of the Claude desktop app.
 
 ### As a skill
 
-Pick this when you'd rather not add a marketplace or a plugin, and want a folder you can open and read. Use it instead of the plugin, not beside it, or you have the same skill twice. Clone the repo and link the skill's folder:
+Pick this when you'd rather not add a marketplace or a plugin, and want a folder you can open and read. Clone the repo and link the skill's folder:
 
 ```bash
 git clone https://github.com/jerrydboonstra/neckbeard.git ~/src/neckbeard
@@ -81,72 +118,17 @@ Claude Code and Python 3.11 or later (standard library only), plus git to read a
 
 A facts report calls no model. A fit report sends the plugin's text, and the rules it is judged against, to Claude on your account: see [What it runs, fetches and sends](#what-it-runs-fetches-and-sends).
 
-### Then ask it
-
-Say "vet this plugin" to Claude, with a plugin's name, folder or git URL. That gives you the fit report, against your own rules. [Point it at the next plugin](#point-it-at-the-next-plugin-before-you-install-it) has the details.
-
-## See a sample report before you install
-
-These three lines write a facts report to `report.md` and print it. The sample is neckbeard's report on itself, since you will have just cloned it:
-
-```bash
-git clone https://github.com/jerrydboonstra/neckbeard && cd neckbeard
-tools/vet . report.md --facts
-cat report.md
-```
-
-To read another plugin, put its folder in place of the `.`. It needs Python 3.11 or later and no login. See [What it runs, fetches and sends](#what-it-runs-fetches-and-sends).
-
-The report opens with a title, a header line (date, the plugin's version and commit or release tag, and the neckbeard version that made it), and a contents list. Three layers follow:
-
-- **How it affects everyone:** five rows (cost, reach, leaves state, live surface, and read completeness). Below them, **How it affects you** gives you a prompt, and the same thing as shell lines, to check the plugin against your own rules. A fit report is already judged against one set of rules, so its five rows sit under "How it affects you".
-- **What it adds:** one card each for the text it injects, hooks, subagents and commands, the state it may leave, what it reaches outside the session, and its source. Each card says whether neckbeard read it in full, read it in part, or left something unread. "State it may leave" shows the colour of the leaves state row instead, and says in words when it was not read in full.
-- **Where it takes a position:** the topics its instruction files and hook templates take a position on, from a fixed list, with no judgement.
-
-Here is neckbeard's own report, cut down to its summary rows and one line per card ([the full report](docs/neckbeard-report.md) lists every skill and file):
-
-<!-- report:docs/neckbeard-report -->
-> # 🔍 neckbeard
->
-> `2026-11-29` · [jerrydboonstra/neckbeard](https://github.com/jerrydboonstra/neckbeard) 2.0.7 @ `v2.0.7` · made by neckbeard 2.0.7
->
-> | | Row | In short |
-> |---|---|---|
-> | 🟩 | Cost | adds 764 characters to every session, ~191 tokens (764 characters of skill descriptions, 0 agent descriptions, 0 rule files, 0 hook text) |
-> | 🟩 | Reach | on demand only |
-> | 🟧 | Leaves state | 56 files write state (to: settings, temp, working folder, other absolute path, device, unknown); 3 more mention a home or config path, no write seen |
-> | 🟩 | Live surface | no hook commands, MCP servers or mods found |
-> | 🟩 | Read completeness | read in full |
->
-> - 🟢 **Injects** · 1 skill · ~4458 tokens on demand · ~764 chars of skill descriptions every session · hook text read in full
-> - 🟢 **Hooks** · 0 hooks · read in full
-> - 🟢 **Subagents and commands** · no agents · 0 commands
-> - 🟧 **State it may leave** · 56 files write state; 3 files mention a home or config path · 13 named
-> - 🟢 **Reaches outside the session** · no MCP servers
-> - 🟢 **Source** · plugin · neckbeard 2.0.7 from plugin.json · commit v2.0.7 · no marketplace
-<!-- /report -->
-
-How to publish your plugin's report and its badge, and how a repo declares test fixtures: [docs/publish-your-report.md](docs/publish-your-report.md#declared-fixtures).
-
-A fit verdict needs the rules you already run, so a facts report gives none. To get one, paste the prompt from the report's "How it affects you" into Claude Code, point neckbeard at your own rules with `--reader DIR` (a folder of rules standing in for yours), or ask Claude to "vet this plugin" once neckbeard is [installed](#install).
-
-[docs/report-terms.md](docs/report-terms.md) defines the words in the report (**Injects**, **Hook-injected text**, **Writes**, **MCP servers**).
-
-The [gallery](examples/README.md) has seven public plugins and skill packs as facts reports, and neckbeard's fit report on itself, as a labelled demo of what a fit report looks like.
-
-Building a plugin of your own? **[PLUGIN-GUIDE.md](PLUGIN-GUIDE.md)** lists what neckbeard looks for under each of the sample reader's rules and on each card, and gives a ledger format for recording, rule by rule, how far your plugin means to comply.
-
 ## Point it at the next plugin before you install it
 
-Ask Claude to "vet this plugin" or "should I install X", with an installed plugin's name, a folder, a marketplace repo or a git URL. From a clone, `tools/vet` writes the finished report and `tools/neckbeard` prints the raw record it is built from, called a dossier. Targets and options: [docs/point-it-at-a-plugin.md](docs/point-it-at-a-plugin.md).
+Say "vet this plugin" or "should I install X" to Claude, with an installed plugin's name, a folder, a marketplace repo or a git URL. You get the fit report.
 
-**A dossier contains your rules, word for word:** your `CLAUDE.md` files, your personal skills, and the skills of every plugin you have enabled. Do not commit one, and check your `.gitignore` first.
+From a clone, `tools/vet` writes the finished report and `tools/neckbeard` prints the raw record it is built from, called a dossier. Targets and options: [docs/point-it-at-a-plugin.md](docs/point-it-at-a-plugin.md).
+
+**Every fit report leaves a dossier beside it, and that contains your rules, word for word:** your `CLAUDE.md` files, your personal skills, and the skills of every plugin you have enabled. Do not commit one, and check your `.gitignore` first.
 
 ## How it was tested
 
-Fifteen rounds, some against real plugins and some against neckbeard itself. **[CASE-STUDIES.md](./CASE-STUDIES.md)** has every round, including the false claims it caught in its own docs.
-
-Rounds: [ponytail](CASE-STUDIES.md#1-ponytail-the-one-that-started-it) · [itself](CASE-STUDIES.md#2-neckbeard-itself-before-publishing) · [superpowers](CASE-STUDIES.md#3-obrasuperpowers-the-large-one) · [a random pick](CASE-STUDIES.md#4-koz-tvviral-launch-pipeline-the-random-one) · [claude-security](CASE-STUDIES.md#5-claude-security-anthropics-own-security-plugin) · [all 39 Anthropic plugins](CASE-STUDIES.md#6-all-39-anthropic-first-party-plugins-the-sweep) · [built to break](CASE-STUDIES.md#7-purpose-built-directories-attacking-the-unexercised-branches) · [a crash and a lie](CASE-STUDIES.md#8-the-last-unexercised-branches-a-crash-and-a-lie) · [independent audit](CASE-STUDIES.md#9-an-independent-audit-the-one-that-found-the-most) · [judgment](CASE-STUDIES.md#10-the-judgment-half-the-first-thing-that-passed) · [judgment, hard case](CASE-STUDIES.md#11-the-judgment-half-again-on-the-hard-case) · [the fix that regressed](CASE-STUDIES.md#12-the-fix-that-was-the-regression) · [sealed fixture](CASE-STUDIES.md#13-the-last-claim-resting-on-the-builders-word) · [before going public](CASE-STUDIES.md#14-before-going-public-the-tests-that-tested-the-wrong-thing) · [four pstack ports](CASE-STUDIES.md#15-four-pstack-ports-hooks-where-the-manifest-did-not-say)
+**By trying to break it, fifteen times.** [CASE-STUDIES.md](./CASE-STUDIES.md) has every one: what the tool printed, the bug, the version that fixed it, and the check that guards it now.
 
 - **Who reviewed it:** AI agents only. Each was a separate Claude session that had not written the code. The only outside user ran an early version and hit bugs that later rounds fixed.
 - **Hardest round:** the ninth, the first by a session outside the build. Eleven problems, four published claims proved false, one of them a path that could leak 90,533 bytes of private rules into a public repo.
@@ -164,11 +146,16 @@ Every file it reads and writes, and what each step can reach: [docs/what-it-read
 
 ## What it does not do
 
-It cannot read an **MCP connector**. Its whole pipeline assumes a target you can clone and grep, and a connector is a live service whose code runs on someone else's machine. Nothing local to read, so nothing it can honestly report. That gap is real and named rather than papered over.
+It cannot read an **MCP connector**. Its whole pipeline assumes a target you can clone and grep, and a connector is a live service whose code runs on someone else's machine.
 
-It does not see a subagent dispatch **described in a skill's prose**. A plugin can instruct the main session to call the `Agent` tool twenty times and still report `agents: []`, because it declares no agent files. Zero declared agents is not zero agent behavior.
+It does not see a subagent dispatch **described in a skill's prose**. A plugin can instruct the main session to call the `Agent` tool twenty times and still report `agents: []`, because it declares no agent files.
 
 It resolves hook injection **statically, or says it could not**. A hook that builds its path at runtime from state gets flagged for a human to read, not guessed at.
+
+## If you write plugins
+
+- **[PLUGIN-GUIDE.md](PLUGIN-GUIDE.md):** what neckbeard looks for, and a ledger for recording, rule by rule, how far your plugin means to comply.
+- **[docs/publish-your-report.md](docs/publish-your-report.md):** how to publish your plugin's report and its badge, and how a repo declares test fixtures.
 
 ## Why
 
