@@ -169,6 +169,26 @@ except subprocess.TimeoutExpired:
     p.wait()
 chk("selfcheck.py stopped by SIGTERM leaves nothing in its TMPDIR", sorted(os.listdir(empty)), [])
 shutil.rmtree(empty, ignore_errors=True)
+# the same stop while a child scan holds its temp folder: subprocess.run kills the child with SIGKILL, so it cannot remove the
+# folder itself. The scratch sitecustomize.py, loaded by every child, makes the child sit in its folder until it is killed.
+hold, empty = tempfile.mkdtemp(prefix="msc-hold-"), tempfile.mkdtemp(prefix="msc-empty-")
+with open(os.path.join(hold, "sitecustomize.py"), "w") as f:
+    f.write("import tempfile, time\n_init = tempfile.TemporaryDirectory.__init__\n"
+            "def _held(self, *a, **k):\n    _init(self, *a, **k)\n    time.sleep(120)\n"
+            "tempfile.TemporaryDirectory.__init__ = _held\n")
+path = os.pathsep.join(x for x in (hold, os.environ.get("PYTHONPATH")) if x)
+p = subprocess.Popen([sys.executable, os.path.join(m.SKILL, "selfcheck.py")], env=dict(os.environ, TMPDIR=empty, PYTHONPATH=path),
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+held = wait_for(lambda: any(d.startswith("neckbeard-") for _, dirs, _ in os.walk(empty) for d in dirs), 90)
+p.send_signal(signal.SIGTERM)
+try:
+    p.wait(timeout=30)
+except subprocess.TimeoutExpired:
+    p.kill()
+    p.wait()
+chk("selfcheck.py stopped while a child scan holds its temp folder leaves nothing in its TMPDIR", (held, sorted(os.listdir(empty))), (True, []))
+shutil.rmtree(hold, ignore_errors=True)
+shutil.rmtree(empty, ignore_errors=True)
 
 # targeted() reads TARGETED: every row must still apply to the real skill folder, and the table must not be empty.
 bad_rows = []
