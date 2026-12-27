@@ -180,6 +180,13 @@ TARGETED = [
     ("settings with no enabledPlugins key", [("got = layer.get(\"enabledPlugins\") if isinstance(layer, dict) else None", "got = layer[\"enabledPlugins\"]")]),
     ("an @ inside a code block is not an import", [('text = _CODE_RE.sub(" ", read_text(path) or "")', 'text = read_text(path) or ""')]),
     ("an email address is not an import", [('r"(?:^|(?<=\\s))@(\\S+)"', 'r"@(\\S+)"')]),
+    # Without a plugin.json the folder must not count as neckbeard's.
+    ("a copied skill folder finds none, though unrelated tools sit two folders above it",
+     [("    except (OSError, ValueError, AttributeError):\n        return None\n    tools = ", "    except (OSError, ValueError, AttributeError):\n        pass\n    tools = ")]),
+    # Two early returns cover each other, so both go.
+    ("a file with no frontmatter has no errors",
+     [('    if not text or not text.startswith("---"):\n        return []\n', ""),
+      ('    if not lines or lines[0].strip() != "---":\n        return []\n', "")]),
 ]
 
 
