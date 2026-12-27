@@ -63,7 +63,7 @@ It needs Python 3.11 or later and no login. The report includes a prompt you can
 
 ## Install
 
-Pick the plugin: Claude Code installs it, updates it and removes it with one command each. Pick the skill only if you'd rather not add a marketplace or a plugin. Both write the same report and add the same amount to your sessions. Install one, not both, or you have the same skill twice.
+Pick the plugin: Claude Code installs, updates and removes it with one command each. Pick the skill only if you'd rather not add a marketplace or a plugin. Both write the same report and add the same amount to your sessions. Install one, not both, or you have the same skill twice.
 
 ### As a plugin (recommended)
 
