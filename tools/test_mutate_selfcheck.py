@@ -169,4 +169,15 @@ except subprocess.TimeoutExpired:
     p.wait()
 chk("selfcheck.py stopped by SIGTERM leaves nothing in its TMPDIR", sorted(os.listdir(empty)), [])
 shutil.rmtree(empty, ignore_errors=True)
+
+# targeted() reads TARGETED: every row must still apply to the real skill folder, and the table must not be empty.
+bad_rows = []
+for case, subs in getattr(m, "TARGETED", []):
+    try:
+        m.apply_snippets(m.SKILL, subs, case)
+    except BaseException as e:
+        bad_rows.append((case, str(e)[:80]))
+chk("TARGETED is not empty", len(getattr(m, "TARGETED", [])) > 0, True)
+chk("every TARGETED row applies to the skill folder", bad_rows, [])
+
 sys.exit(1 if fails else 0)
