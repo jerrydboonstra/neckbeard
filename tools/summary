@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""summary DOSSIER: print the "How it affects you" table, five rows computed by code from the dossier, each a judgement colour
+"""summary DOSSIER: print the summary table ("How it affects everyone" in a --facts report, "How it affects you" in a fit report), five rows computed by code from the dossier, each a judgement colour
 (🟩🟨🟧🟥), a name and one line. No model call. Same style as tools/part1: reads only the dossier's `target`, prints Markdown,
 and two runs on one dossier are byte-identical.
 

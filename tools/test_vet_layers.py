@@ -17,7 +17,8 @@ hline = lambda r: r["text"].split("\n")[2]   # the header line, which vet --chec
 
 # 0c. the 2.0 layout (report-assembly-2-0): the title, the header line, a Contents list, then three layers, each opened by a `---`
 # rule and its label line and then its heading. tools/vet writes no card markup: the layers are what the renderers print.
-HEADINGS = ["## How it affects you", "## What it adds", "## Where it takes a position"]
+HEADINGS = ["## How it affects you", "## What it adds", "## Where it takes a position"]   # a fit report
+FACTS_HEADINGS = ["## How it affects everyone", *HEADINGS[1:]]   # a published one, whose "you" block sits inside layer 1
 LABELS = ["**1 \u00b7 Summary \u00b7 carries a judgement**", "**2 \u00b7 Facts \u00b7 written by code \u00b7 no judgement**", "**3 \u00b7 Positions \u00b7 the plugin's own words \u00b7 no judgement**"]
 SQUARES = "\U0001F7E9\U0001F7E8\U0001F7E7\U0001F7E5"
 MARKERS = "\U0001F7E2\U0001F7E1\U0001F534"
@@ -34,8 +35,8 @@ def layers(text):
     return [text[cuts[i]:cuts[i + 1]] if cuts[i] >= 0 else "" for i in range(3)]
 
 
-def ordered(text):
-    spots = [at(text, "**Contents**")] + [at(text, x) for pair in zip(LABELS, HEADINGS) for x in pair]
+def ordered(text, headings=HEADINGS):
+    spots = [at(text, "**Contents**")] + [at(text, x) for pair in zip(LABELS, headings) for x in pair]
     return all(s >= 0 for s in spots) and spots == sorted(spots)
 
 
@@ -48,9 +49,9 @@ chk("glance-title: a published title is '# 🔍 <plugin>' alone, and the version
 chk("glance-title: the header line: date, source, its version @ commit, then made by neckbeard <its version>", re.fullmatch(r"`\d{4}-\d\d-\d\d` \u00b7 demo 1\.0\.0 @ `[0-9a-f]+` \u00b7 made by neckbeard " + re.escape(NBV), hline(r)) is not None, True)
 chk("glance-title: the summary layer holds no 'At a glance in full' fold, and one card, the colour rules, after the table", ("At a glance in full" in L1, L1.count("<details><summary><b>How the colours are set</b>"), 0 <= L1.find("| | Row |") < L1.find("How the colours are set")), (False, 1, True))
 chk("glance-title: the Cost row names its unit", re.search(r"\| Cost \| adds [\d,]+ characters to every session", L1) is not None, True)
-chk("layers: the Contents list, then each layer's rule, label line and heading, in order", (ordered(r["text"]), all("\n---\n\n" + l + "\n\n" + h + "\n" in r["text"] for l, h in zip(LABELS, HEADINGS))), (True, True))
+chk("layers: the Contents list, then each layer's rule, label line and heading, in order", (ordered(r["text"], FACTS_HEADINGS), all("\n---\n\n" + l + "\n\n" + h + "\n" in r["text"] for l, h in zip(LABELS, FACTS_HEADINGS))), (True, True))
 contents = r["text"].partition("**Contents**")[2].split("\n---\n", 1)[0]
-chk("layers: Contents has one numbered line per layer, with its anchor", [x in contents for x in ("1. [How it affects you](#how-it-affects-you)", "2. [What it adds](#what-it-adds)", "3. [Where it takes a position](#where-it-takes-a-position)")], [True] * 3)
+chk("layers: Contents has one numbered line per layer, with its anchor", [x in contents for x in ("1. [How it affects everyone](#how-it-affects-everyone) and [How it affects you](#how-it-affects-you)", "2. [What it adds](#what-it-adds)", "3. [Where it takes a position](#where-it-takes-a-position)")], [True] * 3)
 chk("layers: in a published report the first Contents line leaves out the fit and the verdict, and is there", ("how it affects you" in (contents.split("\n") + ["", "", ""])[2].lower(), [w in (contents.split("\n") + ["", "", ""])[2].lower() for w in ("fit", "verdict")]), (True, [False, False]))
 chk("layers: the summary layer holds the five rows from tools/summary", [re.search(r"^\| [" + SQUARES + r"] \| " + n + r" \|", L1, re.M) is not None for n in ("Cost", "Reach", "Leaves state", "Live surface", "Read completeness")], [True] * 5)
 chk("layers: a published report has no verdict strip and no fit card", ("\n> **" in r["text"], any("<b>" + c + "</b>" in r["text"] for c in FIT_CARDS)), (False, False))

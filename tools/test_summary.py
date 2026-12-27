@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""tools/summary: the "How it affects you" table (tools/summary prints no layer heading: the report that uses it writes its own), the five summary rows (Cost, Reach, Leaves state, Live surface, Read completeness),
+"""tools/summary: the first layer's table (headed "How it affects everyone" in a facts report, "How it affects you" in a fit one;
+tools/summary prints no layer heading, the report that uses it writes its own), the five summary rows (Cost, Reach, Leaves state, Live surface, Read completeness),
 each a judgement colour computed by code from the dossier under a written rule, and the rules printed as a footer from the
 same table. Fixtures are tools/fixtures/summary/<name>.dossier.json (small, written by hand); edge cases are edits of one."""
 import collections, copy, importlib.machinery, importlib.util, json, os, re, subprocess, sys, tempfile

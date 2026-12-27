@@ -22,7 +22,7 @@ skills/neckbeard/mcp_live.py test_mcp_live test_selfcheck test_read_status test_
 skills/neckbeard/selfcheck.py test_selfcheck test_mutate_selfcheck test_slim
 skills/neckbeard/SKILL.md test_carrying_cost test_selfcheck test_vet test_vet_judge test_vet_stability test_mcp_live test_skill_budget test_skill_md test_slim
 # Tools
-tools/vet test_vet test_vet_judge test_vet_session test_vet_stability test_vet_report test_vet_layers test_carrying_cost test_slim test_vet_target_git test_read_status test_badge test_vet_confine
+tools/vet test_vet test_vet_judge test_vet_session test_vet_stability test_vet_report test_vet_layers test_vet_yourown test_carrying_cost test_slim test_vet_target_git test_read_status test_badge test_vet_confine
 tools/badge test_vet test_vet_judge test_read_status test_slim test_vet_target_git test_badge
 tools/badge-logo test_vet test_vet_judge test_slim test_read_status test_badge
 tools/part1 test_part1 test_part1_cards test_summary test_vet test_vet_session test_mcp_live test_hook_inline_require test_positions_layer test_mod_inventory test_vet_layers test_skill_md test_slim test_persist_where test_state_card test_part1_hooks
@@ -41,6 +41,7 @@ tools/test_fit.py test_fit
 tools/test_vet_confine.py test_vet_confine
 tools/test_vet_report.py test_vet_report
 tools/test_vet_layers.py test_vet_layers
+tools/test_vet_yourown.py test_vet_yourown
 tools/units-confirm test_units test_vet test_vet_judge test_vet_report test_slim
 tools/vet-*.md test_units test_vet test_vet_judge test_vet_report test_carrying_cost test_slim test_vet_confine
 tools/neckbeard test_layout test_slim
@@ -92,7 +93,7 @@ tools/test_carrying_cost.py test_carrying_cost
 tools/test_badge.py test_badge test_layout
 tools/test_vet.py test_vet test_layout
 tools/test_vet_judge.py test_vet_judge
-tools/vet_harness.py test_vet test_vet_judge test_vet_session test_vet_report test_vet_layers test_badge test_vet_confine
+tools/vet_harness.py test_vet test_vet_judge test_vet_session test_vet_report test_vet_layers test_badge test_vet_confine test_vet_yourown
 tools/test_vet_stability.py test_vet_stability
 tools/test_vet_session.py test_vet_session test_layout
 tests/map test_test_parallel
