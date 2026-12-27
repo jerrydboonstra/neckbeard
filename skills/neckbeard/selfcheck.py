@@ -3,9 +3,7 @@
 
     python3 skills/neckbeard/selfcheck.py
 
-Each is load-bearing and none announces a mistake on its own. A tool that reads the
-wrong corpus and then reports a clean comparison is the decorative-guard shape this
-repo exists to catch, so the standard applies to its own code first.
+Each is load-bearing and none announces a mistake on its own.
 
 1. WHETHER TO READ THE READER'S PRIVATE RULE FILES. A security path: wrong in one
    direction it embeds the global CLAUDE.md in a dossier for a target that cannot use
@@ -25,8 +23,14 @@ repo exists to catch, so the standard applies to its own code first.
 5. CLAUDE.md @-IMPORTS. A rules file can pull in others; discovery must follow those
    imports the way Claude Code does, and must still refuse one that points outside
    the target.
+
+6. THE TOOLS FOLDER. Which folder holds tools/vet decides whether a report is built by
+   code or by hand; a wrong answer prints a plausible line and says nothing.
 """
-import sys, os, json, subprocess, tempfile
+import sys, os, json, subprocess, tempfile, atexit, shutil, signal
+MADE = []   # temp folders, removed at exit
+atexit.register(lambda: [shutil.rmtree(d, True) for d in MADE])
+for s in signal.SIGTERM, signal.SIGHUP: signal.signal(s, lambda *_: sys.exit(1))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from inventory import classifiable_items
 import inventory
@@ -80,7 +84,7 @@ def write(path, obj):
         json.dump(obj, f)
 
 
-tmp = tempfile.mkdtemp()
+tmp = tempfile.mkdtemp(); MADE.append(tmp)
 home, proj = os.path.join(tmp, "home"), os.path.join(tmp, "proj")
 os.makedirs(home); os.makedirs(proj)
 inventory.CLAUDE_HOME = home          # set directly: the module read it at import
@@ -141,7 +145,7 @@ chk("settings with no enabledPlugins key", merge(nokey), {"alpha@example-market"
 # ------------------------------------------------------------------- 3. the wiring
 # Every case here goes through a real call site: discover_current_rules(), or the CLI
 # itself in a subprocess, so main()'s decision is the one under test.
-w = tempfile.mkdtemp()
+w = tempfile.mkdtemp(); MADE.append(w)
 wh, wp = os.path.join(w, "home"), os.path.join(w, "proj")
 os.makedirs(wp)
 mkt = os.path.join(w, "mkt")
@@ -651,6 +655,52 @@ chk("the dossier names each skill, command and agent whose frontmatter fails, an
      [c["name"] for c in t.get("commands", []) if c.get("frontmatter_errors")],
      [a["name"] for a in t.get("agents", []) if a.get("frontmatter_errors")]),
     (0, ["a"], ["c"], []))
+
+# ------------------------------------------------------------ 6. the tools folder
+# Which folder holds tools/vet decides whether a report is built by code or by hand, and a
+# wrong answer prints a plausible line and says nothing (skill-link-misses-tools).
+
+
+def mk(prefix):
+    MADE.append(os.path.realpath(tempfile.mkdtemp(prefix=prefix)))
+    return MADE[-1]
+
+
+SRC = os.path.dirname(os.path.realpath(inventory.__file__))
+TOOLS = ("vet", "rule-units", "vet-units.md")
+
+
+def layout(name="neckbeard", tools=TOOLS, skill=("skills",)):
+    r = mk("sc-t-")
+    write(os.path.join(r, ".claude-plugin", "plugin.json"), {"name": name})
+    for n in tools:
+        write(os.path.join(r, "tools", n), "x")
+    shutil.copytree(SRC, os.path.join(r, *skill, "neckbeard"), ignore=shutil.ignore_patterns("__pycache__"))
+    return r, os.path.join(r, *skill, "neckbeard", "inventory.py")
+
+
+def line1(script):
+    t = mk("sc-x-")
+    write(os.path.join(t, ".claude-plugin", "plugin.json"), {"name": "d"})
+    return subprocess.run([sys.executable, script, t], capture_output=True, text=True, cwd=t).stderr.split("\n", 1)[0]
+
+
+root, script = layout()
+home = mk("sc-h-")
+os.makedirs(os.path.join(home, "skills"))
+os.symlink(os.path.dirname(script), os.path.join(home, "skills", "neckbeard"))
+link = os.path.join(home, "skills", "neckbeard", "inventory.py")
+croot, cscript = layout(skill=("x", "y"))  # a copy: two folders up is no plugin root
+for n in TOOLS:
+    write(os.path.join(croot, "x", "tools", n), "x")  # unrelated tools two folders above the copy
+chk("the real folder's tools are found, through a link too",
+    (inventory.find_tools(script), inventory.find_tools(link)), (root + "/tools",) * 2)
+chk("a copied skill folder finds none, though unrelated tools sit two folders above it", inventory.find_tools(cscript), None)
+chk("a root whose plugin.json is not neckbeard's finds none", inventory.find_tools(layout("other")[1]), None)
+chk("a root missing any one of the three tools files finds none",
+    [inventory.find_tools(layout(tools=tuple(n for n in TOOLS if n != m))[1]) for m in TOOLS], [None] * 3)
+chk("the command's first stderr line names the tools, or says none",
+    (line1(link), line1(cscript)), ("tools: " + root + "/tools", "tools: none"))
 
 print(f"\n{checks - fail} passed, {fail} failed")
 sys.exit(1 if fail else 0)

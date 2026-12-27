@@ -30,6 +30,8 @@ import argparse
 import concurrent.futures
 import os
 import signal
+import shutil
+import tempfile
 import subprocess
 import sys
 import threading
@@ -118,7 +120,9 @@ class Quiet:
 
 
 CHILDREN = set()
-CHILDREN_LOCK = threading.Lock()
+CHILDREN_LOCK = threading.RLock()   # re-entrant: the signal handler runs on the main thread, which may hold it in run_module
+STOPPING = threading.Event()   # set first by the signal handler: after that no module makes a folder or starts
+TMPDIRS = set()   # each running module's own TMPDIR; removed when the module ends, however it ends
 
 
 def stop_group(proc):
@@ -136,10 +140,16 @@ def run_module(module, path, progress, loaded_at_fail=True):
     """(module, returncode or TIMED_OUT, output, seconds, position, under_load text or None)."""
     position = progress.start(module)
     began = time.monotonic()
-    proc = subprocess.Popen([sys.executable, path], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            text=True, errors="replace", start_new_session=True)
-    with CHILDREN_LOCK:
-        CHILDREN.add(proc)
+    with CHILDREN_LOCK:   # other threads' folder, child and registration are one step to the handler
+        stopped = STOPPING.is_set()
+        if not stopped:
+            tmpd = tempfile.mkdtemp(prefix="test-parallel-")
+            TMPDIRS.add(tmpd)   # registered before Popen: a stop in between (a load rerun on the main thread) still removes it
+            proc = subprocess.Popen([sys.executable, path], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    text=True, errors="replace", start_new_session=True, env=dict(os.environ, TMPDIR=tmpd))
+            CHILDREN.add(proc)
+    if stopped:
+        time.sleep(3600)   # a stop is under way and the handler ends the process: this thread starts nothing
     try:
         output, _ = proc.communicate(timeout=number("TEST_PARALLEL_UNIT_LIMIT", 900))
         code = proc.returncode
@@ -154,6 +164,8 @@ def run_module(module, path, progress, loaded_at_fail=True):
     finally:
         with CHILDREN_LOCK:
             CHILDREN.discard(proc)
+        shutil.rmtree(tmpd, ignore_errors=True)
+        TMPDIRS.discard(tmpd)
     elapsed = time.monotonic() - began
     under = None
     if code not in (0, TIMED_OUT) and loaded_at_fail:
@@ -194,8 +206,18 @@ def main(argv=None):
     # test_selfcheck is the slow one: start it first so it does not end the run alone
     chosen.sort(key=lambda m: (m != "test_selfcheck", m))
     # each module runs in a session of its own, so a signal to this runner never reaches it: pass SIGTERM, SIGINT and SIGHUP on
+    def stop_all(*_):
+        STOPPING.set()   # first: no module makes a folder or starts after this
+        with CHILDREN_LOCK:   # waits for a module caught between its folder and its registration
+            procs, dirs = list(CHILDREN), list(TMPDIRS)
+        for p in procs:
+            stop_group(p)
+        for t in dirs:
+            shutil.rmtree(t, True)
+        os._exit(143)
+
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        signal.signal(sig, lambda *_: ([stop_group(p) for p in list(CHILDREN)], os._exit(143)))
+        signal.signal(sig, stop_all)
     progress = Progress(len(chosen))
     done = threading.Event()
 

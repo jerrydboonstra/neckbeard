@@ -13,7 +13,7 @@ times out is counted as killed overall; a crash is credited to the case that was
 one after the last case selfcheck printed (so loop-driven cases and helper frames count too).
 `--table` prints one killing mutant per case. Run it on a test host (agentbay), not the Mac: it runs selfcheck hundreds of times.
 """
-import argparse, ast, concurrent.futures as cf, json, os, re, shutil, subprocess, sys, tempfile
+import argparse, ast, atexit, concurrent.futures as cf, json, os, re, shutil, signal, subprocess, sys, tempfile, threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILL = os.path.join(ROOT, "skills", "neckbeard")
@@ -21,6 +21,51 @@ FAIL_RE = re.compile(r"^\s+FAIL\s+(.*?):", re.M)
 OK_RE = re.compile(r"^\s+ok\s+(.*?):", re.M)
 CASE_RE = re.compile(r"^\s+(?:ok|FAIL)\s+(.*?):", re.M)
 ORDER = []  # case names in the order the unmutated selfcheck prints them; set by main()
+RUN = None  # the one folder every temp folder of a run sits in; removed when the run ends, however it ends
+STOPPING = threading.Event()
+CHILDREN, EX = set(), []
+
+
+def child(cmd, tmpd, timeout):
+    """(returncode or None on timeout, stdout, stderr) of cmd, run in a session of its own with TMPDIR=tmpd."""
+    os.makedirs(tmpd, exist_ok=True)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
+                         env=dict(os.environ, TMPDIR=tmpd))
+    CHILDREN.add(p)
+    try:
+        out, err = p.communicate(timeout=timeout)
+        return p.returncode, out, err
+    except subprocess.TimeoutExpired:
+        return None, "", ""
+    finally:
+        if p.poll() is None:
+            stop(p)
+        CHILDREN.discard(p)
+
+
+def stop(p):
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    p.wait()
+
+
+def start_run():
+    """Make the run's one folder (in TMPDIR, else /var/tmp: never a default /tmp) and arrange its removal."""
+    global RUN
+    RUN = tempfile.mkdtemp(prefix="msc-run-", dir=os.environ.get("TMPDIR") or "/var/tmp")
+    atexit.register(shutil.rmtree, RUN, True)
+
+    def halt(*_):   # children first, so none writes into the folder again; queued mutants are dropped
+        STOPPING.set()
+        for e in EX:
+            e.shutdown(wait=False, cancel_futures=True)
+        for p in list(CHILDREN):
+            stop(p)
+        sys.exit(143)
+    for sig in signal.SIGTERM, signal.SIGINT, signal.SIGHUP:
+        signal.signal(sig, halt)
 
 
 def crashed_case(stdout, order):
@@ -95,24 +140,25 @@ def apply_snippets(skill_dir, subs, case=""):
 def run_one(item):
     desc, text = item
     files = {"inventory.py": text} if isinstance(text, str) else text   # a plain string is inventory.py's new text
-    d = tempfile.mkdtemp(prefix="mut-")
+    if STOPPING.is_set():
+        return desc, None, [], False
+    d = tempfile.mkdtemp(prefix="mut-", dir=RUN)
     try:
         shutil.copytree(SKILL, os.path.join(d, "n"), ignore=shutil.ignore_patterns("__pycache__"))
         for name, body in files.items():
             with open(os.path.join(d, "n", name), "w") as f:
                 f.write(body)
-        try:
-            r = subprocess.run([sys.executable, os.path.join(d, "n", "selfcheck.py")], capture_output=True,
-                               text=True, timeout=120)
-            failed = set(FAIL_RE.findall(r.stdout))
-            crash = "Traceback" in r.stderr
-            if crash:
-                nxt = crashed_case(r.stdout, ORDER)
-                if nxt:
-                    failed.add(nxt)
-            return desc, r.returncode, sorted(failed), crash
-        except subprocess.TimeoutExpired:
+        # the child's temp folders go inside d, which is deleted below
+        code, out, err = child([sys.executable, os.path.join(d, "n", "selfcheck.py")], os.path.join(d, "tmp"), 120)
+        if code is None:
             return desc, None, [], True
+        failed = set(FAIL_RE.findall(out))
+        crash = "Traceback" in err
+        if crash:
+            nxt = crashed_case(out, ORDER)
+            if nxt:
+                failed.add(nxt)
+        return desc, code, sorted(failed), crash
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
@@ -157,10 +203,11 @@ def main():
     ap.add_argument("--table", action="store_true", help="print one killing mutant per case")
     ap.add_argument("--targeted", action="store_true", help="only the hand-made sabotages for cases no generic mutant reaches")
     a = ap.parse_args()
-    base = subprocess.run([sys.executable, os.path.join(SKILL, "selfcheck.py")], capture_output=True, text=True)
-    if base.returncode:
+    start_run()
+    code, out, _ = child([sys.executable, os.path.join(SKILL, "selfcheck.py")], os.path.join(RUN, "base"), 600)
+    if code != 0:
         sys.exit("the unmutated selfcheck fails; fix that first")
-    cases = OK_RE.findall(base.stdout)
+    cases = OK_RE.findall(out)
     ORDER[:] = cases
     if a.targeted:
         targeted()
@@ -171,6 +218,7 @@ def main():
     killed_by = {c: [] for c in cases}
     survived, crashed = [], 0
     with cf.ThreadPoolExecutor(a.jobs) as ex:
+        EX.append(ex)
         for desc, code, failed, crash in ex.map(run_one, ms):
             for c in failed:
                 if c in killed_by:
