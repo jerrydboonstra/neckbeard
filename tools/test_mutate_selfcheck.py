@@ -78,4 +78,34 @@ try:
         m.SKILL = real_skill
 finally:
     shutil.rmtree(scratch, ignore_errors=True)
+# temp folders: selfcheck.py removes every folder it makes, and a mutant's child makes its own inside the mutant's folder
+real_env = os.environ.get("TMPDIR")
+try:
+    empty = tempfile.mkdtemp(prefix="msc-empty-")
+    r = subprocess.run([sys.executable, os.path.join(m.SKILL, "selfcheck.py")], capture_output=True, text=True,
+                       env=dict(os.environ, TMPDIR=empty))
+    chk("selfcheck.py leaves nothing in its TMPDIR when it ends", (r.returncode, sorted(os.listdir(empty))), (0, []))
+    shutil.rmtree(empty, ignore_errors=True)
+    leaky = tempfile.mkdtemp(prefix="msc-leaky-")
+    stub = tempfile.mkdtemp(prefix="msc-stub-")
+    with open(os.path.join(stub, "inventory.py"), "w") as f:
+        f.write("X = 1\n")
+    with open(os.path.join(stub, "selfcheck.py"), "w") as f:
+        f.write("import tempfile\ntempfile.mkdtemp()\nprint('  ok   leaves a folder: x')\n")
+    real_skill, m.SKILL = m.SKILL, stub
+    os.environ["TMPDIR"] = leaky
+    tempfile.tempdir = None
+    try:
+        m.run_one(("leaky child", "X = 2\n"))
+    finally:
+        m.SKILL = real_skill
+    chk("a mutant's child makes its temp folders inside the mutant's own folder, which run_one deletes", sorted(os.listdir(leaky)), [])
+    shutil.rmtree(leaky, ignore_errors=True)
+    shutil.rmtree(stub, ignore_errors=True)
+finally:
+    if real_env is None:
+        os.environ.pop("TMPDIR", None)
+    else:
+        os.environ["TMPDIR"] = real_env
+    tempfile.tempdir = None
 sys.exit(1 if fails else 0)
