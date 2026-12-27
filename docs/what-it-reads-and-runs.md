@@ -38,4 +38,4 @@ You get an evaluation, not a patch. **It never edits a rules file, never touches
   - **Version:** these sessions need Claude Code 2.1.358 or later, and `tools/vet` says so if yours is older. A `--facts` report needs no Claude Code.
   - **Login:** on Linux it may copy your login file into a throwaway folder for the run.
 - **Files:** `tools/vet` writes the report and its JSON files beside it, replacing those from an earlier run. The skill writes the evaluation and its working files.
-- **The installed skill:** it runs `inventory.py` with `python3` in your session. From a plugin install, and from a linked skill that finds them, it may also run `tools/rule-units`, and `tools/vet` on answers your session wrote, which calls no model. It registers no hooks, so it runs only when the skill is used.
+- **The installed skill:** it runs `inventory.py` with `python3` in your session. From a plugin install or a linked skill, it may also run `tools/rule-units`, and `tools/vet` on answers your session wrote, which calls no model. It registers no hooks, so it runs only when the skill is used.

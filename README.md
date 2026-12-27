@@ -22,7 +22,7 @@ One skill, no hooks and no agents. A tool that catches plugins for running in th
 The sizes are the same whichever way you install it, by its [published report](docs/neckbeard-report.md) (tokens estimated as bytes / 4):
 
 - **In every session:** the skill's description, 764 characters, about 190 tokens.
-- **Each time you use it:** the skill file, 17,832 bytes, about 4,460 tokens.
+- **Each time you use it:** the skill file, 17,884 bytes, about 4,470 tokens.
 
 ## See a sample report before you install
 
@@ -63,7 +63,7 @@ It needs Python 3.11 or later and no login. The report includes a prompt you can
 
 ## Install
 
-Pick the plugin: it comes with the scripts that build the report. Pick the skill only if you'd rather not add a marketplace or a plugin. Both add the same amount to your sessions. Install one, not both, or you have the same skill twice.
+Pick the plugin: Claude Code installs it, updates it and removes it with one command each. Pick the skill only if you'd rather not add a marketplace or a plugin. Both write the same report and add the same amount to your sessions. Install one, not both, or you have the same skill twice.
 
 ### As a plugin (recommended)
 
@@ -106,8 +106,8 @@ mkdir -p ~/.claude/skills
 ln -s ~/src/neckbeard/skills/neckbeard ~/.claude/skills/neckbeard
 ```
 
-- **You get:** the same skill, under a shorter name.
-- **You give up:** a report you can count on code to build. The scripts sit in the clone's `tools/` folder, and Claude doesn't always find them through the link (never from a copied folder). Then it writes the report by hand, in plain Markdown, and says the colours and counts are its own.
+- **You get:** the same skill and the same report, under a shorter name.
+- **You give up:** Claude Code looking after it. The skill needs the clone, so leave the clone where it is. Link the folder, don't copy it: a copy can't reach the scripts that build the report, so Claude writes it by hand.
 - **Call it:** `/neckbeard`
 - **Update:** `git -C ~/src/neckbeard pull`
 - **Remove:** `rm ~/.claude/skills/neckbeard`, then delete the clone.
