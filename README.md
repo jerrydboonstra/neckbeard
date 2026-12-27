@@ -38,7 +38,19 @@ claude plugin marketplace add jerrydboonstra/neckbeard
 claude plugin install neckbeard@neckbeard
 ```
 
-It needs Claude Code and Python 3.11 or later, plus git to read a plugin from a git URL. Want the report without installing anything? [Try it](#try-it-three-lines-then-the-report) runs it from a clone. See [What it runs, fetches and sends](#what-it-runs-fetches-and-sends).
+Or install it as a plain skill, with no plugin at all. Everything the skill needs is in one folder, so you clone the repo and link that folder. `git pull` updates it:
+
+```bash
+git clone https://github.com/jerrydboonstra/neckbeard.git ~/src/neckbeard
+mkdir -p ~/.claude/skills
+ln -s ~/src/neckbeard/skills/neckbeard ~/.claude/skills/neckbeard
+```
+
+Install the plugin or the plain skill, not both: two copies means two skills with the same name.
+
+It needs Claude Code and Python 3.11 or later (standard library only), plus git to read a plugin from a git URL. It is tested on macOS and, in CI, Linux.
+
+Want the report without installing anything? [Try it](#try-it-three-lines-then-the-report) runs it from a clone. See [What it runs, fetches and sends](#what-it-runs-fetches-and-sends).
 
 ## Try it: three lines, then the report
 
@@ -101,25 +113,14 @@ Building a plugin of your own? **[PLUGIN-GUIDE.md](PLUGIN-GUIDE.md)** lists what
 - **Files:** `tools/vet` writes the report and its JSON files beside it, replacing those from an earlier run. The skill writes the evaluation and its working files.
 - **The installed skill:** it runs `inventory.py` with `python3` in your session. From a plugin install it may also run `tools/rule-units`, and `tools/vet` on answers your session wrote, which calls no model. It registers no hooks, so it runs only when the skill is used.
 
-## Install it. It adds one skill and nothing else.
+## What it adds to your sessions
 
-Requires Claude Code and Python 3.11 or later (standard library only), plus `git` if you point it at a git URL. Tested on macOS and, in CI, Linux.
+One skill, no hooks and no agents. The [published report](docs/neckbeard-report.md) gives the sizes, with tokens estimated as bytes / 4:
 
-You can also install it as a plain skill, with no plugin machinery at all. Everything neckbeard needs lives in one folder, so a clone and a link are the whole install, and `git pull` is the update ([what it runs, fetches and sends](#what-it-runs-fetches-and-sends)):
+- **In every session:** the skill's description, 764 characters, about 190 tokens. That is all Claude Code loads to know the tool is there.
+- **Each time you use it:** the skill file, 17,832 bytes, about 4,460 tokens.
 
-```bash
-git clone https://github.com/jerrydboonstra/neckbeard.git ~/src/neckbeard
-mkdir -p ~/.claude/skills
-ln -s ~/src/neckbeard/skills/neckbeard ~/.claude/skills/neckbeard
-```
-
-Use one or the other, not both: two copies means two skills with the same name.
-
-One skill. Its plugin manifest registers no hooks and no agents. By the [published report](docs/neckbeard-report.md) (tokens estimated as bytes / 4): the skill's description is 764 characters, about 190 tokens, in every session, since that is all Claude Code shows its router so it knows the tool is there; the skill file is 14,535 bytes, about 3,600 tokens, loaded each time you use it. Both figures are the same for either install.
-
-The same report says "Hooks: none", and that is the report reading everything: the deliberately broken fixtures under `tools/fixtures` are declared in `.neckbeard.json`, so they no longer stop the hooks search from counting as finished. The plugin that prompted this one injected about 1,300 tokens into every session *and* every subagent when I first read it.
-
-That gap is the point. A tool that catches plugins for running in the background cannot run in the background. It works when you ask, reports, and stops.
+Both are the same whichever way you install it. A tool that catches plugins for running in the background cannot run in the background. It works when you ask, reports, and stops.
 
 ## Point it at the next plugin before you install it
 
