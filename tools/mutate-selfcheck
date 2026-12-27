@@ -163,6 +163,26 @@ def run_one(item):
         shutil.rmtree(d, ignore_errors=True)
 
 
+# Cases no generic mutation reaches, because the guarded behaviour is a merge order, a regex or
+# two layers of defence. Each is broken by hand: (case, [(old, new), ...]); every old snippet
+# must occur once across the inventory*.py files, and the case must then fail or crash selfcheck.
+TARGETED = [
+    ("project false overrides global true", [("merged.update(got)", "merged.update({k: v for k, v in got.items() if k not in merged})")]),
+    ("local true overrides project false", [("merged.update(got)", "merged.update({k: v for k, v in got.items() if k not in merged})")]),
+    # The first two edits here also break "no settings anywhere" only through the case before it;
+    # its own sabotage is the one below.
+    ("no settings anywhere", [("    return merged\n", "    return merged or None\n")]),
+    ("a project with NO .claude/ still sees a global enable", [("        if not os.path.isfile(settings_path):\n            continue\n", ""),
+                              ("    except Exception:\n        return None\n\n\nREAD_LIMIT", "    except ValueError:\n        return None\n\n\nREAD_LIMIT")]),
+    ("enabledPlugins of the wrong type is ignored", [("if isinstance(got, dict):\n            merged.update(got)", "if got is not None:\n            merged.update(got)")]),
+    ("unparseable JSON is ignored", [("            continue\n        got = layer.get(\"enabledPlugins\") if isinstance(layer, dict) else None",
+                                      "            pass\n        got = layer.get(\"enabledPlugins\")")]),
+    ("settings with no enabledPlugins key", [("got = layer.get(\"enabledPlugins\") if isinstance(layer, dict) else None", "got = layer[\"enabledPlugins\"]")]),
+    ("an @ inside a code block is not an import", [('text = _CODE_RE.sub(" ", read_text(path) or "")', 'text = read_text(path) or ""')]),
+    ("an email address is not an import", [('r"(?:^|(?<=\\s))@(\\S+)"', 'r"@(\\S+)"')]),
+]
+
+
 def targeted():
     items = [(case, apply_snippets(SKILL, subs, case)) for case, subs in TARGETED]
     print(f"{'case':58} failed?")
