@@ -78,4 +78,106 @@ try:
         m.SKILL = real_skill
 finally:
     shutil.rmtree(scratch, ignore_errors=True)
+# temp folders: selfcheck.py removes every folder it makes, and a mutant's child makes its own inside the mutant's folder
+real_env = os.environ.get("TMPDIR")
+try:
+    empty = tempfile.mkdtemp(prefix="msc-empty-")
+    r = subprocess.run([sys.executable, os.path.join(m.SKILL, "selfcheck.py")], capture_output=True, text=True,
+                       env=dict(os.environ, TMPDIR=empty))
+    chk("selfcheck.py leaves nothing in its TMPDIR when it ends", (r.returncode, sorted(os.listdir(empty))), (0, []))
+    shutil.rmtree(empty, ignore_errors=True)
+    leaky = tempfile.mkdtemp(prefix="msc-leaky-")
+    stub = tempfile.mkdtemp(prefix="msc-stub-")
+    with open(os.path.join(stub, "inventory.py"), "w") as f:
+        f.write("X = 1\n")
+    with open(os.path.join(stub, "selfcheck.py"), "w") as f:
+        f.write("import tempfile\ntempfile.mkdtemp()\nprint('  ok   leaves a folder: x')\n")
+    real_skill, m.SKILL = m.SKILL, stub
+    os.environ["TMPDIR"] = leaky
+    tempfile.tempdir = None
+    try:
+        m.run_one(("leaky child", "X = 2\n"))
+    finally:
+        m.SKILL = real_skill
+    chk("a mutant's child makes its temp folders inside the mutant's own folder, which run_one deletes", sorted(os.listdir(leaky)), [])
+    shutil.rmtree(leaky, ignore_errors=True)
+    shutil.rmtree(stub, ignore_errors=True)
+finally:
+    if real_env is None:
+        os.environ.pop("TMPDIR", None)
+    else:
+        os.environ["TMPDIR"] = real_env
+    tempfile.tempdir = None
+# ended early: a run stopped by SIGTERM, a failing run and a normal run leave nothing in TMPDIR, and the tool keeps all its
+# folders in one of its own while it runs. A stub skill folder keeps it fast; its selfcheck sleeps when the inventory is mutated.
+import signal, time
+def stub_skill(selfcheck_body):
+    d = tempfile.mkdtemp(prefix="msc-stub-")
+    with open(os.path.join(d, "inventory.py"), "w") as f:
+        f.write("if X:\n    pass\n")
+    with open(os.path.join(d, "selfcheck.py"), "w") as f:
+        f.write(selfcheck_body)
+    return d
+STUB = ("import sys, os, tempfile, signal, time\ntempfile.mkdtemp()\n"
+        "print('  ok   a case: x')\n"
+        "src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'inventory.py')).read()\n"
+        "if '(False)' in src or '(True)' in src:\n    time.sleep(60)\n")
+HARNESS = ("import importlib.machinery, importlib.util, sys\n"
+           "l = importlib.machinery.SourceFileLoader('m', sys.argv[1]); s = importlib.util.spec_from_loader('m', l)\n"
+           "m = importlib.util.module_from_spec(s); l.exec_module(m); m.SKILL = sys.argv[2]; sys.argv[1:] = sys.argv[3:]; m.main()\n")
+def start(skill, tmp, *args):
+    return subprocess.Popen([sys.executable, "-c", HARNESS, os.path.join(HERE, "mutate-selfcheck"), skill, *args],
+                            env=dict(os.environ, TMPDIR=tmp), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+def wait_for(pred, secs=30):
+    end = time.time() + secs
+    while time.time() < end and not pred():
+        time.sleep(0.1)
+    return pred()
+for name, body, args in (("a normal run", STUB.replace("time.sleep(60)", "pass"), ["--jobs", "1"]),
+                         ("a run whose unmutated selfcheck fails", STUB + "sys.exit(1)\n", ["--jobs", "1"])):
+    stub, tmp = stub_skill(body), tempfile.mkdtemp(prefix="msc-tmp-")
+    p = start(stub, tmp, *args)
+    p.communicate(timeout=60)
+    chk(f"{name} leaves nothing in TMPDIR", sorted(os.listdir(tmp)), [])
+    shutil.rmtree(stub, ignore_errors=True)
+    shutil.rmtree(tmp, ignore_errors=True)
+stub, tmp = stub_skill(STUB), tempfile.mkdtemp(prefix="msc-tmp-")
+p = start(stub, tmp, "--jobs", "1")
+seen = wait_for(lambda: any(os.path.isdir(os.path.join(tmp, e, d)) for e in os.listdir(tmp) for d in os.listdir(os.path.join(tmp, e)) if d.startswith("mut-")) if os.listdir(tmp) else False)
+chk("while it runs, everything it makes sits in one folder of its own in TMPDIR", (seen, [e.startswith("msc-run-") for e in os.listdir(tmp)]), (True, [True]))
+p.send_signal(signal.SIGTERM)   # one mutant is running, one is queued
+try:
+    p.communicate(timeout=20)
+    ended = True
+except subprocess.TimeoutExpired:
+    p.kill()
+    p.communicate()
+    ended = False
+chk("a run stopped by SIGTERM ends within 20 seconds and leaves nothing in TMPDIR", (ended, sorted(os.listdir(tmp))), (True, []))
+shutil.rmtree(stub, ignore_errors=True)
+shutil.rmtree(tmp, ignore_errors=True)
+# selfcheck.py itself, stopped by SIGTERM, removes the folders it made
+empty = tempfile.mkdtemp(prefix="msc-empty-")
+p = subprocess.Popen([sys.executable, os.path.join(m.SKILL, "selfcheck.py")], env=dict(os.environ, TMPDIR=empty),
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+wait_for(lambda: os.listdir(empty), 60)
+p.send_signal(signal.SIGTERM)
+try:
+    p.wait(timeout=30)
+except subprocess.TimeoutExpired:
+    p.kill()
+    p.wait()
+chk("selfcheck.py stopped by SIGTERM leaves nothing in its TMPDIR", sorted(os.listdir(empty)), [])
+shutil.rmtree(empty, ignore_errors=True)
+
+# targeted() reads TARGETED: every row must still apply to the real skill folder, and the table must not be empty.
+bad_rows = []
+for case, subs in getattr(m, "TARGETED", []):
+    try:
+        m.apply_snippets(m.SKILL, subs, case)
+    except BaseException as e:
+        bad_rows.append((case, str(e)[:80]))
+chk("TARGETED is not empty", len(getattr(m, "TARGETED", [])) > 0, True)
+chk("every TARGETED row applies to the skill folder", bad_rows, [])
+
 sys.exit(1 if fails else 0)

@@ -320,5 +320,67 @@ sel = [l for l in r.stdout.splitlines() if l.startswith("test-changed: test_")]
 check("this repo's map: a diff touching only tools/vet selects test_badge, test_carrying_cost, test_read_status, test_slim, test_vet, test_vet_confine, test_vet_judge, test_vet_layers, test_vet_report, test_vet_session, test_vet_stability, test_vet_target_git and test_vet_yourown and nothing else",
       len(sel) == 1 and sorted(sel[0].split()[1:]) == ["test_badge", "test_carrying_cost", "test_read_status", "test_slim", "test_vet", "test_vet_confine", "test_vet_judge", "test_vet_layers", "test_vet_report", "test_vet_session", "test_vet_stability", "test_vet_target_git", "test_vet_yourown"], r.stdout + r.stderr)
 
+# ---------------------------------------------------------------- temp folders: one per module, removed when it ends
+import signal, time
+LEAK = ("import os, sys, tempfile\nbase = os.environ['BASE']\nt = os.environ.get('TMPDIR', '')\ntempfile.mkdtemp()\n"
+        "open('leak.mark', 'w').close()\n")
+
+
+def leak_run(body, extra=(), env=None, stop_after_mark=False):
+    base = Path(tempfile.mkdtemp(prefix="tp-base-"))
+    TEMPS.append(base)
+    d = project({"test_leak": LEAK + body})
+    mark = d / "leak.mark"
+    e = {"BASE": str(base), "TMPDIR": str(base), **(env or {})}
+    proc = subprocess.Popen([sys.executable, str(d / "tools" / "test-parallel"), *extra], cwd=d, env={**os.environ, "TEST_PARALLEL_LOAD": "0.01", **e},
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if stop_after_mark:
+        end = time.time() + 30
+        while time.time() < end and not mark.exists():
+            time.sleep(0.1)
+        proc.send_signal(signal.SIGTERM)
+    try:
+        out = proc.communicate(timeout=60)[0]
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        out = proc.communicate()[0]
+    return proc.returncode, out, sorted(os.listdir(base))
+
+
+rc, out, left = leak_run("sys.exit(0 if t != base and t.startswith(base) else 1)\n")
+check("a module gets a TMPDIR of its own inside the runner's, and a passing module leaves nothing in it", (rc, left) == (0, []), repr((rc, left, out[-300:])))
+rc, out, left = leak_run("sys.exit(1)\n")
+check("a failing module leaves nothing in the runner's TMPDIR", (rc, left) == (1, []), repr((rc, left)))
+rc, out, left = leak_run("import time\ntime.sleep(60)\n", env={"TEST_PARALLEL_UNIT_LIMIT": "2"})
+check("a module stopped at the time limit leaves nothing in the runner's TMPDIR", left == [], repr(left))
+rc, out, left = leak_run("import time\ntime.sleep(60)\n", stop_after_mark=True)
+check("a run stopped by SIGTERM exits 143 and leaves nothing in the runner's TMPDIR", (rc, left) == (143, []), repr((rc, left)))
+
+# stopped with a module still queued: -j 2, three modules. The first two install a SIGTERM handler that takes a second to
+# exit, then write their mark; the third writes its mark as its first act. After both marks, SIGTERM: whichever of the two
+# the old handler stops first frees its thread to start the third while the runner waits on the other.
+SLOW = ("import signal, sys, time, tempfile\ntempfile.mkdtemp()\n"
+        "signal.signal(signal.SIGTERM, lambda *_: (time.sleep(1), sys.exit(0)))\n"
+        "open('{n}.mark', 'w').close()\ntime.sleep(60)\n")
+base = Path(tempfile.mkdtemp(prefix="tp-base-"))
+TEMPS.append(base)
+d = project({"test_a": SLOW.format(n="a"), "test_b": SLOW.format(n="b"),
+             "test_c": "import tempfile\nopen('c.mark', 'w').close()\ntempfile.mkdtemp()\n"})
+proc = subprocess.Popen([sys.executable, str(d / "tools" / "test-parallel"), "-j", "2"], cwd=d,
+                        env={**os.environ, "TEST_PARALLEL_LOAD": "0.01", "TMPDIR": str(base)},
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+end = time.time() + 30
+while time.time() < end and not ((d / "a.mark").exists() and (d / "b.mark").exists()):
+    time.sleep(0.1)
+proc.send_signal(signal.SIGTERM)
+try:
+    proc.communicate(timeout=60)
+except subprocess.TimeoutExpired:
+    proc.kill()
+    proc.communicate()
+time.sleep(2)
+check("a run stopped with a module still queued never starts that module", not (d / "c.mark").exists(), "the third module started")
+check("a run stopped with a module still queued leaves nothing in the runner's TMPDIR", os.listdir(base) == [], repr(sorted(os.listdir(base))))
+
 print(f"test_test_parallel: {'all passed' if not failures else str(len(failures)) + ' failed'}")
 sys.exit(1 if failures else 0)
