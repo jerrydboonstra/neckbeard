@@ -448,8 +448,13 @@ for _name, _s, _want in [
     check(f"JL7. {_name}", _got == (_s if _want is None else _want), repr(_got))
 check("JL8. a file read after a comment in $( ) is still seen", *stopped(sh('echo "$(true # x \\\ncat f\n)"'), 2, extra="read from a file"))
 
+check("JL10. quotes holding nothing that matters, in a quoted ${ }, do not stop a later join",
+      bare(hook_shell.trace_shell_hook(sh("x=\"${y//$'\\n'/ }\"\necho a b\\\nc"))) == bare(hook_shell.trace_shell_hook(sh("x=\"${y//$'\\n'/ }\"\necho a bc"))),
+      repr(hook_shell.trace_shell_hook(sh("x=\"${y//$'\\n'/ }\"\necho a b\\\nc"))))
+
 # A script the pass cannot follow stops, and never traces.
-for _name, _b in {"a quote in ${ } inside double quotes": "echo \"${y:-'a'}\" b\\\nc", "case inside $( )": "echo $(case a in a) echo;; esac) b\\\nc",
+for _name, _b in {"a quoted brace in ${ } inside double quotes": "echo \"${y:-'}'}\" b\\\nc",
+                  "an open quote in ${ } inside double quotes": "echo \"${y:-it's}\" b\\\nc", "case inside $( )": "echo $(case a in a) echo;; esac) b\\\nc",
                   "two backslashes before a line break in backticks": "echo `echo a\\\\\nb`",
                   "an escaped quote inside $'...'": "x=$'a\\'b'\necho 2\\\n>&2"}.items():
     _r = hook_shell.trace_shell_hook(sh(_b))
