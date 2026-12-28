@@ -52,7 +52,8 @@ def _join_lines(s):
     prev, dollar = "", False   # the last character read, and whether it is a $ that can open something
 
     def lost(at):
-        raise Stop(1 + s.count("\n", 0, at), LOST)
+        if s.find("\\\n", at - 1) >= 0:   # with no pair left there is nothing to get wrong
+            raise Stop(1 + s.count("\n", 0, at), LOST)
 
     def keep(j):
         """Copy s[i:j] unread."""
@@ -164,7 +165,7 @@ def _skip_balanced(s, i, open_c, close_c, line):
             if depth == 0:
                 return i + 1, n
         i += 1
-    raise Stop(line, "an unbalanced quote or bracket", at=start)
+    raise Stop(line, "an unbalanced quote or bracket", at=start - 1)
 
 
 def _skip_dq(s, i, line):
@@ -176,6 +177,8 @@ def _skip_dq(s, i, line):
             n += 1
         elif c == "\\":
             i += 1
+            if s[i:i + 1] == "\n":
+                n += 1
         elif c == '"':
             return i + 1, n
         elif c == "`":
@@ -190,7 +193,7 @@ def _skip_dq(s, i, line):
             n += k
             i = j - 1
         i += 1
-    raise Stop(line, "an unbalanced quote", at=start)
+    raise Stop(line, "an unbalanced quote", at=start - 1)
 
 
 def tokens(s):
