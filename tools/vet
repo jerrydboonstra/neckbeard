@@ -30,7 +30,7 @@
 # OUT's stem .units.json, .answers.json, .verdict.json, .prose.json, .candidates.json, .confirmations.json, .confirmed.json and
 # .finds-N.json are kept beside the report: the evidence for its verdict. --units is a no-op, kept for 2.0 (the units path is the default).
 # --repo names the target's public GitHub repo when the checkout's origin is a private copy (a web session on a
-# -dev sidecar); --note adds a sentence before the "Verdict is relative" one, such as a self-vetting notice.
+# -dev sidecar); it and origin are linked only when a plain address (https://github.com/<owner>/<repo>), else the report names no repo; --note adds a sentence before the "Verdict is relative" one, such as a self-vetting notice.
 # --reader DIR vets against another reader instead: a folder laid out as a Claude config folder, copied the same way. The
 # fit report then carries, inside its Why this verdict card, a `Baseline:` line (the label, the number of rule files in the dossier's current_rules.items, their bytes and a
 # fingerprint of their relative paths and contents) and a Rule files card of the relative paths (made with tools/cards.py); tools/vet writes it after the
@@ -187,7 +187,7 @@ judge=auto model=${NECKBEARD_MODEL:-sonnet} repo="" note="" notegiven=no facts=n
 while [ $# -gt 0 ]; do case $1 in
   --judge) [ $# -ge 2 ] || usage; case $2 in reader|own) judge=$2 ;; *) usage ;; esac; judgeflags=yes; shift 2 ;;
   --model) [ $# -ge 2 ] || usage; model=$2; judgeflags=yes; shift 2 ;;
-  --repo) [ $# -ge 2 ] || usage; case $2 in https://github.com/*/*) repo=${2%/} ;; *) usage ;; esac; shift 2 ;;
+  --repo) [ $# -ge 2 ] || usage; case $2 in https://github.com/*/*) repo=$2 ;; *) usage ;; esac; shift 2 ;;
   --note) [ $# -ge 2 ] || usage; note=$2; notegiven=yes; shift 2 ;;
   --dossier) [ $# -ge 2 ] && [ -n "$2" ] || usage; sdossier=$2; shift 2 ;;
   --answers) [ $# -ge 2 ] && [ -n "$2" ] || usage; sanswers=$2; shift 2 ;;
@@ -470,9 +470,25 @@ commit=$(git -C "$target" rev-parse --short HEAD 2>/dev/null || true)
 # the files read are the working tree's: say so when a tracked file differs from HEAD, and name the tag under --release-tag
 if [ -n "$releasetag" ]; then commit=$releasetag
 elif [ -n "$commit" ] && [ -n "$(target_changes "$target" 2>/dev/null)" ]; then commit="$commit + uncommitted changes"; fi
-remote=$(git -C "$target" remote get-url origin 2>/dev/null | sed -E 's#^git@github\.com:#https://github.com/#; s#\.git$##' || true)
-case $remote in https://github.com/*) ;; *) remote="" ;; esac
-[ -n "$repo" ] && remote=${repo%.git}
+# plain_repo ADDRESS: prints ADDRESS when it is a plain address, else nothing. A plain address is https://github.com/<owner>/<repo>, each part
+# ASCII letters, digits, dot, dash or underscore and neither part "." or "..", after the git@ rewrite and after one trailing newline, one slash
+# and one .git are dropped, in that order. The header, the position links and yourown all take the address from here, so one that isn't plain
+# counts as no address in each.
+plain_repo() {
+  python3 -c '
+import re, sys
+s = re.sub(r"^git@github\.com:", "https://github.com/", sys.argv[1])
+for end in ("\n", "/", ".git"):
+    s = s[:-len(end)] if s.endswith(end) else s
+m = re.fullmatch(r"https://github\.com/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)", s, re.ASCII)
+print(s if m and not {m.group(1), m.group(2)} & {".", ".."} else "", end="")' "$1"
+}
+# origin's own newline ends its line, so it is cut by hand and a sentinel keeps $(...) from eating a second one
+remote=$(git -C "$target" remote get-url origin 2>/dev/null; printf x) || true
+remote=${remote%x}
+remote=$(plain_repo "${remote%$'\n'}")
+# --repo wins and never falls back to origin, which can be a private copy
+[ -n "$repo" ] && remote=$(plain_repo "$repo")
 nbversion=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$nb/.claude-plugin/plugin.json")
 name=$(basename "$target")
 [ -n "$remote" ] && name=${remote#https://github.com/}
