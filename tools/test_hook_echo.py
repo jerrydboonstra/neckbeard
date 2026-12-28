@@ -402,6 +402,10 @@ JOINED = {
     "inside $( )": 'echo "x$(c\\\nat f)"',
     "inside backticks": 'echo "x`c\\\nat f`"',
     "after a # inside a word": "echo a#b\\\nc",
+    "double quotes holding an apostrophe": 'echo "it\'s 2\\\n>&2"',
+    "a # that the join puts inside a word": "echo a\\\n#b 2\\\n>&2",
+    "the word after a ${x#a}": "echo ${x#a} 2\\\n>&2",
+    "a line after a comment holding a quote": "true # it's\necho a 2\\\n>&2",
 }
 for _name, _b in JOINED.items():
     _a, _z = sh(_b), sh(_b.replace("\\\n", ""))
@@ -421,6 +425,35 @@ check("JL4. after another backslash the line break still ends the command", _r.g
 for _name, _b in {"a bare word": "echo a \\\nb\ncurl x", "double quotes": 'echo "a\\\nb"\ncurl x', "a quote left open": "echo a \\\nb\necho 'x"}.items():
     _r = hook_shell.trace_shell_hook(sh(_b, end=""))
     check(f"JL5. a stop after a join in {_name} names the file's line 4", _r.get("stop", (0, ""))[0] == 4, repr(_r))
+
+# A stop names the file's line when the words before it on the joined line came from earlier lines.
+for _name, _b, _line in [("a later command on a joined line", "true && \\\ntrue && \\\ncurl x", 4),
+                         ("the command after a split ;", "true; \\\nexport X=1", 3),
+                         ("a quote left open after a join", 'echo a \\\n "open', 3)]:
+    _r = hook_shell.trace_shell_hook(sh(_b, end=""))
+    check(f"JL6. {_name} names line {_line}", _r.get("stop", (0, ""))[0] == _line, repr(_r))
+
+# What the pass takes out, shell by shell context: (script, what is left of it).
+_join = getattr(hook_shell, "_join_lines", None)
+for _name, _s, _want in [
+    ("single quotes inside \"$( )\" keep it", "echo \"$(printf %s 'a\\\nb')\"", None),
+    ("a comment inside $( ) keeps it", "echo $(true # x \\\ncat f\n)", None),
+    ("$'...' keeps it", "x=$'a\\\nb'", None),
+    ("a ${ } default outside quotes keeps it in single quotes", "echo ${y:-'a\\\nb'}", None),
+    ("backticks take it out of single quotes", "echo `printf %s 'a\\\nb'`", "echo `printf %s 'ab'`"),
+    ("backticks take it out of a comment", "echo `true # x \\\necho two`", "echo `true # x echo two`"),
+    ("a split $( opens a $( )", "echo \"$\\\n(printf %s 'a\\\nb')\"", "echo \"$(printf %s 'a\\\nb')\""),
+    ("$# opens no comment", "echo $# a\\\nb", "echo $# ab")]:
+    _got = _join(_s)[0] if _join else None
+    check(f"JL7. {_name}", _got == (_s if _want is None else _want), repr(_got))
+check("JL8. a file read after a comment in $( ) is still seen", *stopped(sh('echo "$(true # x \\\ncat f\n)"'), 2, extra="read from a file"))
+
+# A script the pass cannot follow stops, and never traces.
+for _name, _b in {"a quote in ${ } inside double quotes": "echo \"${y:-'a'}\" b\\\nc", "case inside $( )": "echo $(case a in a) echo;; esac) b\\\nc",
+                  "two backslashes before a line break in backticks": "echo `echo a\\\\\nb`",
+                  "an escaped quote inside $'...'": "x=$'a\\'b'\necho 2\\\n>&2"}.items():
+    _r = hook_shell.trace_shell_hook(sh(_b))
+    check(f"JL9. {_name}: stops", "stop" in _r, repr(_r))
 
 print(f"test_hook_echo: {'all passed' if not failures else str(len(failures)) + ' failed'}")
 sys.exit(1 if failures else 0)
