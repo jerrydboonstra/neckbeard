@@ -82,4 +82,26 @@ for bad, why in (("https://github.com/a/b/c", "more than owner and repo"), ("htt
     unlinked(f"a --repo with {why}, a plain origin", origin=PLAIN, repo=bad)
     unlinked(f"an origin with {why}", origin=bad)
 
+# the badge takes --repo as given, so a --repo that isn't plain never makes it name origin's repo (a report written inside the target)
+def badge_line(origin, repo):
+    import shutil, tempfile
+    tmp = os.path.realpath(tempfile.mkdtemp())
+    try:
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.com", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com",
+                   GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+        top = os.path.join(tmp, "target")
+        os.makedirs(os.path.join(top, ".claude-plugin"))
+        with open(os.path.join(top, ".claude-plugin", "plugin.json"), "w") as f:
+            f.write('{"name": "sample", "version": "0.1.0"}\n')
+        for a in (["init", "-q", "-b", "main"], ["add", "."], ["commit", "-q", "-m", "one"], ["remote", "add", "origin", origin]):
+            subprocess.run(["git", *a], cwd=top, env=env, capture_output=True, text=True, check=True)
+        r = subprocess.run([vet_harness.VET, top, os.path.join(top, "docs", "r.md"), "--facts", "--repo", repo], env=env, capture_output=True, text=True, timeout=300)
+        return r.stdout.rstrip("\n").split("\n")[-1]
+    finally:
+        shutil.rmtree(tmp)
+
+
+chk("OUT inside the target, a plain --repo: the badge names it", "%2Fa%2Fb%2F" in badge_line(PLAIN, "https://github.com/a/b"), True)
+chk("OUT inside the target, a --repo that isn't plain: the badge does not name origin's repo", "%2Fo%2Fplain%2F" in badge_line(PLAIN, EXTRA), False)
+
 sys.exit(vet_harness.summary("test_vet_header_link"))
