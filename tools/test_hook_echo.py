@@ -442,7 +442,7 @@ for _name, _s, _want in [
     ("single quotes inside \"$( )\" keep it", "echo \"$(printf %s 'a\\\nb')\"", None),
     ("a comment inside $( ) keeps it", "echo $(true # x \\\ncat f\n)", None),
     ("$'...' keeps it", "x=$'a\\\nb'", None),
-    ("a ${ } default outside quotes keeps it in single quotes", "echo ${y:-'a\\\nb'}", None),
+    ("single quotes in a ${ } default keep it, outside double quotes", "echo ${y:-'a\\\nb'}", None),
     ("backticks take it out of single quotes", "echo `printf %s 'a\\\nb'`", "echo `printf %s 'ab'`"),
     ("backticks take it out of a comment", "echo `true # x \\\necho two`", "echo `true # x echo two`"),
     ("a split $( opens a $( )", "echo \"$\\\n(printf %s 'a\\\nb')\"", "echo \"$(printf %s 'a\\\nb')\""),
@@ -466,6 +466,15 @@ for _name, _b in {"a quoted brace in ${ } inside double quotes": "echo \"${y:-'}
                   "an escaped quote inside $'...'": "x=$'a\\'b'\necho 2\\\n>&2"}.items():
     _r = hook_shell.trace_shell_hook(sh(_b))
     check(f"JL9. {_name}: stops", "stop" in _r, repr(_r))
+
+for _name, _b, _line, _why in [
+    ("a # after a closed $( ) is no comment", "echo $(true)#a \\\nb\ncurl x", 4, "curl"),
+    ("a ${ } inside a quoted ${ } is quoted too", "x=\"${y:-${z:-'a\\\nb'}}\"\ncurl x", 2, "joined line"),
+    ("an escaped quote inside $'...' does not end it", "x=$'a\\'\\\nb'\ncurl x", 2, "joined line"),
+    ("case inside $( ), then a join", "echo $(case a in a) echo;; esac) \\\ncurl x", 2, "joined line")]:
+    _r = hook_shell.trace_shell_hook(sh(_b))
+    _got = _r.get("stop", (0, ""))
+    check(f"JL12. {_name}: stops at line {_line}", _got[0] == _line and _why in _got[1], repr(_r))
 
 print(f"test_hook_echo: {'all passed' if not failures else str(len(failures)) + ' failed'}")
 sys.exit(1 if failures else 0)
