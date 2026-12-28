@@ -83,10 +83,12 @@ for bad, why in (("https://github.com/a/b/c", "more than owner and repo"), ("htt
                  ("https://github.com/a/b\nhttps://github.com/c/d", "a newline in the middle"),
                  ("https://github.com/./b", "owner ."), ("https://github.com/../b", "owner .."),
                  ("https://github.com/a/.", "repo ."), ("https://github.com/a/..", "repo .."),
-                 ("http://github.com/a/b", "http and not https"), ("https://github.com/a/b ", "a trailing space"),
-                 ("https://github.com//b", "an empty owner"), ("https://github.com/a/", "an empty repo"),
-                 ("ssh://git@github.com/a/b.git", "an ssh:// address")):
+                 ("https://github.com/a/b ", "a trailing space"),
+                 ("https://github.com//b", "an empty owner"), ("https://github.com/a/", "an empty repo")):
     unlinked(f"a --repo with {why}, a plain origin", origin=PLAIN, repo=bad)
+    unlinked(f"an origin with {why}", origin=bad)
+# --repo itself must start https://github.com/, so these two forms are only an origin's
+for bad, why in (("http://github.com/a/b", "http and not https"), ("ssh://git@github.com/a/b.git", "an ssh:// address")):
     unlinked(f"an origin with {why}", origin=bad)
 
 # uppercase letters and a leading dash are allowed in a part
