@@ -34,7 +34,7 @@ def unlinked(label, origin=None, repo=None):
     title, header, pos, you = parts(r)
     chk(f"{label}: the report is written", r["rc"], 0)
     chk(f"{label}: the title names the folder", title, "# \U0001F50D demo")
-    chk(f"{label}: the header holds no link", ("](" in header, "github.com" in header), (False, False))
+    chk(f"{label}: the header names the folder, with no link", ("demo" in header, "](" in header, "github.com" in header), (True, False, False))
     chk(f"{label}: the positions hold no link", ("github.com" in pos, "/blob/" in pos), (False, False))
     chk(f"{label}: How it affects you holds the fixed sentence", (UNKNOWN in you, "github.com" in you), (True, False))
     return r
@@ -82,9 +82,16 @@ for bad, why in (("https://github.com/a/b/c", "more than owner and repo"), ("htt
                  ("https://github.com/a\u00e9/b", "a letter outside ASCII in the owner"),
                  ("https://github.com/a/b\nhttps://github.com/c/d", "a newline in the middle"),
                  ("https://github.com/./b", "owner ."), ("https://github.com/../b", "owner .."),
-                 ("https://github.com/a/.", "repo ."), ("https://github.com/a/..", "repo ..")):
+                 ("https://github.com/a/.", "repo ."), ("https://github.com/a/..", "repo .."),
+                 ("http://github.com/a/b", "http and not https"), ("https://github.com/a/b ", "a trailing space"),
+                 ("https://github.com//b", "an empty owner"), ("https://github.com/a/", "an empty repo"),
+                 ("ssh://git@github.com/a/b.git", "an ssh:// address")):
     unlinked(f"a --repo with {why}, a plain origin", origin=PLAIN, repo=bad)
     unlinked(f"an origin with {why}", origin=bad)
+
+# uppercase letters and a leading dash are allowed in a part
+linked("an origin with uppercase letters", origin="https://github.com/A/B", name="A/B")
+linked("a --repo with a leading dash in the owner", origin=PLAIN, repo="https://github.com/-a/b", name="-a/b")
 
 # the badge takes --repo as given, so a --repo that isn't plain never makes it name origin's repo (a report written inside the target)
 def badge_line(origin, repo):
@@ -100,12 +107,16 @@ def badge_line(origin, repo):
         for a in (["init", "-q", "-b", "main"], ["add", "."], ["commit", "-q", "-m", "one"], ["remote", "add", "origin", origin]):
             subprocess.run(["git", *a], cwd=top, env=env, capture_output=True, text=True, check=True)
         r = subprocess.run([vet_harness.VET, top, os.path.join(top, "docs", "r.md"), "--facts", "--repo", repo], env=env, capture_output=True, text=True, timeout=300)
+        chk("the badge run ends well", r.returncode, 0)
         return r.stdout.rstrip("\n").split("\n")[-1]
     finally:
         shutil.rmtree(tmp)
 
 
 chk("OUT inside the target, a plain --repo: the badge names it", "%2Fa%2Fb%2F" in badge_line(PLAIN, "https://github.com/a/b"), True)
-chk("OUT inside the target, a --repo that isn't plain: the badge does not name origin's repo", "%2Fo%2Fplain%2F" in badge_line(PLAIN, EXTRA), False)
+line = badge_line(PLAIN, EXTRA)
+chk("OUT inside the target, a --repo that isn't plain: the badge is still written", "badge" in line.lower() or "img.shields.io" in line, True)
+chk("OUT inside the target, a --repo that isn't plain: the badge does not name origin's repo", "%2Fo%2Fplain%2F" in line, False)
+chk("OUT inside the target, a plain --repo with a trailing slash: the badge names it", "%2Fa%2Fb%2F" in badge_line(PLAIN, "https://github.com/a/b/"), True)
 
 sys.exit(vet_harness.summary("test_vet_header_link"))
