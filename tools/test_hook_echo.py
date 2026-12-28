@@ -429,7 +429,10 @@ for _name, _b in {"a bare word": "echo a \\\nb\ncurl x", "double quotes": 'echo 
 # A stop names the file's line when the words before it on the joined line came from earlier lines.
 for _name, _b, _line in [("a later command on a joined line", "true && \\\ntrue && \\\ncurl x", 4),
                          ("the command after a split ;", "true; \\\nexport X=1", 3),
-                         ("a quote left open after a join", 'echo a \\\n "open', 3)]:
+                         ("a quote left open after a join", 'echo a \\\n "open', 3),
+                         ("a quote opened just before a join", 'true\necho "\\\nabc', 3),
+                         ("a $( opened just before a join", "true\necho $(\\\nabc", 3),
+                         ("a command after a kept pair in a comment in $( )", 'x=$(true # "a \\\ntrue # b"\n)\ncurl x', 5)]:
     _r = hook_shell.trace_shell_hook(sh(_b, end=""))
     check(f"JL6. {_name} names line {_line}", _r.get("stop", (0, ""))[0] == _line, repr(_r))
 
@@ -451,6 +454,10 @@ check("JL8. a file read after a comment in $( ) is still seen", *stopped(sh('ech
 check("JL10. quotes holding nothing that matters, in a quoted ${ }, do not stop a later join",
       bare(hook_shell.trace_shell_hook(sh("x=\"${y//$'\\n'/ }\"\necho a b\\\nc"))) == bare(hook_shell.trace_shell_hook(sh("x=\"${y//$'\\n'/ }\"\necho a bc"))),
       repr(hook_shell.trace_shell_hook(sh("x=\"${y//$'\\n'/ }\"\necho a b\\\nc"))))
+
+for _name, _b in [("a quote in ${ }", "echo a \\\nb\nx=\"${y:-'}'}\""), ("case inside $( )", "echo a \\\nb\nx=$(case a in a) echo;; esac)")]:
+    _r = hook_shell.trace_shell_hook(sh(_b))
+    check(f"JL11. with no join left after {_name}, the pass does not stop for it", "joined line" not in _r.get("stop", (0, ""))[1], repr(_r))
 
 # A script the pass cannot follow stops, and never traces.
 for _name, _b in {"a quoted brace in ${ } inside double quotes": "echo \"${y:-'}'}\" b\\\nc",
