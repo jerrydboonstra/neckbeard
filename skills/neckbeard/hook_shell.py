@@ -99,11 +99,12 @@ def _join_lines(s):
             stack.append(["dq", 0, 0])
         elif kind != "dq":
             if c == "'":
-                if kind == "brace" and frame[1]:
-                    lost(i)   # whether this quote quotes depends on the ${ }'s operator
                 j = i + 1
                 while j < n and s[j] != "'":
                     j += 2 if was_dollar and s[j] == "\\" else 1
+                # in a quoted ${ } the operator decides whether this quotes; it matters only if what it holds could
+                if kind == "brace" and frame[1] and (j >= n or re.search(r'["`${}]|\\\n', s[i + 1:j])):
+                    lost(i)
                 i, prev = keep(j + 1), "x"
                 continue
             if kind == "brace":
