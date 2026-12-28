@@ -475,7 +475,7 @@ elif [ -n "$commit" ] && [ -n "$(target_changes "$target" 2>/dev/null)" ]; then 
 # and one .git are dropped, in that order. The header, the position links and yourown all take the address from here, so one that isn't plain
 # counts as no address in each.
 plain_repo() {
-  python3 -c '
+  python3 -I -c '
 import re, sys
 s = re.sub(r"^git@github\.com:", "https://github.com/", sys.argv[1])
 for end in ("\n", "/", ".git"):
