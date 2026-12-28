@@ -66,6 +66,10 @@ for form in ("https://github.com/a/b/", "https://github.com/a/b.git/", "git@gith
 for form in ("https://github.com/a/b/", "https://github.com/a/b.git/", "https://github.com/a/b/\n", "https://github.com/a/b.git/\n"):
     linked(f"a --repo {form!r} has its endings dropped", origin=PLAIN, repo=form)
 
+# only one .git is dropped, and what is left is still a plain address
+linked("an origin with two .git endings keeps one in the name", origin="https://github.com/a/b.git.git", name="a/b.git")
+linked("a --repo with two .git endings keeps one in the name", origin=PLAIN, repo="https://github.com/a/b.git.git", name="a/b.git")
+
 # an address with more after the repo name is not plain, from either source
 EXTRA = "https://github.com/a/b)[x](https://example.invalid/)"
 unlinked("an origin with extra Markdown after the repo name", origin=EXTRA)
@@ -73,7 +77,7 @@ r = unlinked("a --repo with extra Markdown after the repo name, a plain origin",
 chk("a --repo that isn't plain does not fall back to origin: its address is nowhere in the report", "o/plain" in r["text"], False)
 r = unlinked("a --repo that isn't plain, no origin", repo=EXTRA)
 for bad, why in (("https://github.com/a/b/c", "more than owner and repo"), ("https://github.com/a/b//", "two trailing slashes"),
-                 ("https://github.com/a/b.git.git", "two .git endings"), ("https://github.com/a/b%29", "a percent sign"),
+                 ("https://github.com/a/b%29", "a percent sign"),
                  ("https://github.com/a/b c", "a space"), ("https://github.com/a/b\u00e9", "a letter outside ASCII"),
                  ("https://github.com/a\u00e9/b", "a letter outside ASCII in the owner"),
                  ("https://github.com/a/b\nhttps://github.com/c/d", "a newline in the middle"),
