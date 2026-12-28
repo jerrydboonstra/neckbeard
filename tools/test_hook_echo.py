@@ -375,5 +375,106 @@ for _i, _s in enumerate(_REASON_SCRIPTS):
     check(f"CS10. stop reason {_i} prints word for word: no ';', at most 160 characters, and the entry carries it",
           bool(_st) and ";" not in _st[1] and len(_st[1]) <= 160 and _st[1] in _u, repr((_st, _u)))
 
+# ---------------------------------------------------------------- hook-split-digit-redirect: a joined line reads as the shell reads it
+def bare(r):
+    """A trace apart from its line numbers, which differ between the joined and unjoined forms of a script."""
+    return ("stop", r["stop"][1]) if "stop" in r else ("trace", r["template"], r["writes"], r["at_least"], r["bytes"])
+
+
+def shell_prints(script):
+    with tempfile.TemporaryDirectory(prefix="hook-echo-sh-") as d:
+        r = subprocess.run(["bash", "-c", script], cwd=d, env={"PATH": os.environ["PATH"], "HOME": d}, capture_output=True, text=True, timeout=30)
+    return r.returncode, r.stdout
+
+
+# Each \<newline> below is a joined line: the same script with it removed must trace and print the same.
+JOINED = {
+    "a redirect's digits": "echo visible 2\\\n>&2",
+    ">&": "echo hi >\\\n&2",
+    ">>": "echo hi >\\\n>/dev/null",
+    "&&": "true &\\\n& echo hi",
+    "||": "false |\\\n| echo hi",
+    ";;": "case a in\na) echo hi ;\\\n;\nesac",
+    "a keyword": "i\\\nf true; then echo hi; f\\\ni",
+    "a $(": "echo a$\\\n(true)b",
+    "a variable's name": 'ab=$(cat f)\necho "$a\\\nb"',
+    "inside double quotes": 'echo "a\\\nb"',
+    "inside $( )": 'echo "x$(c\\\nat f)"',
+    "inside backticks": 'echo "x`c\\\nat f`"',
+    "after a # inside a word": "echo a#b\\\nc",
+    "double quotes holding an apostrophe": 'echo "it\'s 2\\\n>&2"',
+    "a # that the join puts inside a word": "echo a\\\n#b 2\\\n>&2",
+    "the word after a ${x#a}": "echo ${x#a} 2\\\n>&2",
+    "a line after a comment holding a quote": "true # it's\necho a 2\\\n>&2",
+}
+for _name, _b in JOINED.items():
+    _a, _z = sh(_b), sh(_b.replace("\\\n", ""))
+    _got, _want = hook_shell.trace_shell_hook(_a), hook_shell.trace_shell_hook(_z)
+    check(f"JL1. a join in {_name}: the trace is that of the script without it", bare(_got) == bare(_want), repr((_got, _want)))
+    check(f"JL2. a join in {_name}: bash prints the same both ways", shell_prints(_a) == shell_prints(_z), repr((shell_prints(_a), shell_prints(_z))))
+check("JL3. a split 2>&2 is not read in full", *stopped(sh("echo visible 2\\\n>&2"), 2))
+
+# The three places that keep the backslash and line break.
+_r = hook_shell.trace_shell_hook(sh("echo 'a\\\nb'"))
+check("JL4. inside single quotes both stay", _r.get("stop", (0, ""))[1].startswith("prints a backslash"), repr(_r))
+_r = hook_shell.trace_shell_hook(sh("echo hi # c \\\necho two"))
+check("JL4. a comment ends at its line break", _r.get("template") == ["hi", "two"], repr(_r))
+_r = hook_shell.trace_shell_hook(sh("mkdir d\\\\\necho two"))
+check("JL4. after another backslash the line break still ends the command", _r.get("template") == ["two"], repr(_r))
+
+for _name, _b in {"a bare word": "echo a \\\nb\ncurl x", "double quotes": 'echo "a\\\nb"\ncurl x', "a quote left open": "echo a \\\nb\necho 'x"}.items():
+    _r = hook_shell.trace_shell_hook(sh(_b, end=""))
+    check(f"JL5. a stop after a join in {_name} names the file's line 4", _r.get("stop", (0, ""))[0] == 4, repr(_r))
+
+# A stop names the file's line when the words before it on the joined line came from earlier lines.
+for _name, _b, _line in [("a later command on a joined line", "true && \\\ntrue && \\\ncurl x", 4),
+                         ("the command after a split ;", "true; \\\nexport X=1", 3),
+                         ("a quote left open after a join", 'echo a \\\n "open', 3),
+                         ("a quote opened just before a join", 'true\necho "\\\nabc', 3),
+                         ("a $( opened just before a join", "true\necho $(\\\nabc", 3),
+                         ("a command after a kept pair in a comment in $( )", 'x=$(true # "a \\\ntrue # b"\n)\ncurl x', 5)]:
+    _r = hook_shell.trace_shell_hook(sh(_b, end=""))
+    check(f"JL6. {_name} names line {_line}", _r.get("stop", (0, ""))[0] == _line, repr(_r))
+
+# What the pass takes out, shell by shell context: (script, what is left of it).
+_join = getattr(hook_shell, "_join_lines", None)
+for _name, _s, _want in [
+    ("single quotes inside \"$( )\" keep it", "echo \"$(printf %s 'a\\\nb')\"", None),
+    ("a comment inside $( ) keeps it", "echo $(true # x \\\ncat f\n)", None),
+    ("$'...' keeps it", "x=$'a\\\nb'", None),
+    ("single quotes in a ${ } default keep it, outside double quotes", "echo ${y:-'a\\\nb'}", None),
+    ("backticks take it out of single quotes", "echo `printf %s 'a\\\nb'`", "echo `printf %s 'ab'`"),
+    ("backticks take it out of a comment", "echo `true # x \\\necho two`", "echo `true # x echo two`"),
+    ("a split $( opens a $( )", "echo \"$\\\n(printf %s 'a\\\nb')\"", "echo \"$(printf %s 'a\\\nb')\""),
+    ("$# opens no comment", "echo $# a\\\nb", "echo $# ab")]:
+    _got = _join(_s)[0] if _join else None
+    check(f"JL7. {_name}", _got == (_s if _want is None else _want), repr(_got))
+check("JL8. a file read after a comment in $( ) is still seen", *stopped(sh('echo "$(true # x \\\ncat f\n)"'), 2, extra="read from a file"))
+
+check("JL10. quotes holding nothing that matters, in a quoted ${ }, do not stop a later join",
+      bare(hook_shell.trace_shell_hook(sh("x=\"${y//$'\\n'/ }\"\necho a b\\\nc"))) == bare(hook_shell.trace_shell_hook(sh("x=\"${y//$'\\n'/ }\"\necho a bc"))),
+      repr(hook_shell.trace_shell_hook(sh("x=\"${y//$'\\n'/ }\"\necho a b\\\nc"))))
+
+for _name, _b in [("a quote in ${ }", "echo a \\\nb\nx=\"${y:-'}'}\""), ("case inside $( )", "echo a \\\nb\nx=$(case a in a) echo;; esac)")]:
+    _r = hook_shell.trace_shell_hook(sh(_b))
+    check(f"JL11. with no join left after {_name}, the pass does not stop for it", "joined line" not in _r.get("stop", (0, ""))[1], repr(_r))
+
+# A script the pass cannot follow stops, and never traces.
+for _name, _b in {"a quoted brace in ${ } inside double quotes": "echo \"${y:-'}'}\" b\\\nc",
+                  "an open quote in ${ } inside double quotes": "echo \"${y:-it's}\" b\\\nc", "case inside $( )": "echo $(case a in a) echo;; esac) b\\\nc",
+                  "two backslashes before a line break in backticks": "echo `echo a\\\\\nb`",
+                  "an escaped quote inside $'...'": "x=$'a\\'b'\necho 2\\\n>&2"}.items():
+    _r = hook_shell.trace_shell_hook(sh(_b))
+    check(f"JL9. {_name}: stops", "stop" in _r, repr(_r))
+
+for _name, _b, _line, _why in [
+    ("a # after a closed $( ) is no comment", "echo $(true)#a \\\nb\ncurl x", 4, "curl"),
+    ("a ${ } inside a quoted ${ } is quoted too", "x=\"${y:-${z:-'a\\\nb'}}\"\ncurl x", 2, "joined line"),
+    ("an escaped quote inside $'...' does not end it", "x=$'a\\'\\\nb'\ncurl x", 2, "joined line"),
+    ("case inside $( ), then a join", "echo $(case a in a) echo;; esac) \\\ncurl x", 2, "joined line")]:
+    _r = hook_shell.trace_shell_hook(sh(_b))
+    _got = _r.get("stop", (0, ""))
+    check(f"JL12. {_name}: stops at line {_line}", _got[0] == _line and _why in _got[1], repr(_r))
+
 print(f"test_hook_echo: {'all passed' if not failures else str(len(failures)) + ' failed'}")
 sys.exit(1 if failures else 0)

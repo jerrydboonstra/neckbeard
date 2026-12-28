@@ -9,6 +9,7 @@ trace_shell_hook(text) -> {"template": [lines], "writes": [items], "at_least": b
 {"stop": (line, why)} on the first that does not. A "…" in a template line stands for text known only at run time.
 """
 import re
+from bisect import bisect_right
 
 BLANK = "…"
 KEEP_WORDS = {"if", "then", "elif", "else", "while", "until", "do", "!"}
@@ -31,16 +32,108 @@ CASE_PATTERN_RE = re.compile(r"""(?:'[^']*'|"[^"$`\\]*"|[^\\$`'"()\[\]|<>&;\s])+
 
 
 class Stop(Exception):
-    def __init__(self, line, why):
+    def __init__(self, line, why, at=None):
+        """at: the position in the text being tokenized, when line counts that text's lines and not the file's."""
         super().__init__(why)
-        self.line, self.why = line, why
+        self.line, self.why, self.at = line, why, at
+
+
+# ---------------------------------------------------------------- joined lines
+
+LOST = "has a joined line the trace cannot follow"
+
+
+def _join_lines(s):
+    """(s as the shell reads it, the positions in it where a backslash and line break were taken out). The pair goes first,
+    before words, digits, operators or keywords are looked at. It stays where the shell keeps it: in single quotes and $'...',
+    in a comment, and after another backslash. Inside backticks the shell takes it out even from quotes and comments."""
+    out, cuts, i, n = [], [], 0, len(s)
+    stack = [["code", 0, 0]]   # [kind, open ( count in a $( ) or quoted-ness of a ${ }, where a $( ) starts in out]
+    prev, dollar = "", False   # the last character read, and whether it is a $ that can open something
+
+    def lost(at):
+        if s.find("\\\n", at - 1) >= 0:   # with no pair left there is nothing to get wrong
+            raise Stop(1 + s.count("\n", 0, at), LOST)
+
+    def keep(j):
+        """Copy s[i:j] unread."""
+        out.extend(s[i:j])
+        return j
+
+    while i < n:
+        c, frame = s[i], stack[-1]
+        kind = frame[0]
+        if c == "\\" and s[i + 1:i + 2] == "\n":
+            cuts.append(len(out))
+            i += 2
+            continue
+        was_dollar, dollar = dollar, False
+        if c == "\\":
+            i = keep(i + 2)
+            prev = "x"
+            continue
+        if c == "`":
+            i, run = keep(i + 1), 0
+            while i < n and not (s[i] == "`" and not run % 2):
+                if s[i] == "\n" and run == 1:
+                    del out[-1]
+                    cuts.append(len(out))
+                    i, run = i + 1, 0
+                    continue
+                if s[i] == "\n" and run:
+                    lost(i)   # backticks strip one level of backslashes, so whether this pair joins is not plain
+                run = run + 1 if s[i] == "\\" else 0
+                i = keep(i + 1)
+            i, prev = keep(i + 1), "x"
+            continue
+        if c == "$":
+            dollar = not was_dollar
+        elif c == "(" and was_dollar:
+            stack.append(["code", 0, len(out)])
+        elif c == "{" and was_dollar:
+            stack.append(["brace", kind == "dq" or (kind == "brace" and frame[1]), 0])
+        elif c == '"':
+            if kind == "dq":
+                stack.pop()
+                i, prev = keep(i + 1), "x"
+                continue
+            stack.append(["dq", 0, 0])
+        elif kind != "dq":
+            if c == "'":
+                j = i + 1
+                while j < n and s[j] != "'":
+                    j += 2 if was_dollar and s[j] == "\\" else 1
+                # in a quoted ${ } the operator decides whether this quotes; it matters only if what it holds could
+                if kind == "brace" and frame[1] and (j >= n or re.search(r'["`${}]|\\\n', s[i + 1:j])):
+                    lost(i)
+                i, prev = keep(j + 1), "x"
+                continue
+            if kind == "brace":
+                if c == "}":
+                    stack.pop()
+            elif c == "#" and prev in ("", " ", "\t", "\r", "\n", ";", "&", "|", "(", ")"):
+                j = s.find("\n", i)
+                i = keep(n if j < 0 else j)
+                continue
+            elif c == "(":
+                frame[1] += 1
+            elif c == ")" and frame[1]:
+                frame[1] -= 1
+            elif c == ")" and len(stack) > 1:
+                if re.search(r"\bcase\b", "".join(out[frame[2]:])):
+                    lost(i)   # a case pattern's ) does not close the $( )
+                stack.pop()
+                i, prev = keep(i + 1), "x"   # the word goes on, so a # here opens no comment
+                continue
+        i, prev = keep(i + 1), c
+    return "".join(out), cuts
 
 
 # ---------------------------------------------------------------- reading the text into words
 
 def _skip_balanced(s, i, open_c, close_c, line):
     """s[i] is just after an opening bracket; the index after its match, honouring quotes. Returns (index, lines crossed)."""
-    depth, n = 1, 0
+    start, depth, n = i, 1, 0
     while i < len(s):
         c = s[i]
         if c == "\n":
@@ -52,7 +145,7 @@ def _skip_balanced(s, i, open_c, close_c, line):
         elif c == "'":
             j = s.find("'", i + 1)
             if j < 0:
-                raise Stop(line + n, "an unbalanced quote")
+                raise Stop(line + n, "an unbalanced quote", at=i)
             n += s.count("\n", i, j)
             i = j
         elif c == '"':
@@ -62,7 +155,7 @@ def _skip_balanced(s, i, open_c, close_c, line):
         elif c == "`":
             j = s.find("`", i + 1)
             if j < 0:
-                raise Stop(line + n, "an unbalanced quote")
+                raise Stop(line + n, "an unbalanced quote", at=i)
             n += s.count("\n", i, j)
             i = j
         elif c == open_c:
@@ -72,18 +165,20 @@ def _skip_balanced(s, i, open_c, close_c, line):
             if depth == 0:
                 return i + 1, n
         i += 1
-    raise Stop(line, "an unbalanced quote or bracket")
+    raise Stop(line, "an unbalanced quote or bracket", at=start - 1)
 
 
 def _skip_dq(s, i, line):
     """s[i] is just after an opening double quote; the index after the closing one, with the lines crossed."""
-    n = 0
+    start, n = i, 0
     while i < len(s):
         c = s[i]
         if c == "\n":
             n += 1
         elif c == "\\":
             i += 1
+            if s[i:i + 1] == "\n":
+                n += 1
         elif c == '"':
             return i + 1, n
         elif c == "`":
@@ -98,64 +193,72 @@ def _skip_dq(s, i, line):
             n += k
             i = j - 1
         i += 1
-    raise Stop(line, "an unbalanced quote")
+    raise Stop(line, "an unbalanced quote", at=start - 1)
 
 
 def tokens(s):
     """[(kind, text, line)]: kind is word, ; (a statement break: newline, ;, && or ||), |, &, ;;, ( or ). Comments and
     backslash-newlines are gone. A quote, $(...), ${...} or backtick left open raises Stop."""
+    s, cuts = _join_lines(s) if "\\\n" in s else (s, [])
     out, i, line, n = [], 0, 1, len(s)
-    while i < n:
-        c = s[i]
-        if c == "\n":
-            out.append((";", "\n", line))
-            line += 1
-            i += 1
-        elif c in " \t\r":
-            i += 1
-        elif c == "\\" and s[i + 1:i + 2] == "\n":
-            i += 2
-            line += 1
-        elif c == "#":
-            while i < n and s[i] != "\n":
+
+    def here():
+        return line + bisect_right(cuts, i)   # the file's line: each pair taken out before here hid one
+
+    try:
+        while i < n:
+            c = s[i]
+            if c == "\n":
+                out.append((";", "\n", here()))
+                line += 1
                 i += 1
-        elif c == ";":
-            end = CASE_END_RE.match(s, i)
-            if end:
-                out.append((";;", end.group(), line))
-                i = end.end()
+            elif c in " \t\r":
+                i += 1
+            elif c == "#":
+                while i < n and s[i] != "\n":
+                    i += 1
+            elif c == ";":
+                end = CASE_END_RE.match(s, i)
+                if end:
+                    out.append((";;", end.group(), here()))
+                    i = end.end()
+                else:
+                    out.append((";", ";", here()))
+                    i += 1
+            elif c == "&":
+                if s[i + 1:i + 2] == "&":
+                    out.append((";", "&&", here()))
+                    i += 2
+                elif s[i + 1:i + 2] == ">":
+                    at = here()
+                    i, w, k = _word(s, i, line)
+                    out.append(("word", w, at))
+                    line += k
+                else:
+                    out.append(("&", "&", here()))
+                    i += 1
+            elif c == "|":
+                if s[i + 1:i + 2] == "|":
+                    out.append((";", "||", here()))
+                    i += 2
+                else:
+                    out.append(("|", "|", here()))
+                    i += 1
+            elif c == "(":
+                out.append(("(", "(", here()))
+                i += 1
+            elif c == ")":
+                out.append((")", ")", here()))
+                i += 1
             else:
-                out.append((";", ";", line))
-                i += 1
-        elif c == "&":
-            if s[i + 1:i + 2] == "&":
-                out.append((";", "&&", line))
-                i += 2
-            elif s[i + 1:i + 2] == ">":
+                start = here()
                 i, w, k = _word(s, i, line)
-                out.append(("word", w, line))
+                out.append(("word", w, start))
                 line += k
-            else:
-                out.append(("&", "&", line))
-                i += 1
-        elif c == "|":
-            if s[i + 1:i + 2] == "|":
-                out.append((";", "||", line))
-                i += 2
-            else:
-                out.append(("|", "|", line))
-                i += 1
-        elif c == "(":
-            out.append(("(", "(", line))
-            i += 1
-        elif c == ")":
-            out.append((")", ")", line))
-            i += 1
-        else:
-            start = line
-            i, w, k = _word(s, i, line)
-            out.append(("word", w, start))
-            line += k
+    except Stop as e:
+        if e.at is not None:
+            e.line += bisect_right(cuts, e.at)
+        raise
     return out
 
 
@@ -176,21 +279,19 @@ def _word(s, i, line):
                 i += 1
                 continue
             if c == "(" and i > start and s[i - 1] in "<>":
-                raise Stop(line + n, "uses process substitution")
+                raise Stop(line + n, "uses process substitution", at=i)
             if c == "(" and i > start:
-                raise Stop(line + n, "defines a function")
+                raise Stop(line + n, "defines a function", at=i)
             break
         if c == "\\":
             if s[i + 1:i + 2] == "\n":
-                n += 1
-                i += 2
-                continue
+                raise Stop(line + n, LOST, at=i)   # _join_lines and this reader disagree on what is quoted
             i += 2
             continue
         if c == "'":
             j = s.find("'", i + 1)
             if j < 0:
-                raise Stop(line + n, "an unbalanced quote")
+                raise Stop(line + n, "an unbalanced quote", at=i)
             n += s.count("\n", i, j)
             i = j + 1
             continue
@@ -202,7 +303,7 @@ def _word(s, i, line):
         if c == "`":
             j = s.find("`", i + 1)
             if j < 0:
-                raise Stop(line + n, "an unbalanced quote")
+                raise Stop(line + n, "an unbalanced quote", at=i)
             n += s.count("\n", i, j)
             i = j + 1
             continue
