@@ -171,7 +171,8 @@ check("an image line with a long alt text is not prose", prose_paragraphs("![" +
 check("an image whose alt text is a long paragraph is still prose", len(dense(good + "\n![" + "word " * 101 + "](a.webp)\n")[0]) == 1)
 text = readme.read_text()
 check("the README shows no image with an HTML img tag", not has_img_tag(text))
-check("the README logo is a Markdown image of a bundled file", re.match(r"!\[[^\]]+\]\(\./assets/logo\.webp\)\n", text) is not None)
+check("the README logo is a Markdown image at the hosted address",
+      re.match(r"!\[[^\]]+\]\(https://jerryboonstra\.com/readme/neckbeard/logo-v1\.webp\)\n", text) is not None)
 disclosure = section(text, "What it runs, fetches and sends")
 for fact in ("git clone", "--live-mcp", "claude -p"):
     check("the README section on what it runs, fetches and sends names %s" % fact, fact in disclosure)

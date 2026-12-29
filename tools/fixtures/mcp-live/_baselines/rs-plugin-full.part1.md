@@ -6,6 +6,7 @@
 
 - Skills:
   - a: description every session (16 chars); the file on demand (52 bytes, ~13 tokens)
+  - Skill folders named only in a marketplace's listing were not checked.
 - Rule files:
   - CLAUDE.md: every session (6 bytes, ~1 tokens)
 - Hook-injected text:

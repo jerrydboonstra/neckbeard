@@ -5,6 +5,7 @@
 <details><summary>🔴 <b>Injects</b> · not read</summary>
 
 - Skills: not read: skills: could not be read (not valid JSON)
+  - Skill folders named only in a marketplace's listing were not checked.
 - Rule files: not read: rule_files: could not be read (not valid JSON)
 - Hook-injected text: not read: hooks: could not be read (not valid JSON)
 

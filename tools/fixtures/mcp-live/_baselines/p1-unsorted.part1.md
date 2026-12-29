@@ -7,6 +7,7 @@
 - Skills:
   - alpha: description every session (21 chars); the file on demand (1200 bytes, ~300 tokens)
   - zed: description every session (21 chars); the file on demand (1200 bytes, ~300 tokens)
+  - Skill folders named only in a marketplace's listing were not checked.
 - Rule files: none
 - Hook-injected text: none
 

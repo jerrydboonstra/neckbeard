@@ -5,7 +5,7 @@ include .claude-plugin
 include LICENSE
 include README.md
 include SECURITY.md
-include assets/logo.webp      # the README's logo, so the slim README shows a bundled image
+include assets/logo.webp      # keep a local copy of the hosted README logo
 include examples/reader       # tools/vet's default reader
 include skills
 include tools

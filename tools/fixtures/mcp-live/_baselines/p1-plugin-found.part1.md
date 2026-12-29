@@ -7,6 +7,7 @@
 - Skills:
   - alpha: description every session (21 chars); the file on demand (1200 bytes, ~300 tokens)
   - beta: description every session (1 chars); the file on demand (303 bytes, ~75 tokens) (read capped)
+  - Skill folders named only in a marketplace's listing were not checked.
 - Rule files:
   - CLAUDE.md: every session (400 bytes, ~100 tokens)
 - Hook-injected text:

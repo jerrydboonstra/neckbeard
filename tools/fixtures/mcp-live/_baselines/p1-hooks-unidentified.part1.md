@@ -5,6 +5,7 @@
 <details><summary>🟡 <b>Injects</b> · 0 skills · ~0 tokens on demand · ~0 chars of skill descriptions every session · hook text partly read</summary>
 
 - Skills: none
+  - Skill folders named only in a marketplace's listing were not checked.
 - Rule files: none
 - Hook-injected text: partly read
   - not read: hooks/hooks.json: unidentifiable hooks: SessionStart: curl; Stop: thing.sh; hooks/hooks.json: 2 hook(s) have unknown behaviour, which is not the same as none: 2 whose script could not even be identified from the command. Read them by hand.

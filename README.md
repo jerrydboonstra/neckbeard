@@ -1,4 +1,4 @@
-![A bearded developer under a desk lamp, arms crossed, scowling at a terminal full of struck-out lines.](./assets/logo.webp)
+![A bearded developer under a desk lamp, arms crossed, scowling at a terminal full of struck-out lines.](https://jerryboonstra.com/readme/neckbeard/logo-v1.webp)
 
 # neckbeard
 

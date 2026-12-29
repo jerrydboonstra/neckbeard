@@ -21,6 +21,7 @@ def first(r, word):
 r = run("units", units="units-install")
 chk("units: answers that compute INSTALL: exit 0, strip INSTALL", (r["rc"], "> **\U0001F7E9 INSTALL**" in r["text"]), (0, True))
 chk("units: the answering judge got the unit list and the tests", ("ANSWERING JUDGE" in first(r, "ANSWERING JUDGE") and "new-standing" in first(r, "ANSWERING JUDGE"), "UNITS:" in first(r, "ANSWERING JUDGE")), (True, True))
+chk("units: the judged report has the marketplace skill-folders line once", r["text"].count("Skill folders named only in a marketplace's listing were not checked."), 1)
 r = run("units-mismatch", units="units-mismatch")
 chk("units: answers that compute COPY RULES give that strip, no refusal", (r["rc"], "> **\U0001F7E8 COPY RULES, SKIP PLUGIN**" in r["text"]), (0, True))
 r = run("units-missing", units="units-none")
@@ -167,6 +168,9 @@ chk("facts: title line", r["title"], TITLE)
 chk("facts: no verdict, no reader", [w in r["text"] for w in ("vetted against", "sample reader")], [False] * 2)
 chk("facts: closing line", r["text"].rstrip("\n").endswith("No reader's rules were read: this report lists facts only and carries no verdict."), True)
 chk("facts: carries part 1", "\n## What it adds\n" in r["text"], True)
+SKILL_FOLDERS_LINE = "Skill folders named only in a marketplace's listing were not checked."
+adds = r["text"].split("\n## What it adds\n", 1)[1].split("\n## ", 1)[0]
+chk("facts: the marketplace skill-folders line appears once, in What it adds", (r["text"].count(SKILL_FOLDERS_LINE), SKILL_FOLDERS_LINE in adds), (1, True))
 chk("facts: temp folder removed", r["temp_left"], [])
 r2 = run("facts-again", extra=("--facts",), fake_body=NO_CLAUDE)
 chk("facts: twice on one day, byte-identical", (r["report"], r2["report"], r["text"] == r2["text"]), (True, True, True))
