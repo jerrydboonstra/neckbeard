@@ -7,6 +7,7 @@
 - Skills: partly read
   - a: description every session (16 chars); the file on demand (52 bytes, ~13 tokens)
   - not read: skills/a/bad.md: companion file could not be read
+  - Skill folders named only in a marketplace's listing were not checked.
 - Rule files: none
 - Hook-injected text: none
 

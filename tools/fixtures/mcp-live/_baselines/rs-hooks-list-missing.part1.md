@@ -5,6 +5,7 @@
 <details><summary>🔴 <b>Injects</b> · 0 skills · ~0 tokens on demand · ~0 chars of skill descriptions every session · hook text something unread</summary>
 
 - Skills: none
+  - Skill folders named only in a marketplace's listing were not checked.
 - Rule files: none
 - Hook-injected text: not read: hooks/nope.json: hooks file is missing or not valid JSON; read it by hand
 

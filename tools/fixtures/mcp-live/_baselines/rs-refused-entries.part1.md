@@ -5,6 +5,7 @@
 <details><summary>🔴 <b>Injects</b> · hook text read in full</summary>
 
 - Skills: not read: skills/x/SKILL.md: resolves outside the target tree; not read
+  - Skill folders named only in a marketplace's listing were not checked.
 - Rule files: not read: CLAUDE.md: resolves outside the target tree; not read
 - Hook-injected text: none
 
