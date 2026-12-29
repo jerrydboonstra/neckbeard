@@ -117,8 +117,8 @@ os.symlink(out, os.path.join(root, "linkout"))
 t = dossier(root)
 chk("6. a good path in the same list is still read, nothing outside is", paths(t) == sorted([D, "good/g/SKILL.md"]), paths(t))
 n = notes(t)
-for what in ("7", "./missing", "./empty", "../x", "./linkout"):
-    chk(f"6. a read note names {what}", any(what in x for x in note_list(t)), n)
+for what in ("skills: 7 ", "skills: ./missing ", "skills: ./empty ", "skills: ../x ", "skills: ./linkout "):
+    chk(f"6. a read note names {what.strip()}", any(what in x for x in note_list(t)), n)
 t = dossier(plugin({D: sk("a")}, {"skills": ""}))
 chk('6. skills "" gets a read note', len(note_list(t)) > 0, notes(t))
 
@@ -129,7 +129,9 @@ for label, files, man in (("skills only", {D: sk("a")}, None), ("no skills", {"R
     chk(f"7. {label}: the fixed line appears once in the report", rep.count(LINE) == 1, rep[:400])
 t = dossier(plugin({D: sk("a")}))
 rep = report(t)
-chk("7. the fixed line changes no read state: skills still read in full", "Skills:" in rep and "partly read" not in rep.split("Skills:")[1].split("\n")[0], rep[:400])
+t["is_plugin"] = False
+rep0 = report(t)
+chk("7. the fixed line changes no read state: the report is the same without it", LINE in rep and LINE not in rep0 and rep.replace("  - " + LINE + "\n", "") == rep0, (rep[:300], rep0[:300]))
 
 # 8. a target with no plugin.json
 d = tempfile.mkdtemp(prefix="skill-paths-pack-")
@@ -149,7 +151,7 @@ root = plugin({"x/SKILL.md": sk("outer"), "x/in/note.md": "n\n"}, {"skills": "./
 os.symlink(os.path.join(outd, "SKILL.md"), os.path.join(root, "x", "in", "SKILL.md"))
 t = dossier(root)
 refused = [s for s in t["skills"] if s.get("refused")]
-chk("9. a linked-out SKILL.md is one refused entry", len(refused) == 1 and not any("secret" in (s.get("text") or "") for s in t["skills"]), [s["path"] for s in t["skills"]])
+chk("9. a linked-out SKILL.md is one refused entry", len(refused) == 1 and "secret" not in json.dumps(t["skills"]), [s["path"] for s in t["skills"]])
 outer = [s for s in t["skills"] if not s.get("refused")]
 comp = [c["path"] for c in (outer[0].get("companion_files") or [])] if outer else ["missing"]
 chk("9. it is not one of the outer skill's companions", not any(c.endswith(os.path.join("in", "SKILL.md")) for c in comp), comp)
