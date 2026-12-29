@@ -41,6 +41,8 @@ class Stop(Exception):
 # ---------------------------------------------------------------- joined lines
 
 LOST = "has a joined line the trace cannot follow"
+REFUSED = "has a missing command, a stray keyword or an empty block, which the shell refuses"
+BODY_WORDS, LOOP_FRAMES = ("then", "do", "else", "elif"), ("if", "while", "until")
 
 
 def _join_lines(s):
@@ -521,9 +523,22 @@ def trace_shell_hook(text):
     try:
         return _trace(text)
     except Stop as s:
-        return {"stop": (s.line, s.why)}
+        return {"stop": (s.line, _own_reason(text, s))}
     except Exception:   # deep nesting (RecursionError) or anything else the reader cannot take apart: an unknown, never a trace
         return {"stop": (1, "could not be read by the trace")}
+
+
+UNREAD = "has a (( or [[ form the trace cannot read, so it is not read in full"
+
+
+def _own_reason(text, stop):
+    """A stop that says the shell refuses the script, on a line holding (( or a [[ that is not a plain closed test: bash reads those forms in ways dash does not, so say only that the trace cannot read it."""
+    lines = text.split("\n")
+    if "which the shell refuses" in stop.why and 0 < stop.line <= len(lines):
+        rest = re.sub(r"\[\[ [^&|;()]* \]\]", "", lines[stop.line - 1])   # a closed plain test is read as usual
+        if "((" in rest or "[[" in rest:
+            return UNREAD
+    return stop.why
 
 
 class _Break(str):
@@ -534,9 +549,9 @@ class _Break(str):
         return b
 
 
-def _statements(toks):
+def _statements(toks, errs):
     """[([token, ...], break before it)] split at statement breaks; a ( or ) is its own token and a case terminator (;; ;& ;;&)
-    is its own statement."""
+    is its own statement. errs gets (line, why) for an operator with no command before it, and for one that ends the text."""
     out, cur, prev = [], [], "\n"   # prev: the break before the statement being read; a newline right after && or || keeps it
     for kind, text, line in toks:
         if kind == ";":
@@ -544,6 +559,7 @@ def _statements(toks):
                 out.append((cur, prev))
                 cur, prev = [], _Break(text, line)
             elif text != "\n":
+                errs.append((prev.line if prev in ("&&", "||") else line, REFUSED))
                 if not (text == ";" and prev in ("&&", "||") and out and [t for _, t, _ in out[-1][0]] == ["esac"]):
                     prev = _Break(text, line)   # `esac && ;` keeps its &&, so the check on what follows esac sees it
         elif kind == ";;":
@@ -556,6 +572,8 @@ def _statements(toks):
             cur.append((kind, text, line))
     if cur:
         out.append((cur, prev))
+    elif prev in ("&&", "||"):
+        errs.append((prev.line, REFUSED))
     return out
 
 
@@ -580,7 +598,10 @@ def _trace(text):
     conds = []           # (keyword, len(frames)) of the if, elif, while and until conditions still being read
     case_line, in_branch, branches, empty = None, False, 0, False   # the top-level case being read
     last = None          # (line, ok) of the latest statement that is not a bare keyword
-    stmts = _statements(tokens(text))
+    errs = []
+    stmts = _statements(tokens(text), errs)
+    err = errs[0] if errs else None
+    pend = None          # (c or b, line) after an if, elif, while or until (c), or a then, do, else, { or ( (b), until a command follows
 
     def bad_case(at, why):
         if not any(st[0][1] == "esac" for st, _ in stmts[n:]):
@@ -589,6 +610,10 @@ def _trace(text):
 
     for n, (stmt, after) in enumerate(stmts):
         line = stmt[0][2]
+        if err and err[0] <= line:
+            raise Stop(*err)
+        if (pend and after != "\n") or (after in ("&&", "||") and stmt[0][1] in BODY_WORDS + ("fi", "done", "esac", ")", "}")):
+            raise Stop(getattr(after, "line", line), REFUSED)
         kinds = {k for k, _, _ in stmt}
         if "|" in kinds:
             if case_line is not None and not in_branch:
@@ -648,7 +673,12 @@ def _trace(text):
             if first in (KEEP_WORDS | OPEN_WORDS | CLOSE_WORDS | {"{", "case"}) or "(" in words or ")" in words:
                 bad_case(line, "has an if, loop, group or another case inside a case branch")
         # leading keywords, opening the frames they open
+        plain = "!" not in words
         while words and words[0] in KEEP_WORDS | {"{", "("}:
+            w = words[0]
+            if (w in BODY_WORDS and not any(f[0] in LOOP_FRAMES for f in frames)) or (pend and (w in ("else", "elif") or (w in ("then", "do") and pend[0] == "c"))):
+                raise Stop(pend[1] if pend else line, REFUSED)
+            pend = None if w == "!" else ("c" if w in LOOP_FRAMES + ("elif",) else "b", line)
             if words[0] in OPEN_WORDS:
                 frames.append((words[0], len(template), line))
             if words[0] in ("if", "elif", "while", "until"):
@@ -658,6 +688,10 @@ def _trace(text):
                     raise Stop(line, "has a then or do that does not match the if, elif, while or until before it, which is a syntax error that prints the line")
                 conds.pop()
             words = words[1:]
+        if words and pend:
+            if words[0] in CLOSE_WORDS:
+                raise Stop(pend[1], REFUSED)
+            pend = None
         for w in words:
             if "$((" in w or re.search(r"\$\{[^}]*\?|\$\{!", w) or re.search(r"(^|[^\\])[<>]\(", w):
                 raise Stop(line, "uses an expansion that can exit 2 or print through another process")
@@ -682,7 +716,7 @@ def _trace(text):
         if head in ("fi", "done") and conds and conds[-1][1] == len(frames):   # the frame this closes still has its condition open
             raise Stop(line, "has an if or a loop with no then or do, which is a syntax error that prints the line")
         if head in CLOSE_WORDS and len(words) == 1:
-            _close_frame(head, frames, redirs, template, writes, line)
+            _close_frame(head, frames, redirs, template, writes, line, plain and raw == words)
             continue
         ok_exit = False
         silent = True
@@ -755,6 +789,8 @@ def _trace(text):
             last = (line, ok_exit and not frames and case_line is None and after not in ("&&", "||"))
         if close_paren:
             _close_frame(")", frames, group_redirs, template, writes, line)
+    if err:
+        raise Stop(*err)
     if case_line is not None:
         raise Stop(case_line, "has a case with no esac")
     if frames:
@@ -832,9 +868,9 @@ def _print_template(head, words, file_vars, line):
     return _lines(text), extra
 
 
-def _close_frame(word, frames, redirs, template, writes, line):
-    if not frames:
-        raise Stop(line, f"has a stray `{word}`")
+def _close_frame(word, frames, redirs, template, writes, line, bare=True):
+    if not frames:   # after a ! or a redirect the shells may read the word as an argument, so only a bare one is called refused
+        raise Stop(line, f"has a stray `{word}`" + (", which the shell refuses" if bare else ""))
     opener, start, _ = frames.pop()
     want = {"fi": "if", "done": ("while", "until"), "}": "{", ")": "("}[word]
     if opener not in (want if isinstance(want, tuple) else (want,)):

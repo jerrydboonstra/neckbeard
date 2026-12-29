@@ -368,7 +368,8 @@ import hook_shell   # noqa: E402
 _REASON_SCRIPTS = [sh(branch(end=_e)) for _e in ("", ";&", ";;&")] + [sh(branch(body=_b)) for _b in ("if true; then echo hi; fi", "{ echo hi; }", "case $y in b) : ;; esac")] + [
     sh(branch(pattern=_p)) for _p in ("a|b", "a b", "[ab]")] + [sh(branch(word=_w)) for _w in ("$1", "x")] + [
     sh("echo a ;;"), sh("case $x in\nesac"), sh("case $x in\na) : ;;"), sh(branch() + " >/dev/null"), sh(branch() + " && :"), sh("true && " + branch()),
-    sh("command -v x >/dev/null 2> /dev/null"), sh("while true; command -v x >/dev/null; do\n:\ndone"), sh("case $x in\na) exit 0 ;;\n*) exit 1 ;;\nesac", end="")]
+    sh("command -v x >/dev/null 2> /dev/null"), sh("while true; command -v x >/dev/null; do\n:\ndone"), sh("case $x in\na) exit 0 ;;\n*) exit 1 ;;\nesac", end=""),
+    sh("true && ; echo hi"), sh("then echo hi"), sh("if true; then\nfi"), sh("fi"), sh("if ; then :; fi"), sh("exit 0 &&", end="")]
 for _i, _s in enumerate(_REASON_SCRIPTS):
     _st = hook_shell.trace_shell_hook(_s).get("stop")
     _u = (shell_hook(_s)[0].get("unresolved_hooks") or [""])[0]
@@ -475,6 +476,9 @@ for _name, _b, _line, _why in [
     _r = hook_shell.trace_shell_hook(sh(_b))
     _got = _r.get("stop", (0, ""))
     check(f"JL12. {_name}: stops at line {_line}", _got[0] == _line and _why in _got[1], repr(_r))
+
+# hook-syntax-error-passes: its row tests are in tools/test_hook_syntax.py; this one goes through the inventory
+check("SE5. through the inventory, a refused script is an unread hook that names its line", *stopped(sh("true && ; echo hi"), 2, extra="the shell refuses"))
 
 print(f"test_hook_echo: {'all passed' if not failures else str(len(failures)) + ' failed'}")
 sys.exit(1 if failures else 0)
