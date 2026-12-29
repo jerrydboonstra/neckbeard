@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Project roots and reader rules when inventory starts below the top of a checkout."""
+import os
 import signal
 import subprocess
 import sys
@@ -22,8 +23,10 @@ def check(name, ok):
         failures.append(name)
 
 
-def git(*args):
-    subprocess.run(["git", *args], check=True, timeout=15)
+def git(cwd, *args):
+    # A caller's GIT_DIR or worktree settings must never redirect fixture writes.
+    env = {"PATH": os.environ["PATH"], "HOME": str(cwd), "GIT_CONFIG_NOSYSTEM": "1"}
+    subprocess.run(["git", *args], cwd=cwd, env=env, check=True, timeout=15)
 
 
 failures = []
@@ -39,7 +42,7 @@ with tempfile.TemporaryDirectory(prefix="project-root-") as tmp:
     check("outside a repo the working folder is the root", inventory.find_project_root(plain) == str(plain))
 
     repo = root / "repo"
-    git("init", "-q", str(repo))
+    git(root, "init", "-q", str(repo))
     nested = repo / "nested"
     start = nested / "sub"
     start.mkdir(parents=True)
@@ -54,9 +57,9 @@ with tempfile.TemporaryDirectory(prefix="project-root-") as tmp:
     check("a gitdir marker needs no existing destination", inventory.find_project_root(marker) == str(marker))
 
     worktree = root / "worktree"
-    git("-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.org",
+    git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.org",
         "commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "base")
-    git("-C", str(repo), "worktree", "add", "-q", "--detach", str(worktree))
+    git(repo, "worktree", "add", "-q", "--detach", str(worktree))
     skill = worktree / ".claude" / "skills" / "example" / "SKILL.md"
     skill.parent.mkdir(parents=True)
     skill.write_text("---\nname: example\ndescription: Example rule.\n---\nRead the project notes.\n")
