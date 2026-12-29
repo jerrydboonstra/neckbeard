@@ -523,9 +523,20 @@ def trace_shell_hook(text):
     try:
         return _trace(text)
     except Stop as s:
-        return {"stop": (s.line, s.why)}
+        return {"stop": (s.line, _own_reason(text, s))}
     except Exception:   # deep nesting (RecursionError) or anything else the reader cannot take apart: an unknown, never a trace
         return {"stop": (1, "could not be read by the trace")}
+
+
+UNREAD = "has a (( or [[ form the trace cannot read, so it is not read in full"
+
+
+def _own_reason(text, stop):
+    """A stop that says the shell refuses the script, on a line holding (( or [[: bash reads those forms in ways dash does not, so say only that the trace cannot read it."""
+    lines = text.split("\n")
+    if "which the shell refuses" in stop.why and 0 < stop.line <= len(lines) and ("((" in lines[stop.line - 1] or "[[" in lines[stop.line - 1]):
+        return UNREAD
+    return stop.why
 
 
 class _Break(str):

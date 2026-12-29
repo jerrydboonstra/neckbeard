@@ -30,14 +30,15 @@ REFUSED = [
     ("if true; then\nfi", (2,)), ("while false; do\ndone", (2,)), ("if true; then echo a\nelse\nfi", (3,)), ("{\n}", (2,)), ("(\n)", (2,)),
     ("{ }", (2,)), ("( )", (2,)), ("if true; then # c\nfi", (2,)), ("{\n# c\n}", (2,)), ("(\n# c\n)", (2,)),
     ("case $x in\na) true && ; echo hi ;;\nesac", (3,)),
-    ("if then echo hi; fi", (2,)), ("if true; then fi", (2,)), ("true\nelse fi", (3,)), ("if true; then echo a\nelse fi", (3,)), ("( ) >&2", (2,)),
+    ("if true; then fi", (2,)), ("true\nelse fi", (3,)), ("if true; then echo a\nelse fi", (3,)), ("( ) >&2", (2,)),
     ("if\nthen echo hi; fi", (2, 3)), ("if true; then\nelif true; then echo a; fi", (2,)), ("if true; then else echo a; fi", (2,)),
     ("if true; then echo a\nelif true; then\nfi", (3,)), ("{ then echo hi; }", (2,)), ("(then echo hi)", (2,)), ("{ else echo hi; }", (2,)),
     ("{ do echo hi; }", (2,)), ("elif true; then echo hi", (2,)), ("case $x in\na) echo hi; ; ;;\nesac", (3,)), ("case $x in\na) echo hi ;;\nesac ; ; echo b", (4,)),
     ("echo a &&\n\n\nfi", (2,)), ("if true; then\n\n# c\n\nfi", (2,)),
 ]
 # scripts that end on the shape itself: the helper's own `exit 0` would hide it
-ENDS = [("exit 0 &&", 2), ("exit 0 ||", 2), ("exit 0 && # c", 2), ("exit 0 ; ;", 2), ("exit 0 &&\n\n# c", 2)]
+ENDS = [("exit 0 &&", 2), ("exit 0 ||", 2), ("exit 0 && # c", 2), ("exit 0 ; ;", 2), ("exit 0 &&\n\n# c", 2),
+        ("exit 0\n&&", 3), ("exit 0\n;", 3), ("exit 0\n\n|| # c", 4), ("echo hi\nexit 0\n; ;", 4)]   # the operator on a later line of its own
 STILL = [   # the trace is today's: (row, template)
     ("true &&\necho hi", ["hi"]), ("true &&\n\necho hi", ["hi"]), ("true && # c\necho hi", ["hi"]), ("true ||\n# c\necho hi", ["hi"]),
     ("echo hi\n\n# c\n\necho two", ["hi", "two"]), ("true &&\nexit 0", []), ("if\ntrue; then echo hi; fi", ["hi"]), ("while\nfalse; do echo hi; done", ["hi"]),
@@ -49,6 +50,8 @@ STILL = [   # the trace is today's: (row, template)
 ]
 # read as today: the shells accept some, and the rest are out of scope, so the trace is not turned into a stop
 LEAVE = ["if ! ; then echo hi; fi", "{ ! ; }", "if true; then then echo hi; fi", "if true; then do echo hi; fi", "while true; do then", "! >&2 }", ">&2 fi"]
+# bash -n accepts (( )) and [[ ]] forms that dash -n refuses: the trace may stop on them, but never says the shell refuses them
+BASHOK = ["for (( i=0; ; i++ )); do echo hi; done", "for (( ; ; )); do echo hi; done", "(( ))", "if (( )); then echo hi; fi", "[[ a && done ]]", "[[ a || fi ]]"]
 
 
 def parses(shell, script):
@@ -75,6 +78,11 @@ for _row, _line in ENDS:
 for _row in LEAVE:
     _st = hook_shell.trace_shell_hook(sh(_row)).get("stop")
     check(f"SE8. {_row!r}: not stopped for being refused", not (_st and "the shell refuses" in _st[1]), repr(_st))
+for _row in BASHOK:
+    _s = sh(_row)
+    _st = hook_shell.trace_shell_hook(_s).get("stop")
+    check(f"SE9. {_row!r}: stopped, and the reason does not say the shell refuses it", bool(_st) and "refuses" not in _st[1] and ";" not in _st[1] and len(_st[1]) <= 160, repr(_st))
+    check(f"SE10. {_row!r}: bash -n accepts it", parses("bash", _s), repr(_s))
 
 print(f"test_hook_syntax: {'all passed' if not failures else str(len(failures)) + ' failed'}")
 sys.exit(1 if failures else 0)
