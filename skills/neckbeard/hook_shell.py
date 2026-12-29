@@ -389,6 +389,34 @@ def _expansion(w, i, put):
     return i + 1
 
 
+FIXED_PART = re.compile(r"""'[^']*'|"(?:[^"\\$`]|\\[^$`])*"|[,.:/_+%@A-Za-z0-9-]|(?<=.)=""", re.A)
+
+
+def _fixed(w, fmt):
+    """The text of a word made only of fixed parts, or None. Only a format may hold a backslash in double quotes."""
+    out, i = [], 0
+    while i < len(w):
+        m = FIXED_PART.match(w, i)
+        if not m or (w[i] == '"' and "\\" in m[0] and not fmt):
+            return None
+        out.append(re.sub(r'\\(["\\])', r"\1", m[0][1:-1]) if w[i] == '"' else m[0][1:-1] if w[i] == "'" else m[0])
+        i = m.end()
+    return "".join(out)
+
+
+def _fixed_printf(args):
+    """printf's lines when its format and arguments are all fixed text and its only conversion is %s, else None."""
+    fmt, vals = _fixed(args[0], 1), [_fixed(a, 0) for a in args[1:]]
+    toks = re.findall(r"%[s%]|\\[nt\\]|[^%\\]", fmt or "")
+    if not fmt or fmt[0] == "-" or None in vals or BLANK in fmt + "".join(vals) or "".join(toks) != fmt or "%s" not in toks:
+        return None
+    rounds = max(1, -(-len(vals) // toks.count("%s")))
+    if rounds * len(fmt) + sum(map(len, vals)) > 20000:   # debt: a longer output stays an ellipsis, so none is ever built
+        return None
+    it, esc = iter(vals), {"%%": "%", "\\n": "\n", "\\t": "\t", "\\\\": "\\"}
+    return _lines("".join(next(it, "") if t == "%s" else esc.get(t, t) for _ in range(rounds) for t in toks))
+
+
 def _printf_lines(fmt_word, nargs):
     """printf's template lines from its format word, and whether extra arguments repeat the format."""
     raw = expand(fmt_word)
@@ -864,6 +892,9 @@ def _print_template(head, words, file_vars, line):
         return [], False
     if args[0].startswith("-"):
         raise Stop(line, "uses a printf flag")
+    fixed = _fixed_printf(args)
+    if fixed is not None:
+        return fixed, False
     text, extra = _printf_lines(args[0], len(args) - 1)
     return _lines(text), extra
 
