@@ -54,7 +54,10 @@ exclude tools/test_*.py   # tests
 exclude tools/fixtures    # fixtures
 """
 
-README = """![logo](./assets/logo.png) ![bundled](./assets/in.png)
+HOSTED_LOGO = "![logo](https://jerryboonstra.com/readme/neckbeard/logo-v1.webp)"
+README = HOSTED_LOGO + """
+
+![logo](./assets/logo.png) ![bundled](./assets/in.png)
 
 [![badge](https://img.shields.io/x)](docs/report.md) [kept](tools/run) [gone](docs/a.md#part) [here](#top) [web](https://x.org/y)
 
@@ -63,7 +66,9 @@ README = """![logo](./assets/logo.png) ![bundled](./assets/in.png)
 ```
 """
 
-WANT_README = """![logo](https://raw.githubusercontent.com/o/r/v1.0.0/assets/logo.png) ![bundled](./assets/in.png)
+WANT_README = HOSTED_LOGO + """
+
+![logo](https://raw.githubusercontent.com/o/r/v1.0.0/assets/logo.png) ![bundled](./assets/in.png)
 
 [![badge](https://img.shields.io/x)](https://github.com/o/r/blob/v1.0.0/docs/report.md) [kept](tools/run) [gone](https://github.com/o/r/blob/v1.0.0/docs/a.md#part) [here](#top) [web](https://x.org/y)
 
@@ -109,7 +114,9 @@ chk("the first publish exits 0", code, 0)
 LISTED = [".claude-plugin/plugin.json", "README.md", "assets/in.png", "tools/run", "tools/slim-set"]
 chk("each remote's plugin branch holds exactly the listed files", (files(home, "origin"), files(home, "mirror")), (LISTED, LISTED))
 chk("the first commit is a root commit", at(home, "origin", "rev-list", "--count", "refs/heads/plugin"), "1")
-chk("README.md is the rewritten one", at(home, "origin", "show", "refs/heads/plugin:README.md"), WANT_README.strip())
+slim_readme = at(home, "origin", "show", "refs/heads/plugin:README.md")
+chk("the first line keeps the hosted logo address", slim_readme.partition("\n")[0], HOSTED_LOGO)
+chk("README.md is the rewritten one", slim_readme, WANT_README.strip())
 chk("another file is the tag's own, mode included", at(home, "origin", "ls-tree", "refs/heads/plugin", "tools/run"), git("ls-tree", "v1.0.0", "tools/run", cwd=work))
 first = at(home, "origin", "rev-parse", "refs/heads/plugin")
 code, out = slim("publish", "v1.0.0", "--repo", "o/r", cwd=work, REMOTES="origin mirror")
