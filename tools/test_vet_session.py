@@ -54,7 +54,7 @@ def write_answers(fx, name="answers.json", edit=None):
     return path
 
 
-def session_vet(fx, answers=None, prose=None, args=None, target=None, out=None, dossier=None):
+def session_vet(fx, answers=None, prose=None, args=None, target=None, out=None, dossier=None, inside=False):
     """tools/vet in session mode; returns rc, combined output, the report's text (None when not written), the log of `claude` calls."""
     bindir = os.path.join(fx["tmp"], "bin"); os.makedirs(bindir, exist_ok=True)
     open(os.path.join(bindir, "claude"), "w").write(NO_CLAUDE); os.chmod(os.path.join(bindir, "claude"), 0o755)
@@ -68,7 +68,11 @@ def session_vet(fx, answers=None, prose=None, args=None, target=None, out=None, 
     env.update(HOME=fx["home"], PATH=bindir + os.pathsep + env["PATH"], FAKE_LOG=log, TMPDIR=os.path.join(fx["tmp"], "t"))
     if args is None:
         args = ["--dossier", dossier or fx["dossier"], "--answers", answers or write_answers(fx), "--prose", prose or os.path.join(FIX, "prose.json")]
-    p = subprocess.run([VET, target or fx["target"], out, *args], env=env, capture_output=True, text=True, cwd=fx["tmp"])
+    where, cwd = (target or fx["target"]), fx["tmp"]
+    if inside:   # started in the plugin's own folder, TARGET given as "."
+        where, cwd = ".", where
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+    p = subprocess.run([VET, where, out, *args], env=env, capture_output=True, text=True, cwd=cwd)
     return dict(rc=p.returncode, out=p.stdout + p.stderr, stdout=p.stdout, outpath=out, text=open(out, encoding="utf-8").read() if os.path.exists(out) else None,
                 calls=[json.loads(l) for l in open(log)] if os.path.exists(log) else [], temp_left=os.listdir(env["TMPDIR"]))
 
@@ -136,6 +140,15 @@ def case_main(tmp):
     # --note works beside the three flags
     r = session_vet(fx, answers=answers, args=["--dossier", fx["dossier"], "--answers", answers, "--prose", os.path.join(FIX, "prose.json"), "--note", "A self-vetting."])
     chk("session: --note leads the 'Verdict is relative' sentence", (r["rc"], "A self-vetting. Verdict is relative to your 3 rule files" in (r["text"] or "")), (0, True))
+
+
+def case_inside(tmp):
+    fx = session_fixture(tmp)
+    mark = os.path.join(tmp, "marks")
+    plant_markers(fx["target"], mark)
+    r = session_vet(fx, inside=True)
+    chk("session mode, from inside the plugin: no marker", marks(mark), [])
+    chk("session mode, from inside the plugin: exit code and report", (r["rc"], r["text"] is not None), (0, True))
 
 
 def case_names(tmp):
@@ -215,7 +228,7 @@ def case_usage(tmp):
     chk("session: the usage line names the three flags", "--dossier DOSSIER --answers ANSWERS --prose PROSE" in session_vet(fx, args=["--dossier", d])["out"], True)
 
 
-for case in (case_main, case_names, case_project_roots, case_refusals, case_no_rules, case_usage):
+for case in (case_main, case_names, case_project_roots, case_refusals, case_no_rules, case_usage, case_inside):
     with_session(case)
 
 
