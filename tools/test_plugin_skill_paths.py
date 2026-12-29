@@ -18,6 +18,7 @@ fail = checks = 0
 def chk(name, ok, detail=""):
     global fail, checks
     checks += 1
+    assert isinstance(ok, bool), f"chk {name!r}: ok must be a bool, got {type(ok).__name__} (compare got with want)"
     print(("ok   " if ok else "FAIL ") + name + ("" if ok else f"  {detail}"))
     if not ok:
         fail += 1
@@ -186,12 +187,12 @@ for dot in (".", "./"):
 
 # 13. the root skill, no skills key: the same companion rule and note
 t = dossier(plugin({"SKILL.md": sk("r"), "guide.md": "g\n", "README.md": "d\n"}))
-chk("13. root skill with no key: companions are guide.md only, with the note", (comps(t, "SKILL.md"), "not searched" in notes(t)), (["guide.md"], True))
+chk("13. root skill with no key: companions are guide.md only, with the note", (comps(t, "SKILL.md"), "not searched" in notes(t)) == (["guide.md"], True), (comps(t, "SKILL.md"), notes(t)))
 
 # 14. an invalid plugin.json keeps its note and counts as a manifest with no keys: the root skill is listed
 t = dossier(plugin({"SKILL.md": sk("r")}, raw="{not json"))
 pj = " ".join(str(n) for n in ((t.get("read_status") or {}).get("plugin_json") or {}).get("notes") or [])
-chk("14. invalid plugin.json: its note stays and the root skill is listed", ("not valid JSON" in pj, len(paths(t))), (True, 1))
+chk("14. invalid plugin.json: its note stays and the root skill is listed", ("not valid JSON" in pj, len(paths(t))) == (True, 1), (pj, paths(t)))
 
 # 15. a SKILL.md under a named folder that is not itself listed stays a companion of the outer skill
 t = dossier(plugin({"x/SKILL.md": sk("outer"), "x/deep/more/SKILL.md": sk("deepskill")}, {"skills": "./x"}))
@@ -200,7 +201,8 @@ chk("15. a deeper, unlisted SKILL.md stays a companion", any(c.endswith("deep/mo
 # 16. the inner skill's own files are still its companions (x/in/ref.md)
 t = dossier(plugin({"x/SKILL.md": sk("outer"), "x/in/SKILL.md": sk("inner"), "x/in/ref.md": "r\n"}, {"skills": "./x"}))
 chk("16. x/in/ref.md is a companion of the inner skill, not the outer one",
-    (any(c.endswith("in/ref.md") for c in comps(t, "x/in/SKILL.md")), any("in/" in c for c in comps(t, "x/SKILL.md"))), (True, False))
+    (any(c.endswith("in/ref.md") for c in comps(t, "x/in/SKILL.md")), any("in/" in c for c in comps(t, "x/SKILL.md"))) == (True, False),
+    (comps(t, "x/in/SKILL.md"), comps(t, "x/SKILL.md")))
 
 # 17. skills as null, an object and []: the key is present, so the root skill is not listed; null and an object get a note
 for label, val, want_note in (("null", None, True), ("object", {"a": 1}, True), ("[]", [], False)):
@@ -215,7 +217,8 @@ with open(os.path.join(sec, "SKILL.md"), "w") as f:
     f.write(sk("ABSOLUTE-OUTSIDE"))
 t = dossier(plugin({"x[1]/SKILL.md": sk("globbed"), "x1/SKILL.md": sk("wrong")}, {"skills": [sec, "./x[1]", "a\u0000b"]}))
 chk("18. hostile values: no crash, the glob folder is read literally, nothing outside or wrong is read",
-    ("_error" not in t, paths(t), "ABSOLUTE-OUTSIDE" in json.dumps(t)), (True, ["x[1]/SKILL.md"], False))
+    ("_error" not in t, paths(t), "ABSOLUTE-OUTSIDE" in json.dumps(t)) == (True, ["x[1]/SKILL.md"], False),
+    ("_error" in t, paths(t), "ABSOLUTE-OUTSIDE" in json.dumps(t)))
 
 # 19. "nothing outside the plugin is read": the whole dossier holds no text of the outside skill
 out = tempfile.mkdtemp(prefix="skill-paths-out3-")
@@ -238,7 +241,44 @@ for rel in ("s/SKILL.md", "s/sub/x.md"):
         f.write(sk("s"))
 t = dossier(os.path.join(d, "pack"))
 chk("20. a pack with no plugin.json: its skill and companion are read as before, no line",
-    (len(t["skills"]), LINE in report(t)), (1, False))
+    (len(t["skills"]), LINE in report(t)) == (1, False), (len(t["skills"]), LINE in report(t)))
+# 20b. "the same as today": its skills are exactly what the unchanged generic reader gives, with the same companions
+sys.path.insert(0, os.path.join(NB, "skills", "neckbeard"))
+import inventory_parts  # noqa: E402
+want = inventory_parts.inventory_skills(os.path.join(d, "pack"))
+chk("20. a pack with no plugin.json: the skills are what the generic reader gives, field for field",
+    [{k: v for k, v in x.items()} for x in t["skills"]] == [{k: v for k, v in x.items()} for x in want]
+    and "is_plugin" not in t or t.get("is_plugin") is False, [x["path"] for x in t["skills"]])
+
+# 21. a listed SKILL.md, by its real path, is never also a companion (file link into another named folder)
+root = plugin({"x/SKILL.md": sk("outer"), "x/in/SKILL.md": sk("inner"), "skills/a/keep.md": "k\n"}, {"skills": "./x"})
+os.remove(os.path.join(root, "skills", "a", "keep.md"))
+os.symlink(os.path.join(root, "x", "in", "SKILL.md"), os.path.join(root, "skills", "a", "SKILL.md"))
+t = dossier(root)
+every = [c for x in t["skills"] for c in [x["path"]] + [y["path"] for y in (x.get("companion_files") or [])]]
+chk("21. a SKILL.md listed through a file link is not also a companion", any(c.endswith("skills/a/SKILL.md") for c in every) and not any(c.endswith("in/SKILL.md") for c in every), every)
+
+# 22. a broken companion link beside the root SKILL.md gets a note, as beside any other skill
+root = plugin({"SKILL.md": sk("r")}, {"skills": "."})
+os.symlink(os.path.join(root, "missing.md"), os.path.join(root, "guide.md"))
+t = dossier(root)
+chk("22. a broken companion link beside the root SKILL.md is noted", "guide.md" in notes(t) and "could not be read" in notes(t), notes(t))
+
+# 23. two paths to one SKILL.md: the first in path order is the one listed, and its folder gives the companions
+root = plugin({"real/SKILL.md": sk("real"), "real/real-only.md": "r\n"}, {"skills": ["./real", "./alias"]})
+os.makedirs(os.path.join(root, "alias"))
+os.symlink(os.path.join(root, "real", "SKILL.md"), os.path.join(root, "alias", "SKILL.md"))
+with open(os.path.join(root, "alias", "alias-only.md"), "w") as f:
+    f.write("a\n")
+t = dossier(root)
+chk("23. two paths to one skill: the first in path order is listed, with its folder's companions",
+    paths(t) == ["alias/SKILL.md"] and comps(t, "alias/SKILL.md") == ["alias/alias-only.md"], (paths(t), comps(t, "alias/SKILL.md")))
+t = dossier(plugin({"real/SKILL.md": sk("real")}, {"skills": ["./alias", "./real"]}) )
+chk("23. a manifest order that differs from path order lists the same file", paths(t) == ["real/SKILL.md"], paths(t))
+
+# 24. skills "." with no skills/ folder and a manifest key is not the no-key rule: the root skill comes from the key
+t = dossier(plugin({"SKILL.md": sk("r"), "skills/a/SKILL.md": sk("a")}, {"skills": "./nope"}))
+chk("24. a skills key (even a bad one) keeps the root skill out", paths(t) == [D], paths(t))
 
 for d in TEMPS:
     shutil.rmtree(d, ignore_errors=True)

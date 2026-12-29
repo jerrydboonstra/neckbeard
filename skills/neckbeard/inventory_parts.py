@@ -139,7 +139,7 @@ def mcp_servers(plugin_json, plugin_root=None, notes=None):
     return block
 
 
-def contained_skill(sm, root, notes=None, skip_dirs=(), root_only=False):
+def contained_skill(sm, root, notes=None, skip_dirs=(), root_only=False, skip_files=()):
     """One SKILL.md from the target, or a refusal if it resolves outside it.
 
     Both skill paths (a plugin's and a plain pack's) go through here, so
@@ -160,7 +160,7 @@ def contained_skill(sm, root, notes=None, skip_dirs=(), root_only=False):
         item["user_invocable"] = str((fm or {}).get("user-invocable", "true")).strip().lower() != "false"
         # Claude Code leaves the description of a skill that sets disable-model-invocation: true out of every session.
         item["model_invocable"] = model_invocable(fm)
-        item["companion_files"] = skill_companions(sm, root, notes, skip_dirs, root_only)
+        item["companion_files"] = skill_companions(sm, root, notes, skip_dirs, root_only, skip_files)
         item = note_frontmatter(item)
     return item
 
@@ -173,7 +173,7 @@ ROOT_DOC_FILES = ("README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md",
                   "CLAUDE.md", "AGENTS.md")
 
 
-def skill_companions(sm, root, notes=None, skip_dirs=(), root_only=False):
+def skill_companions(sm, root, notes=None, skip_dirs=(), root_only=False, skip_files=()):
     """The other Markdown files in a skill's folder (roles/, sections/, references). A
     SKILL.md often only points at them, so a judge that sees SKILL.md alone has to open
     them by hand, and two runs then read different text. Contained and capped; a file
@@ -186,9 +186,10 @@ def skill_companions(sm, root, notes=None, skip_dirs=(), root_only=False):
                      "other folders were not searched for companion files", cause="tool-limit")
         for fn in sorted(os.listdir(base)):
             p = os.path.join(base, fn)
-            if fn.endswith(".md") and fn not in ROOT_DOC_FILES and os.path.abspath(p) != os.path.abspath(sm) and os.path.isfile(p):
+            if fn.endswith(".md") and fn not in ROOT_DOC_FILES and os.path.abspath(p) != os.path.abspath(sm) and not os.path.isdir(p):
                 paths.append(p)
     skip = {os.path.realpath(d) for d in skip_dirs}
+    # a SKILL.md that is listed on its own, by its real path, is never also a companion, however it was reached
     # os.walk does not follow directory symlinks, so a skill folder that links to itself
     # cannot loop (a recursive glob does follow them, and ran until killed). It prunes the
     # same directories find_files does, so vendored READMEs do not crowd out the real files.
@@ -203,6 +204,7 @@ def skill_companions(sm, root, notes=None, skip_dirs=(), root_only=False):
         _walk_gaps(notes, dirpath, dirnames, root)
         paths += [os.path.join(dirpath, fn) for fn in sorted(filenames)
                   if fn.endswith(".md") and os.path.abspath(os.path.join(dirpath, fn)) != os.path.abspath(sm)]
+    paths = [p for p in paths if os.path.realpath(p) not in skip_files]
     out = []
     for i, p in enumerate(paths):
         rel = os.path.relpath(p, root)
@@ -231,16 +233,18 @@ def plugin_skill_files(root, manifest, notes=None):
     and each <name>/SKILL.md directly under it; and the SKILL.md at the plugin's root, when the manifest has no `skills` key
     and there is no skills/ folder ("." names the root). `refused` is a list of SKILL.md paths that link out of the plugin.
     A path that can't be used gets a read note and is skipped; the others are still read. Each file is listed once, by its
-    real path, at its first place: the skills/ folder's files in path order, then each manifest path in the order given."""
+    real path, under the first of its paths in path order (that path's folder gives its companions); the list runs in the
+    order its files first turn up: the skills/ folder's in path order, then each manifest path in the order given."""
     manifest = manifest if isinstance(manifest, dict) else {}
-    seen, loaded, refused = set(), [], []
+    order, best = [], {}
 
     def keep(sm):
         key = os.path.realpath(sm)
-        if key in seen:
-            return
-        seen.add(key)
-        (loaded if _within(sm, root) else refused).append(sm)
+        if key not in best:
+            order.append(key)
+            best[key] = sm
+        elif os.path.relpath(sm, root) < os.path.relpath(best[key], root):
+            best[key] = sm
 
     for sm in sorted(glob.glob(os.path.join(glob.escape(root), "skills", "*", "SKILL.md"))):
         keep(sm)
@@ -273,6 +277,9 @@ def plugin_skill_files(root, manifest, notes=None):
                 keep(sm)
     elif not os.path.isdir(os.path.join(root, "skills")) and os.path.lexists(os.path.join(root, "SKILL.md")):
         keep(os.path.join(root, "SKILL.md"))
+    loaded, refused = [], []
+    for key in order:
+        (loaded if _within(best[key], root) else refused).append(best[key])
     return loaded, refused
 
 
@@ -289,7 +296,8 @@ def plugin_skills(root, notes=None, manifest=None):
         # the other listed skills inside this one's folder are not its companions: each is listed on its own
         skip = [os.path.dirname(o) for o in every if o != sm and os.path.dirname(o) != folder
                 and os.path.realpath(os.path.dirname(o)).startswith(os.path.realpath(folder) + os.sep)]
-        it = contained_skill(sm, root, notes, skip, root_only=os.path.realpath(folder) == os.path.realpath(root))
+        others = {os.path.realpath(o) for o in every if os.path.realpath(o) != os.path.realpath(sm)}
+        it = contained_skill(sm, root, notes, skip, root_only=os.path.realpath(folder) == os.path.realpath(root), skip_files=others)
         if it:
             out.append(it)
     return out
