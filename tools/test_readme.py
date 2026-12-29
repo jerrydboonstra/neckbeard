@@ -114,6 +114,17 @@ good = "# t\n\n[![CI](a)](b)\n\n> quote\n\nShort opening.\n\nSecond.\n"
 check("a short opening and short paragraphs pass", dense(good) == ([], None))
 check("a paragraph over 500 characters fails", len(dense(good + "\n" + "word " * 101)[0]) == 1)
 check("an opening over 300 characters fails", dense("# t\n\n" + "word " * 61 + "\n")[1] is not None)
+tagline = "**A short tagline above the opening paragraph.**\n\n"
+long_opening = "word " * 60 + "end"
+check("a bold tagline does not hide a long opening", dense(tagline + long_opening) == ([], long_opening))
+check("a short opening after a bold tagline passes", dense(tagline + "A short opening paragraph.") == ([], None))
+bold_lead = "**First words** " + long_opening
+check("an opening that starts with bold words still counts", dense(bold_lead) == ([], bold_lead))
+two_spans = "**First words** " + long_opening + " **last words**"
+check("two bold spans do not make a wholly bold opening", dense(two_spans) == ([], two_spans))
+long_tagline = "**" + "word " * 100 + "end**"
+check("all-bold paragraphs have no opening but still count toward the paragraph limit",
+      dense(tagline + long_tagline) == ([long_tagline], None))
 check("a badge row, a line of links, a blockquote, a table and a code block are exempt",
       dense(good + "\nRounds: " + " · ".join("[r%d](x.md#%d)" % (i, i) for i in range(60)) + "\n\n> " + "word " * 120 + "\n\n| a | b |\n|---|---|\n| " + "w " * 300 + " | x |\n\n```\n" + "w " * 300 + "\n```\n") == ([], None))
 check("a paragraph that hides its prose inside link text fails", len(dense(good + "\n[" + "word " * 120 + "](x.md)\n")[0]) == 1)
