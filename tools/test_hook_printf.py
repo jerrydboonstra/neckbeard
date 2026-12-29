@@ -58,6 +58,7 @@ FIXED_PRINTF = [   # (command line, lines it prints)
     ("printf '%s\\\\\\n' a", ["a\\"]),
     ("printf '%s\\n' a=b x.y:z/_+-@", ["a=b", "x.y:z/_+-@"]),
     ("printf '%s%s\\n' a b c", ["ab", "c"]),
+    ("printf '%s%%\\n' a b", ["a%", "b%"]),
 ]
 for _cmd, _want in FIXED_PRINTF:
     _g = _pf(_cmd)
