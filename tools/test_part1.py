@@ -106,6 +106,7 @@ STATES = {  # fixture -> label -> the state its line shows; across them every st
 # ---------------------------------------------------------------- declared-fixtures: the Declared fixtures line
 p = variant("plugin-found", lambda d: d["target"].update(declared_fixtures=["tools/fixtures", "x\ny"]))
 got = parse(render(p)[1])
+MARKETPLACE_SKILLS = "Skill folders named only in a marketplace's listing were not checked."
 chk("D. a dossier with declared_fixtures prints one Declared fixtures line in the Source card, names through safe()",
     (got.get(("Source", "Declared fixtures")) or ("",))[0].startswith("tools/fixtures, x y"), got.get(("Source", "Declared fixtures")))
 chk("D. a dossier without the key, or with an empty list, prints no such line",
@@ -125,7 +126,8 @@ rc, out, _ = render(fx("plugin-found"), "--commit", "feed1234")
 got = parse(out)
 chk("1. a skill line: description chars, then the file's bytes and tokens (bytes // 4, with a ~); a capped one says so",
     lines(got, "Injects", "Skills") == ["alpha: description every session (21 chars); the file on demand (1200 bytes, ~300 tokens)",
-                                         "beta: description every session (1 chars); the file on demand (303 bytes, ~75 tokens) (read capped)"], lines(got, "Injects", "Skills"))
+                                         "beta: description every session (1 chars); the file on demand (303 bytes, ~75 tokens) (read capped)",
+                                         MARKETPLACE_SKILLS], lines(got, "Injects", "Skills"))
 chk("1. a rule file line, named by its path inside the target", lines(got, "Injects", "Rule files") == ["CLAUDE.md: every session (400 bytes, ~100 tokens)"], lines(got, "Injects", "Rule files"))
 chk("1. a hook-injected file line", lines(got, "Injects", "Hook-injected text") == ["hooks/inject.md: 80 bytes, ~20 tokens"], lines(got, "Injects", "Hook-injected text"))
 chk("1. each hook event with its matcher and script, then whether the hooks reach subagents, with the basis",
@@ -145,7 +147,7 @@ chk("1. a null hooks_reach_subagents prints unknown; a null version prints no ve
     "  - reaches subagents: unknown" in out.split("\n") and "- Version: no version" in out.split("\n"), out)
 got = parse(render(fx("plugin-partial"))[1])
 chk("1. partly read: the entries found, then the notes as not read",
-    (lines(got, "Injects", "Skills") or [""])[0].startswith("alpha: ") and (lines(got, "Injects", "Skills") or [""])[-1] == "not read: skills: one entry could not be read (dangling symlink)", lines(got, "Injects", "Skills"))
+    (lines(got, "Injects", "Skills") or [""])[0].startswith("alpha: ") and "not read: skills: one entry could not be read (dangling symlink)" in lines(got, "Injects", "Skills") and (lines(got, "Injects", "Skills") or [""])[-1] == MARKETPLACE_SKILLS, lines(got, "Injects", "Skills"))
 chk("1. a refused entry prints its name as not read, with the refused text, never None chars",
     "gamma: not read: resolves outside the target tree" in lines(got, "Injects", "Skills") and not any("None" in l for l in lines(got, "Injects", "Skills")), lines(got, "Injects", "Skills"))
 chk("1. not read: the inventory's own note is printed",

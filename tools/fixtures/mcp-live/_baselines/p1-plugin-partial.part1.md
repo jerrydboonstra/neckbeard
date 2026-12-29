@@ -8,6 +8,7 @@
   - alpha: description every session (21 chars); the file on demand (1200 bytes, ~300 tokens)
   - gamma: not read: resolves outside the target tree
   - not read: skills: one entry could not be read (dangling symlink)
+  - Skill folders named only in a marketplace's listing were not checked.
 - Rule files: partly read
   - CLAUDE.md: every session (400 bytes, ~100 tokens)
   - not read: rule_files: one entry could not be read (dangling symlink)
