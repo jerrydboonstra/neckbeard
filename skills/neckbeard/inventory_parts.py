@@ -231,7 +231,7 @@ def plugin_skill_files(root, manifest, notes=None):
     and each <name>/SKILL.md directly under it; and the SKILL.md at the plugin's root, when the manifest has no `skills` key
     and there is no skills/ folder ("." names the root). `refused` is a list of SKILL.md paths that link out of the plugin.
     A path that can't be used gets a read note and is skipped; the others are still read. Each file is listed once, by its
-    real path, the first in path order."""
+    real path, at its first place: the skills/ folder's files in path order, then each manifest path in the order given."""
     manifest = manifest if isinstance(manifest, dict) else {}
     seen, loaded, refused = set(), [], []
 
