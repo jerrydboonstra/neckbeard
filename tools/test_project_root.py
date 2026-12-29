@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills" / "neckbeard"))
 import inventory
@@ -39,7 +40,9 @@ with tempfile.TemporaryDirectory(prefix="project-root-") as tmp:
     inventory.MANAGED_SETTINGS = []
     plain = root / "plain"
     plain.mkdir()
-    check("outside a repo the working folder is the root", inventory.find_project_root(plain) == str(plain))
+    # TMPDIR itself can be inside a checkout. Simulate a walk with no markers at any level.
+    with patch("inventory_core.os.path.isfile", return_value=False):
+        check("outside a repo the working folder is the root", inventory.find_project_root(plain) == str(plain))
 
     repo = root / "repo"
     git(root, "init", "-q", str(repo))
