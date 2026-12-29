@@ -336,10 +336,13 @@ def find_up(start, filename, home=None):
 
 
 def find_project_root(start):
-    """Nearest ancestor with a .git dir; falls back to start itself."""
+    """Find the nearest .git/HEAD or gitdir: marker without following the gitdir path."""
     d = os.path.abspath(start)
     while True:
-        if os.path.isdir(os.path.join(d, ".git")):
+        marker = os.path.join(d, ".git")
+        if os.path.isfile(os.path.join(marker, "HEAD")):
+            return d
+        if os.path.isfile(marker) and read_text(marker, len("gitdir:")) == "gitdir:":
             return d
         parent = os.path.dirname(d)
         if parent == d:

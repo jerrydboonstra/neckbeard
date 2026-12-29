@@ -46,8 +46,12 @@ with tempfile.TemporaryDirectory(prefix="project-root-") as tmp:
     check("an ordinary repo is the root", inventory.find_project_root(start) == str(repo))
     (nested / ".git").mkdir()
     check("an empty .git folder does not hide the repo", inventory.find_project_root(start) == str(repo))
-    (start / ".git").write_text("other text\ngitdir: ignored\n")
-    check("only the first line of a .git file counts", inventory.find_project_root(start) == str(repo))
+    marker = repo / "marker"
+    marker.mkdir()
+    (marker / ".git").write_text("other text\ngitdir: ignored\n")
+    check("only the first line of a .git file counts", inventory.find_project_root(marker) == str(repo))
+    (marker / ".git").write_text("gitdir: missing\n")
+    check("a gitdir marker needs no existing destination", inventory.find_project_root(marker) == str(marker))
 
     worktree = root / "worktree"
     git("-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.org",
@@ -62,7 +66,5 @@ with tempfile.TemporaryDirectory(prefix="project-root-") as tmp:
     check("a linked worktree is the root from a subfolder", project == str(worktree))
     check("the worktree skill reaches the reader's rules",
           any(rule["source"] == "project-skill" and rule["path"] == str(skill) for rule in rules))
-    (sub / ".git").write_text("gitdir: missing\n")
-    check("a gitdir marker needs no existing destination", inventory.find_project_root(sub) == str(sub))
 
 sys.exit(1 if failures else 0)
