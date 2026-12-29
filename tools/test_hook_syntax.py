@@ -48,7 +48,7 @@ STILL = [   # the trace is today's: (row, template)
     ("if\ntrue\nthen\necho hi\nfi", ["hi"]), ("true &&\n\n# c\n\nexit 0", []),
 ]
 # read as today: the shells accept some, and the rest are out of scope, so the trace is not turned into a stop
-LEAVE = ["if ! ; then echo hi; fi", "{ ! ; }", "if true; then then echo hi; fi", "if true; then do echo hi; fi", "while true; do then"]
+LEAVE = ["if ! ; then echo hi; fi", "{ ! ; }", "if true; then then echo hi; fi", "if true; then do echo hi; fi", "while true; do then", "! >&2 }", ">&2 fi"]
 
 
 def parses(shell, script):

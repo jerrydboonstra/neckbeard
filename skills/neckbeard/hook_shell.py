@@ -660,6 +660,7 @@ def _trace(text):
             if first in (KEEP_WORDS | OPEN_WORDS | CLOSE_WORDS | {"{", "case"}) or "(" in words or ")" in words:
                 bad_case(line, "has an if, loop, group or another case inside a case branch")
         # leading keywords, opening the frames they open
+        plain = "!" not in words
         while words and words[0] in KEEP_WORDS | {"{", "("}:
             w = words[0]
             if (w in BODY_WORDS and not any(f[0] in LOOP_FRAMES for f in frames)) or (pend and (w in ("else", "elif") or (w in ("then", "do") and pend[0] == "c"))):
@@ -702,7 +703,7 @@ def _trace(text):
         if head in ("fi", "done") and conds and conds[-1][1] == len(frames):   # the frame this closes still has its condition open
             raise Stop(line, "has an if or a loop with no then or do, which is a syntax error that prints the line")
         if head in CLOSE_WORDS and len(words) == 1:
-            _close_frame(head, frames, redirs, template, writes, line)
+            _close_frame(head, frames, redirs, template, writes, line, plain and raw == words)
             continue
         ok_exit = False
         silent = True
@@ -854,9 +855,9 @@ def _print_template(head, words, file_vars, line):
     return _lines(text), extra
 
 
-def _close_frame(word, frames, redirs, template, writes, line):
-    if not frames:
-        raise Stop(line, f"has a stray `{word}`, which the shell refuses")
+def _close_frame(word, frames, redirs, template, writes, line, bare=True):
+    if not frames:   # after a ! or a redirect the shells may read the word as an argument, so only a bare one is called refused
+        raise Stop(line, f"has a stray `{word}`" + (", which the shell refuses" if bare else ""))
     opener, start, _ = frames.pop()
     want = {"fi": "if", "done": ("while", "until"), "}": "{", ")": "("}[word]
     if opener not in (want if isinstance(want, tuple) else (want,)):
