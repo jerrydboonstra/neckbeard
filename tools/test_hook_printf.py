@@ -58,6 +58,7 @@ FIXED_PRINTF = [   # (command line, lines it prints)
     ("printf '%s\\\\\\n' a", ["a\\"]),
     ("printf '%s\\n' a=b x.y:z/_+-@", ["a=b", "x.y:z/_+-@"]),
     ("printf '%s%s\\n' a b c", ["ab", "c"]),
+    ("printf '%s\\n' a b", ["a", "b"]),
     ("printf '%s%%\\n' a b", ["a%", "b%"]),
 ]
 for _cmd, _want in FIXED_PRINTF:
@@ -68,11 +69,12 @@ if shutil.which("dash"):
     for _cmd, _want in FIXED_PRINTF:
         check(f"PF2. {_cmd!r}: dash prints {_want!r}", _real(_cmd, "dash") == _want, repr(_real(_cmd, "dash")))
 else:
-    print("test_hook_echo: dash is not installed here, so the dash rows were skipped")
+    print("test_hook_printf: dash is not installed here, so the dash rows were skipped")
 
 # These stay as they are today (the exact trace the base gave).
 _E = "\u2026"
 PRINTF_AS_TODAY = [
+    ("printf '%s\\n' \"a`b`\"", ([_E], False)), ("printf '%s\\n' a`b`", ([_E], False)), ("printf '%s\\n' \u00e9", ([_E], False)),
     ("printf '%s\\n' \"$x\" a", ([_E], True)), ("printf '%s\\n' a \"$x\"", ([_E], True)), ("printf '%s\\n' $x", ([_E], False)),
     ("printf '%s\\n' \"$@\"", ([_E], False)), ("printf '%s\\n' \"${@}\"", ([_E], False)), ("printf '%s\\n' $(date)", ([_E], False)),
     ("printf '%s\\n' a*", ([_E], False)), ("printf '%s\\n' a=~", ([_E], False)), ("printf '%s\\n' {a,b}", ([_E], False)),
