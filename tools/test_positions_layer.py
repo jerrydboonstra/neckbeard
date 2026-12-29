@@ -136,4 +136,15 @@ for args in ([], [fx("two-topics"), "--repo"], [fx("two-topics"), fx("two-topics
 for name in ("two-topics", "hostile", "no-topics", "long-first"):
     o = run(fx(name))[1]
     chk(f"6. {name}: no read marker and no judgement colour", HEAD in o and not re.search("[\U0001F7E2\U0001F7E1\U0001F534\U0001F7E9\U0001F7E8\U0001F7E7\U0001F7E5]", o))
+R = ["--repo", "https://github.com/o/r", "--commit", "abc1234"]
+code, o, err = run(fx("two-topics"), *R, "--folder", "my plugin [x]/in")
+chk("8a. --folder goes, percent-encoded, between the commit and the file; the link's text is unchanged",
+    "[`skills/fx/SKILL.md:12`](https://github.com/o/r/blob/abc1234/my%20plugin%20%5Bx%5D/in/skills/fx/SKILL.md#L12)" in o, o + err)
+code, o, err = run(fx("two-topics"), *R, "--folder", b"caf\xe9")
+chk("8b. a folder name that isn't UTF-8 is encoded byte for byte, and the layer is still written",
+    code == 0 and "](https://github.com/o/r/blob/abc1234/caf%E9/skills/fx/SKILL.md#L12)" in o, o + err)
+code, o, err = run(fx("two-topics"), *R, "--folder", "d" * 250 + "/e")
+chk("8c. the folder is not cut or reduced to its last part", "](https://github.com/o/r/blob/abc1234/" + "d" * 250 + "/e/skills/fx/SKILL.md#L12)" in o, o + err)
+code, o, err = run(fx("two-topics"), "--folder", "plugin")
+chk("8d. --folder without a repo gives no links", code == 0 and "](" not in o and "`skills/fx/SKILL.md:12`" in o, o + err)
 sys.exit(1 if fails else 0)
