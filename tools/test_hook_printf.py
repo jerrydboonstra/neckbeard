@@ -2,10 +2,11 @@
 """hook-printf-fixed-text: a printf whose format and arguments are all fixed text, with plain %s as its only conversion, is traced to
 the lines the shell prints (checked against bash and dash), up to 20000 characters. Every other printf is shown as it was before.
 Each case runs hook_shell.trace_shell_hook on one script line."""
-import os, shutil, subprocess, sys, tempfile, time
+import os, shutil, subprocess, sys, tempfile, tracemalloc
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "skills" / "neckbeard"))
+import hook_printf   # noqa: E402
 import hook_shell   # noqa: E402
 
 failures = []
@@ -85,6 +86,7 @@ PRINTF_AS_TODAY = [
     ("printf \"%s$x\\n\" a", ([_E], False)), ("printf \"$f\" a", ([_E], False)), ("printf '%s\\\"\\n' a", ([_E + '"'], False)),
     ("printf '-%s\\n' a", (["-" + _E], False)), ("printf 'abc\\n' a", (["abc"], False)), ("printf '100%%s\\n' a", (["100%s"], False)),
     ("printf '\u2026%s\\n' a", ([_E], False)), ("printf '%s\\n' '\u2026'", ([_E], False)), ("printf '%s\\n' \"a\\b\"", ([_E], False)),
+    ("printf '%s\\n' '\u2026' b", ([_E], True)),
     ("printf '%s\\n' \"a$b\"", ([_E], False)), ("printf '%s\\' a", ([_E + "\\"], False)), ("printf 'abc%' a", (["abc%"], False)),
     ("printf '%s%' a", ([_E + "%"], False)), ("printf '%s\\q\\n' a", ([_E + "\\q"], False)), ("printf %s\\\\n a", ([_E], False)),
 ]
@@ -96,14 +98,23 @@ check("PF4. a printf that stops the trace today still stops: an argument with \\
 # A long output is never built: past 20000 characters the printf is shown as today.
 _under = _pf("printf '%s\\n' '" + "x" * 19999 + "'")
 check("PF5. a printf whose output is exactly 20000 characters is shown in full", _under == (["x" * 19999], False), repr(_under)[:200])
-_t0 = time.monotonic()
 _over = _pf("printf '%s\\n' '" + "x" * 20000 + "'")
 check("PF5. an output of 20001 characters is shown as today, with an ellipsis", _over == ([_E], False), repr(_over)[:200])
 _g = _pf("printf '%s\\n' " + " ".join(["a"] * 10000))
 check("PF5. 10000 arguments, an output of exactly 20000 characters, are shown in full", _g[1] is False and len(_g[0]) == 10000 and set(_g[0]) == {"a"}, repr(_g)[:200])
 _g = _pf("printf '%s\\n' " + " ".join(["a"] * 10001))
 check("PF5. 10001 arguments, an output of 20002 characters, are shown as today", _g == ([_E], True), repr(_g)[:200])
-check("PF5. the over-long rows finish quickly", time.monotonic() - _t0 < 60, repr(time.monotonic() - _t0))
+# A format of 10000 characters with 2000 arguments would print about 20 million characters: the length is counted, never built.
+_fmt, _vals = "x" * 10000 + "%s", ["a"] * 2000
+_g = _pf("printf '" + _fmt + "' " + " ".join(_vals))
+check("PF5. a long format with 2000 arguments is shown as today", _g == (["x" * 10000 + _E], True), repr(_g)[:200])
+_words = ["'" + _fmt + "'"] + _vals
+tracemalloc.start()
+_got = hook_printf.fixed_printf(_words)
+_peak = tracemalloc.get_traced_memory()[1]
+tracemalloc.stop()
+check("PF5. its text is not built: fixed_printf gives None and peaks under 5 MB", _got is None and _peak < 5_000_000, f"got {None if _got is None else len(_got)}, peak {_peak} bytes")
+print(f"test_hook_printf: peak memory of the long-format row: {_peak} bytes")
 _g = _pf("printf '%s\\n' " + " ".join(["a"] * 4000))
 check("PF5. 4000 short arguments are shown in full", _g[1] is False and len(_g[0]) == 4000 and set(_g[0]) == {"a"}, repr(_g)[:200])
 
