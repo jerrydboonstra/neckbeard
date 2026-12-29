@@ -34,6 +34,7 @@ REFUSED = [
     ("if\nthen echo hi; fi", (2, 3)), ("if true; then\nelif true; then echo a; fi", (2,)), ("if true; then else echo a; fi", (2,)),
     ("if true; then echo a\nelif true; then\nfi", (3,)), ("{ then echo hi; }", (2,)), ("(then echo hi)", (2,)), ("{ else echo hi; }", (2,)),
     ("{ do echo hi; }", (2,)), ("elif true; then echo hi", (2,)), ("case $x in\na) echo hi; ; ;;\nesac", (3,)), ("case $x in\na) echo hi ;;\nesac ; ; echo b", (4,)),
+    ("if [[ -f x ]]; then\nfi", (2,)), ("while [[ a ]]; do\ndone", (2,)), ("[[ -f x ]] && ; echo hi", (2,)), ("[[ -f x ]] ; ; echo hi", (2,)), ("[[ -f x ]] ||\nfi", (2, 3)),
     ("echo a &&\n\n\nfi", (2,)), ("if true; then\n\n# c\n\nfi", (2,)),
 ]
 # scripts that end on the shape itself: the helper's own `exit 0` would hide it

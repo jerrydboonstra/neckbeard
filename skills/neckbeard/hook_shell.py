@@ -532,10 +532,12 @@ UNREAD = "has a (( or [[ form the trace cannot read, so it is not read in full"
 
 
 def _own_reason(text, stop):
-    """A stop that says the shell refuses the script, on a line holding (( or [[: bash reads those forms in ways dash does not, so say only that the trace cannot read it."""
+    """A stop that says the shell refuses the script, on a line holding (( or a [[ that is not a plain closed test: bash reads those forms in ways dash does not, so say only that the trace cannot read it."""
     lines = text.split("\n")
-    if "which the shell refuses" in stop.why and 0 < stop.line <= len(lines) and ("((" in lines[stop.line - 1] or "[[" in lines[stop.line - 1]):
-        return UNREAD
+    if "which the shell refuses" in stop.why and 0 < stop.line <= len(lines):
+        rest = re.sub(r"\[\[ [^&|;()]* \]\]", "", lines[stop.line - 1])   # a closed plain test is read as usual
+        if "((" in rest or "[[" in rest:
+            return UNREAD
     return stop.why
 
 
