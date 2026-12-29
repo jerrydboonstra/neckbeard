@@ -10,7 +10,7 @@ import vet_harness
 from vet_harness import *
 
 # 1. the form of the vet's own calls: the lines of a shell text that start Python on a program given in the call itself, without -I
-CALL = re.compile(r"(?<![\w./-])python3((?:[ \t]+-[A-Za-z]*)*)")
+CALL = re.compile(r"""(?<![\w.-])python3["']?((?:[ \t]+-[A-Za-z]*)*)""")
 
 
 def bare_calls(text):
@@ -29,6 +29,8 @@ def bare_calls(text):
 for label, sample, want in (
         ("-c", "python3 -c 'x'", [1]),
         ("-", 'python3 - "$a" <<EOF', [1]),
+        ("by full path", "/usr/bin/python3 -c 'x'", [1]),
+        ("the name in quotes", "\"python3\" -c 'x'", [1]),
         ("inside $( )", "v=$(python3 -c 'x' \"$1\")", [1]),
         ("inside <( )", 'read -r a < <(python3 - "$d" <<EOF', [1]),
         ("another flag first", "python3 -B -c 'x'", [1]),
