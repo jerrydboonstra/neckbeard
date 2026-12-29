@@ -69,7 +69,7 @@ A repo can declare its test fixtures, the files it keeps broken on purpose, in a
 
 ## Invite an author
 
-After you vet someone else's public plugin, and the report is worth sharing, you can invite its author to publish one. Run the `/tmp/nb/tools/vet` command above from a clone of their plugin, so the badge line links to `docs/neckbeard-report.md`.
+After you vet someone else's public plugin, and the report is worth sharing, you can invite its author to publish one. Run the `/tmp/nb/tools/vet` command above from a clone of their plugin, so the badge line links to `docs/neckbeard-report.md`. Use neckbeard 2.1.1 or later for this: an older version started inside the clone can run Python files that the plugin ships.
 
 A good invitation includes:
 

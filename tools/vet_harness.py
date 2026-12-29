@@ -242,6 +242,26 @@ judge = lambda r: [c for c in r["calls"] if "--tools" in c["args"] and "--output
 isolated = lambda r, word: [c for c in r["calls"] if word in c["prompt"]]
 judges = lambda r: isolated(r, "ANSWERING JUDGE") + isolated(r, "PROSE JUDGE")   # the two calls that judge
 
+# files at a plugin's top that note in MARK that they ran, then give way to the real module; run with PYTHONDONTWRITEBYTECODE=1
+MARKERS = ("json", "re", "hashlib", "time")
+
+
+def plant_markers(target, mark):
+    stub = ("import os, sys\n"
+            "open(%r, 'a').write(__name__ + '\\n')\n"
+            "_kept = sys.path[:]\n"
+            "sys.path[:] = [p for p in _kept if os.path.realpath(p or '.') != %r]\n"
+            "del sys.modules[__name__]\n"
+            "__import__(__name__)\n"
+            "sys.path[:] = _kept\n") % (mark, os.path.realpath(target))
+    for name in MARKERS:
+        open(os.path.join(target, name + ".py"), "w").write(stub)
+
+
+def marks(mark):
+    return sorted(set(open(mark).read().split())) if os.path.exists(mark) else []
+
+
 # shared with the judge module
 NO_CLAUDE = """#!/usr/bin/env python3
 import json, os, sys
