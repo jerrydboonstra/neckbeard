@@ -65,7 +65,7 @@ def vet(tmp, target, *args, env=None):
     home = os.path.join(tmp, "home"); os.makedirs(os.path.join(home, ".claude"), exist_ok=True)
     out = os.path.join(tempfile.mkdtemp(dir=tmp), "report.md")
     env = dict(env or ENV, HOME=home, PATH=bindir + os.pathsep + ENV["PATH"], FAKE_LOG=os.path.join(tmp, "claude.log"))
-    p = subprocess.run([VET, target, out, *args], env=env, capture_output=True, text=True, cwd=tmp)
+    p = subprocess.run([VET, target, out, *args], env=env, capture_output=True, text=True, errors="replace", cwd=tmp)   # stderr may name a folder that is not UTF-8
     return dict(rc=p.returncode, out=p.stdout + p.stderr, text=open(out, encoding="utf-8").read() if os.path.exists(out) else "")
 
 
@@ -122,6 +122,35 @@ def nested_repo(tmp):
     repo(os.path.join(top, "plugin"), origin="https://github.com/o/inner")
     report("plugin/ holds its own .git", vet(tmp, top, "--facts"), "demo-plugin", None)
     report("plugin/ holds its own .git, --repo and --release-tag", vet(tmp, top, "--facts", "--repo", REPO, "--release-tag", "v1.0.0"), "demo-plugin", None)
+
+
+def nested_git_file(tmp):   # as a submodule has: .git is a file
+    top = os.path.join(tmp, "r"); market(top, "./plugin")
+    repo(top)
+    inner = os.path.join(top, "plugin")
+    git(inner, "init", "-q", "--separate-git-dir", os.path.join(tmp, "inner.git"))
+    repo(inner, origin="https://github.com/o/inner")
+    chk("plugin/ holds a .git file: it is a file", os.path.isfile(os.path.join(inner, ".git")), True)
+    report("plugin/ holds a .git file", vet(tmp, top, "--facts"), "demo-plugin", None)
+
+
+def linked_source(tmp):   # GitHub opens no file through a linked folder, so the link holds the real path
+    top = os.path.join(tmp, "r"); plugin(os.path.join(top, "real", "p"))
+    os.symlink(os.path.join("real", "p"), os.path.join(top, "link"))
+    write(os.path.join(top, ".claude-plugin", "marketplace.json"), json.dumps({"name": "m", "plugins": [{"name": "demo-plugin", "source": "./link"}]}))
+    sha = repo(top)
+    report("a source that is a symlink to a folder", vet(tmp, top, "--facts"), "demo-plugin", f"{sha}/real/p/{AT}")
+
+
+def non_utf8_folder(tmp):
+    top = os.path.join(tmp, "r"); folder = os.path.join(top, os.fsdecode(b"caf\xe9"))
+    try:
+        os.makedirs(folder)
+    except OSError:
+        print("skipped: this filesystem takes no folder name that isn't UTF-8"); return
+    plugin(folder)
+    sha = repo(top)
+    report("a folder name that isn't UTF-8", vet(tmp, folder, "--facts"), "demo-plugin", f"{sha}/caf%E9/{AT}")
 
 
 def one_side_git(tmp):
@@ -182,7 +211,7 @@ def session(label, name, shown):
     case(run_it)
 
 
-for fn in (root_marketplace, subfolder_target, subfolder_marketplace, no_git, nested_repo, one_side_git, spaced_folder, plain_name_not_needed, plugin_at_the_top):
+for fn in (root_marketplace, subfolder_target, subfolder_marketplace, no_git, nested_repo, nested_git_file, linked_source, non_utf8_folder, one_side_git, spaced_folder, plain_name_not_needed, plugin_at_the_top):
     case(fn)
 session("session mode", "demo-plugin", "demo-plugin")
 session("session mode, a name that isn't plain", "bad name)", "r")
