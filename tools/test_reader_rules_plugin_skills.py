@@ -117,7 +117,8 @@ A, F, E = "skills/a/SKILL.md", "tools/fixtures/t/SKILL.md", "examples/e/SKILL.md
 BASIC = {A: sk("a"), F: sk("fixture"), E: sk("example")}
 
 # 1. a plugin.json plugin: its skill counts, a test sample under tools/fixtures does not
-w, _, it, _ = build({A: sk("a"), F: sk("fixture")}, manifest={})
+w, _, it, _o0 = build({A: sk("a"), F: sk("fixture")}, manifest={})
+chk("0 the audit hook records the plugin's own skill (positive control)", any(o.endswith("skills/a/SKILL.md") for o in _o0), str(_o0)[:200])
 chk("1 manifest plugin: one item from skills/, the fixture does not count", rel(w, it) == [A], str(rel(w, it)))
 
 # 2. named folders inside the plugin

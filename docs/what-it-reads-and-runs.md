@@ -15,7 +15,7 @@ The [README](../README.md#what-it-runs-fetches-and-sends) has the short version.
 
 No manifest means a plain pack of rules: neckbeard searches wider for skills, and still checks for hooks, because a directory can carry `hooks/hooks.json` with no manifest at all. A single file works too: point it at someone's `CLAUDE.md` and it compares that file's rules against yours.
 
-**Your rules.** It finds these itself: your global `CLAUDE.md`, the nearest project `CLAUDE.md` above you, every file either one imports with `@path`, your project and personal skills, and the skills each plugin that project already enables loads, whether enabled for you, for the project, locally or by managed settings.
+**Your rules.** It finds these itself: your global `CLAUDE.md`, the nearest project `CLAUDE.md` above you, every file either one imports with `@path`, your project and personal skills, and the skills of each plugin that project already enables (the ones its manifest loads; a plugin with no readable manifest is searched wider), whether enabled for you, for the project, locally or by managed settings.
 
 It then sorts every rule the target carries into one bucket:
 
