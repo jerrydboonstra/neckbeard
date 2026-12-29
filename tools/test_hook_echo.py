@@ -368,7 +368,8 @@ import hook_shell   # noqa: E402
 _REASON_SCRIPTS = [sh(branch(end=_e)) for _e in ("", ";&", ";;&")] + [sh(branch(body=_b)) for _b in ("if true; then echo hi; fi", "{ echo hi; }", "case $y in b) : ;; esac")] + [
     sh(branch(pattern=_p)) for _p in ("a|b", "a b", "[ab]")] + [sh(branch(word=_w)) for _w in ("$1", "x")] + [
     sh("echo a ;;"), sh("case $x in\nesac"), sh("case $x in\na) : ;;"), sh(branch() + " >/dev/null"), sh(branch() + " && :"), sh("true && " + branch()),
-    sh("command -v x >/dev/null 2> /dev/null"), sh("while true; command -v x >/dev/null; do\n:\ndone"), sh("case $x in\na) exit 0 ;;\n*) exit 1 ;;\nesac", end="")]
+    sh("command -v x >/dev/null 2> /dev/null"), sh("while true; command -v x >/dev/null; do\n:\ndone"), sh("case $x in\na) exit 0 ;;\n*) exit 1 ;;\nesac", end=""),
+    sh("true && ; echo hi"), sh("then echo hi"), sh("if true; then\nfi"), sh("fi"), sh("if ; then :; fi"), sh("exit 0 &&", end="")]
 for _i, _s in enumerate(_REASON_SCRIPTS):
     _st = hook_shell.trace_shell_hook(_s).get("stop")
     _u = (shell_hook(_s)[0].get("unresolved_hooks") or [""])[0]
@@ -505,7 +506,7 @@ STILL = [   # the trace is today's: (row, template)
     ("if\ntrue\nthen\necho hi\nfi", ["hi"]), ("true &&\n\n# c\n\nexit 0", []),
 ]
 # read as today: the shells accept some, and the rest are out of scope, so the trace is not turned into a stop
-LEAVE = ["if ! ; then echo hi; fi", "{ ! ; }", "then then", "then do", "while true; do then"]
+LEAVE = ["if ! ; then echo hi; fi", "{ ! ; }", "if true; then then echo hi; fi", "if true; then do echo hi; fi", "while true; do then"]
 
 
 def parses(shell, script):
