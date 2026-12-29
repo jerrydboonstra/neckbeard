@@ -30,7 +30,9 @@
 # OUT's stem .units.json, .answers.json, .verdict.json, .prose.json, .candidates.json, .confirmations.json, .confirmed.json and
 # .finds-N.json are kept beside the report: the evidence for its verdict. --units is a no-op, kept for 2.0 (the units path is the default).
 # --repo names the target's public GitHub repo when the checkout's origin is a private copy (a web session on a
-# -dev sidecar); it and origin are linked only when a plain address (https://github.com/<owner>/<repo>), else the report names no repo; --note adds a sentence before the "Verdict is relative" one, such as a self-vetting notice.
+# -dev sidecar); a position link holds the plugin's folder from the top of the repo (or of the marketplace with no git), and there are no
+# links when TARGET and that folder sit under different git tops. The title and the fit strip name the plugin, when its manifest name is
+# plain and its folder isn't that top. --repo and origin are linked only when a plain address (https://github.com/<owner>/<repo>), else the report names no repo; --note adds a sentence before the "Verdict is relative" one, such as a self-vetting notice.
 # --reader DIR vets against another reader instead: a folder laid out as a Claude config folder, copied the same way. The
 # fit report then carries, inside its Why this verdict card, a `Baseline:` line (the label, the number of rule files in the dossier's current_rules.items, their bytes and a
 # fingerprint of their relative paths and contents) and a Rule files card of the relative paths (made with tools/cards.py); tools/vet writes it after the
@@ -494,9 +496,38 @@ name=$(basename "$target")
 [ -n "$remote" ] && name=${remote#https://github.com/}
 source=$name
 [ -n "$remote" ] && source="[$name]($remote)"
+# where the plugin's folder (the dossier's target.path: a marketplace source is already followed) sits, by real path. `folder` is that
+# folder from the top of the repo, or from the marketplace's root with no git, for the position links. With TARGET and the plugin's folder
+# under different git tops (the nearest folder holding .git, a folder or a file) `linked` is no: a link would name the wrong repo or path.
+# `plugin_title` is the manifest's name, when plain, if the plugin's folder isn't TARGET's git top (or, with no git, the marketplace's root).
+python3 -I - "$target" "$dossier" >"$work/place" <<'PYEOF' || die "couldn't place the plugin's folder"
+import json, os, re, sys
+target = os.path.realpath(sys.argv[1])
+meta = json.load(open(sys.argv[2], encoding="utf-8"))["target"]
+plugin = os.path.realpath(meta["path"])
+root = (meta.get("marketplace") or {}).get("root")
+root = os.path.realpath(root) if root else None
+def git_top(d):
+    while not os.path.exists(os.path.join(d, ".git")):
+        if os.path.dirname(d) == d:
+            return None
+        d = os.path.dirname(d)
+    return d
+top, inner = git_top(target), git_top(plugin)
+base = top or root
+linked, folder, title = top == inner, "", ""
+if linked and base and plugin.startswith(os.path.join(base, "")):
+    folder = os.path.relpath(plugin, base)
+name = (meta.get("plugin_json") or {}).get("name")
+if base and plugin != base and isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9._-]+", name):
+    title = name
+sys.stdout.buffer.write(b"".join(os.fsencode(v) + b"\0" for v in ("yes" if linked else "no", folder, title)))
+PYEOF
+{ IFS= read -r -d '' linked; IFS= read -r -d '' folder; IFS= read -r -d '' plugin_title; } <"$work/place"
+title_name=${plugin_title:-${name##*/}}   # the title and the fit strip
 # header_lines: the title line, then the header line, for both the judged report and --facts (vet --check reads the second)
 header_lines() {
-  echo "# 🔍 ${name##*/}${title_tail:+ · $title_tail}"
+  echo "# 🔍 $title_name${title_tail:+ · $title_tail}"
   echo "\`$(date +%Y-%m-%d)\` · $source${version:+ $version}${commit:+ @ \`$commit\`} · made by neckbeard $nbversion"
 }
 # render_layers: each layer from the renderer that owns it (code only, no model call), into $work. A renderer that exits non-zero stops the
@@ -505,7 +536,9 @@ render_layers() {
   part1_section "$dossier" "$commit" "$work/part1.md"
   python3 "$nb/tools/summary" "$dossier" >"$work/summary.md" 2>"$work/layer.err" || { cat "$work/layer.err" >&2; die "the summary rows could not be rendered"; }
   python3 "$nb/tools/positions" "$dossier" "$work/positions.json" >/dev/null 2>"$work/layer.err" || { cat "$work/layer.err" >&2; die "the positions could not be found"; }
-  python3 "$nb/tools/positions-layer" "$work/positions.json" ${remote:+--repo "$remote"} ${commit:+--commit "$commit"} >"$work/positions.md" 2>"$work/layer.err" ||
+  local at=()
+  [ "$linked" = no ] || at=(${remote:+--repo "$remote"} ${commit:+--commit "$commit"} ${folder:+--folder "$folder"})
+  python3 "$nb/tools/positions-layer" "$work/positions.json" ${at[@]+"${at[@]}"} >"$work/positions.md" 2>"$work/layer.err" ||
     { cat "$work/layer.err" >&2; die "the positions layer could not be rendered"; }
 }
 # yourown DOSSIER OUTFILE: a published report's "How it affects you": how a reader vets this target against their own rules. The words are the
@@ -794,7 +827,7 @@ PYEOF2
 fi   # session mode skips the judge steps above
 
 # 4. the report: title, header, Contents, then the three layers (the summary rows, then the fit strip and cards, the facts, the positions)
-python3 "$nb/tools/fit" "$verdictf" "$prose" --label "$label" --target "${name##*/}" --verdict-text "${note:+$note }$verdict_text" --baseline "$baseline_file" >"$work/fit.md" || die "the fit report could not be drawn from $verdictf and $prose"
+python3 "$nb/tools/fit" "$verdictf" "$prose" --label "$label" --target "$title_name" --verdict-text "${note:+$note }$verdict_text" --baseline "$baseline_file" >"$work/fit.md" || die "the fit report could not be drawn from $verdictf and $prose"
 assemble "$work/report.md" "$title" "$header" "$label" "$work/fit.md" ""
 check_report "$work/report.md" no
 cp "$work/report.md" "$out" || die "couldn't write $out"
