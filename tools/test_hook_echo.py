@@ -166,7 +166,7 @@ check("HE6. an echo whose stdout goes to stderr is left out of the template", *t
 check("HE6. 2>FILE on a statement is a write; 2>/dev/null is not",
       *traced("#!/bin/sh\nmkdir d 2>err.log\nmkdir e 2>/dev/null\nexit 0\n", [], writes=["mkdir d 2> \u2026", "mkdir d", "mkdir e"]))
 check("HE6. printf with more arguments than conversions marks the template at least",
-      *(lambda r: (built_entry(r[0]) is not None and built_entry(r[0]).get("at_least") is True, repr(built_entry(r[0]))))(shell_hook('#!/bin/sh\nprintf "%s\\n" a b\nexit 0\n')))
+      *(lambda r: (built_entry(r[0]) is not None and built_entry(r[0]).get("at_least") is True, repr(built_entry(r[0]))))(shell_hook('#!/bin/sh\nprintf "%s\\n" "$a" "$b"\nexit 0\n')))
 check("HE6. a script that prints and writes nothing gets no entry and still reads", *(lambda r: (not r[0].get("injected_content") and not r[0].get("unresolved_hooks"), repr(r[0])))(shell_hook("#!/bin/sh\ntrue\nexit 0\n")))
 check("HE6. a script past the 20000-byte read cap stays unresolved", *stopped("#!/bin/sh\n" + "# pad\n" * 4000 + "echo hi\nexit 0\n", 1))
 for _name, _s in {"jq file": "s=$(jq .a f.json); echo \"$s\"", "awk file": "s=$(awk '{print}' f.txt); echo \"$s\"", "$(<f)": "s=$(<f); echo \"$s\"",

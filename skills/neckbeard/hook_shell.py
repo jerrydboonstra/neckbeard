@@ -11,7 +11,8 @@ trace_shell_hook(text) -> {"template": [lines], "writes": [items], "at_least": b
 import re
 from bisect import bisect_right
 
-BLANK = "…"
+from hook_printf import BLANK, fixed_printf
+
 KEEP_WORDS = {"if", "then", "elif", "else", "while", "until", "do", "!"}
 OPEN_WORDS = {"if", "while", "until", "{", "("}
 CLOSE_WORDS = {"fi", "done", "}", ")"}
@@ -864,6 +865,9 @@ def _print_template(head, words, file_vars, line):
         return [], False
     if args[0].startswith("-"):
         raise Stop(line, "uses a printf flag")
+    fixed = fixed_printf(args)
+    if fixed is not None:
+        return _lines(fixed), False
     text, extra = _printf_lines(args[0], len(args) - 1)
     return _lines(text), extra
 
