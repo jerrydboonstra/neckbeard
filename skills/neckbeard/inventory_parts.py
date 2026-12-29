@@ -189,7 +189,6 @@ def skill_companions(sm, root, notes=None, skip_dirs=(), root_only=False, skip_f
             if fn.endswith(".md") and fn not in ROOT_DOC_FILES and os.path.abspath(p) != os.path.abspath(sm) and not os.path.isdir(p):
                 paths.append(p)
     skip = {os.path.realpath(d) for d in skip_dirs}
-    # a SKILL.md that is listed on its own, by its real path, is never also a companion, however it was reached
     # os.walk does not follow directory symlinks, so a skill folder that links to itself
     # cannot loop (a recursive glob does follow them, and ran until killed). It prunes the
     # same directories find_files does, so vendored READMEs do not crowd out the real files.
@@ -204,6 +203,7 @@ def skill_companions(sm, root, notes=None, skip_dirs=(), root_only=False, skip_f
         _walk_gaps(notes, dirpath, dirnames, root)
         paths += [os.path.join(dirpath, fn) for fn in sorted(filenames)
                   if fn.endswith(".md") and os.path.abspath(os.path.join(dirpath, fn)) != os.path.abspath(sm)]
+    # a SKILL.md that is listed on its own, by its real path, is never also a companion, however it was reached
     paths = [p for p in paths if os.path.realpath(p) not in skip_files]
     out = []
     for i, p in enumerate(paths):
@@ -296,7 +296,7 @@ def plugin_skills(root, notes=None, manifest=None):
         # the other listed skills inside this one's folder are not its companions: each is listed on its own
         skip = [os.path.dirname(o) for o in every if o != sm and os.path.dirname(o) != folder
                 and os.path.realpath(os.path.dirname(o)).startswith(os.path.realpath(folder) + os.sep)]
-        others = {os.path.realpath(o) for o in every if os.path.realpath(o) != os.path.realpath(sm)}
+        others = {os.path.realpath(o) for o in every}   # its own real path too: a link to another file in its folder is not its companion
         it = contained_skill(sm, root, notes, skip, root_only=os.path.realpath(folder) == os.path.realpath(root), skip_files=others)
         if it:
             out.append(it)

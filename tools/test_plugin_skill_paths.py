@@ -242,13 +242,18 @@ for rel in ("s/SKILL.md", "s/sub/x.md"):
 t = dossier(os.path.join(d, "pack"))
 chk("20. a pack with no plugin.json: its skill and companion are read as before, no line",
     (len(t["skills"]), LINE in report(t)) == (1, False), (len(t["skills"]), LINE in report(t)))
-# 20b. "the same as today": its skills are exactly what the unchanged generic reader gives, with the same companions
-sys.path.insert(0, os.path.join(NB, "skills", "neckbeard"))
-import inventory_parts  # noqa: E402
-want = inventory_parts.inventory_skills(os.path.join(d, "pack"))
-chk("20. a pack with no plugin.json: the skills are what the generic reader gives, field for field",
-    [{k: v for k, v in x.items()} for x in t["skills"]] == [{k: v for k, v in x.items()} for x in want]
-    and "is_plugin" not in t or t.get("is_plugin") is False, [x["path"] for x in t["skills"]])
+# 20b. "the same as today": the skills are exactly what the base's generic reader gave for this pack, written down as fixed values
+SK_S = sk("s")
+got = [{k: x[k] for k in ("source", "name", "description", "text", "bytes", "chars", "user_invocable", "model_invocable")} for x in t["skills"]]
+want = [{"source": "s/SKILL.md", "name": "s", "description": "Does s.", "text": SK_S, "bytes": len(SK_S), "chars": len(SK_S),
+         "user_invocable": True, "model_invocable": True}]
+chk("20. a pack with no plugin.json: the skills are what the base gave, field for field", got == want, got)
+cf = [(c["path"], c["text"], c["bytes"], c["chars"]) for x in t["skills"] for c in x.get("companion_files") or []]
+chk("20. a pack with no plugin.json: its companion is what the base gave", cf == [("s/sub/x.md", SK_S, len(SK_S), len(SK_S))], cf)
+chk("20. a pack with no plugin.json: no is_plugin and no fixed line", not t.get("is_plugin") and LINE not in report(t), t.get("is_plugin"))
+REPORT20 = ['- Skills:']
+SKILL_LINES = [ln for ln in report(t).splitlines() if "SKILL.md" in ln or "Skills" in ln]
+chk("20. a pack with no plugin.json: the report's skill lines are what the base gave", SKILL_LINES == REPORT20, SKILL_LINES)
 
 # 21. a listed SKILL.md, by its real path, is never also a companion (file link into another named folder)
 root = plugin({"x/SKILL.md": sk("outer"), "x/in/SKILL.md": sk("inner"), "skills/a/keep.md": "k\n"}, {"skills": "./x"})
@@ -257,6 +262,19 @@ os.symlink(os.path.join(root, "x", "in", "SKILL.md"), os.path.join(root, "skills
 t = dossier(root)
 every = [c for x in t["skills"] for c in [x["path"]] + [y["path"] for y in (x.get("companion_files") or [])]]
 chk("21. a SKILL.md listed through a file link is not also a companion", any(c.endswith("skills/a/SKILL.md") for c in every) and not any(c.endswith("in/SKILL.md") for c in every), every)
+
+# 25. a listed SKILL.md's own text is never also a companion of itself, when the listed file is a link into the plugin
+root = plugin({"x/in/SKILL.md": sk("inner")}, {"skills": "./x"})
+os.symlink(os.path.join(root, "x", "in", "SKILL.md"), os.path.join(root, "x", "SKILL.md"))
+t = dossier(root)
+every = [c for x in t["skills"] for c in [x["path"]] + [y["path"] for y in (x.get("companion_files") or [])]]
+chk("25. skills ./x, x/SKILL.md linked to x/in/SKILL.md: its text is there once, no companion copy", not any(len(x.get("companion_files") or []) for x in t["skills"]), every)
+root = plugin({"src/SKILL.md": sk("src")})
+os.makedirs(os.path.join(root, "skills", "a"))
+os.symlink(os.path.join(root, "src", "SKILL.md"), os.path.join(root, "skills", "a", "SKILL.md"))
+t = dossier(root)
+every = [c for x in t["skills"] for c in [x["path"]] + [y["path"] for y in (x.get("companion_files") or [])]]
+chk("25. skills/a/SKILL.md linked to src/SKILL.md: no companion copy of its text", not any(len(x.get("companion_files") or []) for x in t["skills"]), every)
 
 # 22. a broken companion link beside the root SKILL.md gets a note, as beside any other skill
 root = plugin({"SKILL.md": sk("r")}, {"skills": "."})
