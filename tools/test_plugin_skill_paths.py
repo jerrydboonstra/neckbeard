@@ -165,6 +165,79 @@ t = dossier(plugin({D: sk("a")}))
 t["read_status"]["skills"] = {"state": "failed", "notes": ["forced"]}
 chk("11. a failed skills section still prints the fixed line once", report(t).count(LINE) == 1, "")
 
+# --- cases the reviewer added ---
+ROOT_DOCS = ("README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "CODE_OF_CONDUCT.md", "LICENSE.md", "CLAUDE.md", "AGENTS.md")
+
+
+def comps(t, name_part):
+    s = [x for x in t["skills"] if not x.get("refused") and name_part in x["path"]]
+    return sorted(c["path"] for c in (s[0].get("companion_files") or [])) if s else ["<skill missing>"]
+
+
+# 12. "." and "./" name the root: all eight doc names are left out, other Markdown beside it stays, a note says folders were not searched
+for dot in (".", "./"):
+    files = {"SKILL.md": sk("r"), "guide.md": "g\n", "deep/other.md": "o\n", **{n: "doc\n" for n in ROOT_DOCS}}
+    t = dossier(plugin(files, {"skills": dot}))
+    c = comps(t, "SKILL.md")
+    chk(f'12. skills "{dot}": the root skill is listed with its beside-it Markdown only', c == ["guide.md"], c)
+    chk(f'12. skills "{dot}": a note says the other folders were not searched', "not searched" in notes(t), notes(t))
+
+# 13. the root skill, no skills key: the same companion rule and note
+t = dossier(plugin({"SKILL.md": sk("r"), "guide.md": "g\n", "README.md": "d\n"}))
+chk("13. root skill with no key: companions are guide.md only, with the note", (comps(t, "SKILL.md"), "not searched" in notes(t)), (["guide.md"], True))
+
+# 14. an invalid plugin.json keeps its note and counts as a manifest with no keys: the root skill is listed
+t = dossier(plugin({"SKILL.md": sk("r")}, raw="{not json"))
+pj = " ".join(str(n) for n in ((t.get("read_status") or {}).get("plugin_json") or {}).get("notes") or [])
+chk("14. invalid plugin.json: its note stays and the root skill is listed", ("not valid JSON" in pj, len(paths(t))), (True, 1))
+
+# 15. a SKILL.md under a named folder that is not itself listed stays a companion of the outer skill
+t = dossier(plugin({"x/SKILL.md": sk("outer"), "x/deep/more/SKILL.md": sk("deepskill")}, {"skills": "./x"}))
+chk("15. a deeper, unlisted SKILL.md stays a companion", any(c.endswith("deep/more/SKILL.md") for c in comps(t, "x/SKILL.md")), comps(t, "x/SKILL.md"))
+
+# 16. the inner skill's own files are still its companions (x/in/ref.md)
+t = dossier(plugin({"x/SKILL.md": sk("outer"), "x/in/SKILL.md": sk("inner"), "x/in/ref.md": "r\n"}, {"skills": "./x"}))
+chk("16. x/in/ref.md is a companion of the inner skill, not the outer one",
+    (any(c.endswith("in/ref.md") for c in comps(t, "x/in/SKILL.md")), any("in/" in c for c in comps(t, "x/SKILL.md"))), (True, False))
+
+# 17. skills as null, an object and []: the key is present, so the root skill is not listed; null and an object get a note
+for label, val, want_note in (("null", None, True), ("object", {"a": 1}, True), ("[]", [], False)):
+    t = dossier(plugin({"SKILL.md": sk("r")}, {"skills": val}))
+    chk(f"17. skills {label}: the root skill is not listed", paths(t) == [], paths(t))
+    chk(f"17. skills {label}: note {'present' if want_note else 'absent'}", bool(note_list(t)) == want_note, notes(t))
+
+# 18. hostile values: an absolute path, a glob character read literally, a NUL: no crash, nothing outside read
+sec = tempfile.mkdtemp(prefix="skill-paths-abs-")
+TEMPS.append(sec)
+with open(os.path.join(sec, "SKILL.md"), "w") as f:
+    f.write(sk("ABSOLUTE-OUTSIDE"))
+t = dossier(plugin({"x[1]/SKILL.md": sk("globbed"), "x1/SKILL.md": sk("wrong")}, {"skills": [sec, "./x[1]", "a\u0000b"]}))
+chk("18. hostile values: no crash, the glob folder is read literally, nothing outside or wrong is read",
+    ("_error" not in t, paths(t), "ABSOLUTE-OUTSIDE" in json.dumps(t)), (True, ["x[1]/SKILL.md"], False))
+
+# 19. "nothing outside the plugin is read": the whole dossier holds no text of the outside skill
+out = tempfile.mkdtemp(prefix="skill-paths-out3-")
+TEMPS.append(out)
+os.makedirs(os.path.join(out, "o"))
+with open(os.path.join(out, "o", "SKILL.md"), "w") as f:
+    f.write(sk("OUTSIDE-TEXT-MARK"))
+root = plugin({"good/g/SKILL.md": sk("g")}, {"skills": ["../" + os.path.basename(out) + "/o", "./good", "./linkout"]})
+os.symlink(os.path.join(out, "o"), os.path.join(root, "linkout"))
+t = dossier(root)
+chk("19. no text of a skill outside the plugin is in the dossier", "OUTSIDE-TEXT-MARK" not in json.dumps(t), "")
+chk("19. the note for leaving the plugin says so (only that note says 'leaves')", sum("leaves the plugin" in x for x in note_list(t)) >= 1, notes(t))
+
+# 20. a target with no plugin.json is unchanged: same skills, no line
+d = tempfile.mkdtemp(prefix="skill-paths-pack2-")
+TEMPS.append(d)
+os.makedirs(os.path.join(d, "pack", "s", "sub"))
+for rel in ("s/SKILL.md", "s/sub/x.md"):
+    with open(os.path.join(d, "pack", rel), "w") as f:
+        f.write(sk("s"))
+t = dossier(os.path.join(d, "pack"))
+chk("20. a pack with no plugin.json: its skill and companion are read as before, no line",
+    (len(t["skills"]), LINE in report(t)), (1, False))
+
 for d in TEMPS:
     shutil.rmtree(d, ignore_errors=True)
 print(f"{checks - fail}/{checks} passed")

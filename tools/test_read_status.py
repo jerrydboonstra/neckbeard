@@ -176,6 +176,17 @@ def gen_symlinked_dir():
     return got(d, "skills", "partial", "packs/x", "a symlinked folder, not followed")
 
 
+def _plugin_tree(manifest, files):
+    d = tmp_tree({".claude-plugin/plugin.json": json.dumps({"name": "demo", "version": "1.0.0", **manifest}), **files})
+    return d
+
+
+def gen_plugin_skills_bad(manifest, files, section_note, cause):
+    d = _plugin_tree(manifest, files)
+    return site_causes(d, "skills") == [cause] and got(d, "skills", "partial", section_note)
+
+
+
 def gen_big_json():
     return got(tmp_tree({"data/big.json": '{"k": "' + over(250_000) + '"}'}), "hooks", "partial", "data/big.json")
 
@@ -369,6 +380,11 @@ SITES = {
     "SK6": gen_find_depth,
     "SK7": gen_big_skill,
     "SK8": gen_symlinked_dir,
+    "SK9": lambda: gen_plugin_skills_bad({"skills": [7]}, {}, "is a int, not a path", "target-fault"),
+    "SK10": lambda: gen_plugin_skills_bad({"skills": "../x"}, {}, "leaves the plugin's folder", "tool-limit"),
+    "SK11": lambda: gen_plugin_skills_bad({"skills": "./missing"}, {}, "is not a folder in the plugin", "target-fault"),
+    "SK12": lambda: gen_plugin_skills_bad({"skills": "./empty"}, {"empty/readme.txt": "x\n"}, "holds no SKILL.md", "target-fault"),
+    "SK13": lambda: gen_plugin_skills_bad({}, {"SKILL.md": SKILL}, "other folders were not searched", "tool-limit"),
     "AG1": lambda: got(fixture("agents-all-dangling"), "agents", "failed", "agents/bad.md"),
     "AG2": lambda: got(fixture("refused-entries"), "agents", "failed", "agents/a.md", "resolves outside the target tree"),
     "CM1": lambda: got(fixture("commands-dangling"), "commands", "partial", "commands/bad.md"),

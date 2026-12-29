@@ -274,6 +274,11 @@ def add_read_status(dossier):
       SK6 find_files -> skills: folders deeper than 6 are not searched (a generic pack)
       SK7 measure -> skills: a SKILL.md over the read limit is cut (key truncated)
       SK8 find_files -> skills: a symlinked folder is not entered, so a skill inside it is not read
+      SK9 plugin_skill_files -> skills: a `skills` value in plugin.json that is not a path (or is empty) is not read (target-fault)
+      SK10 plugin_skill_files -> skills: a `skills` path that leaves the plugin's folder is not read (tool-limit)
+      SK11 plugin_skill_files -> skills: a `skills` path that is missing or not a folder is not read (target-fault)
+      SK12 plugin_skill_files -> skills: a named folder with no SKILL.md in it or directly under it is not read (target-fault)
+      SK13 skill_companions -> skills: a root SKILL.md's companions are only the Markdown beside it (tool-limit)
       AG1 inventory_commands_agents -> agents: a dangling symlink or folder named *.md, or a file
           rule_item cannot read, is skipped (entry)
       AG2 inventory_commands_agents -> agents: a file that resolves outside the tree is refused

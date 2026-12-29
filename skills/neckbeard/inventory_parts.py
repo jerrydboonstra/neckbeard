@@ -235,7 +235,7 @@ def plugin_skill_files(root, manifest, notes=None):
     manifest = manifest if isinstance(manifest, dict) else {}
     seen, loaded, refused = set(), [], []
 
-    def add(sm):
+    def keep(sm):
         key = os.path.realpath(sm)
         if key in seen:
             return
@@ -243,7 +243,7 @@ def plugin_skill_files(root, manifest, notes=None):
         (loaded if _within(sm, root) else refused).append(sm)
 
     for sm in sorted(glob.glob(os.path.join(glob.escape(root), "skills", "*", "SKILL.md"))):
-        add(sm)
+        keep(sm)
     if "skills" in manifest:
         named = manifest["skills"]
         for v in (named if isinstance(named, list) else [named]):
@@ -270,9 +270,9 @@ def plugin_skill_files(root, manifest, notes=None):
             if not found:
                 _note(notes, f"plugin.json skills: {v} holds no SKILL.md; not read", cause="target-fault")
             for sm in found:
-                add(sm)
+                keep(sm)
     elif not os.path.isdir(os.path.join(root, "skills")) and os.path.lexists(os.path.join(root, "SKILL.md")):
-        add(os.path.join(root, "SKILL.md"))
+        keep(os.path.join(root, "SKILL.md"))
     return loaded, refused
 
 
