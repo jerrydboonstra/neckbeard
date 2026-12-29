@@ -41,7 +41,7 @@ from inventory_hooks import (  # noqa: F401  (each name stays reachable as inven
 )
 from inventory_parts import (  # noqa: F401  (each name stays reachable as inventory.<name>)
     marketplace_listing, mcp_servers, contained_skill, COMPANION_LIMIT, skill_companions, inventory_skills,
-    plugin_skills, inventory_commands_agents, IMPORT_MAX_HOPS, _CODE_RE, _IMPORT_RE, claude_md_imports,
+    plugin_skills, plugin_skill_files, inventory_commands_agents, IMPORT_MAX_HOPS, _CODE_RE, _IMPORT_RE, claude_md_imports,
     with_imports, target_rule_files,
 )
 from inventory_dossier import (  # noqa: F401  (each name stays reachable as inventory.<name>)
@@ -180,6 +180,46 @@ def merge_enabled_plugins(project_root):
 
 
 # ------------------------------------------------------------------ current-rules discovery
+def _plugin_manifest(p):
+    """The plugin.json object the target's read would use: .claude-plugin/plugin.json, else plugin.json at the
+    root; a candidate that links out of the plugin is skipped. None when there is none or it isn't a JSON object."""
+    for cand in (os.path.join(p, ".claude-plugin", "plugin.json"), os.path.join(p, "plugin.json")):
+        if os.path.isfile(cand) and not _within(cand, p):
+            continue
+        if os.path.isfile(cand):
+            m = read_json(cand)
+            return m if isinstance(m, dict) else None
+    return None
+
+
+def _entry_names_skills(name, marketplace):
+    """True when the plugin's marketplace entry has a `skills` key (null and [] included). Any missing, unreadable
+    or wrongly shaped file or entry counts as no such key."""
+    markets = read_json(os.path.join(CLAUDE_HOME, "plugins", "known_marketplaces.json"))
+    m = markets.get(marketplace) if isinstance(markets, dict) else None
+    loc = m.get("installLocation") if isinstance(m, dict) else None
+    if not isinstance(loc, str) or not loc:
+        return False
+    listing = read_json(os.path.join(loc, ".claude-plugin", "marketplace.json"))
+    plugins = listing.get("plugins") if isinstance(listing, dict) else None
+    for entry in plugins if isinstance(plugins, list) else []:
+        if isinstance(entry, dict) and entry.get("name") == name:
+            return "skills" in entry
+    return False
+
+
+def enabled_plugin_skill_files(p, name, marketplace):
+    """The SKILL.md files of an enabled plugin that count as the reader's rules: the ones Claude Code loads when
+    plugin.json is an object and the marketplace entry has no `skills` key, else the wide search. Either way a file
+    whose real path is outside the plugin's folder is dropped before it is opened."""
+    manifest = _plugin_manifest(p)
+    if manifest is not None and not _entry_names_skills(name, marketplace):
+        files = plugin_skill_files(p, manifest)[0]
+    else:
+        files = find_files(p, {"SKILL.md"})
+    return [f for f in files if _within(f, p)]
+
+
 def discover_current_rules(project_dir, extra_paths):
     items = []
     global_claude_md = os.path.join(CLAUDE_HOME, "CLAUDE.md")
@@ -205,7 +245,7 @@ def discover_current_rules(project_dir, extra_paths):
         name, marketplace = key.split("@", 1)
         p = resolve_installed_plugin(name, marketplace)
         if p:
-            for sm in find_files(p, {"SKILL.md"}):
+            for sm in enabled_plugin_skill_files(p, name, marketplace):
                 it = rule_item(f"enabled-plugin:{key}", sm)
                 if it:
                     items.append(it)
