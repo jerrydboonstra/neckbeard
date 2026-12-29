@@ -63,10 +63,14 @@ def prose_paragraphs(text):
     return out
 
 
+def wholly_bold(para):
+    return len(para) > 4 and para.startswith("**") and para.endswith("**") and "**" not in para[2:-2]
+
+
 def dense(text):
     paras = prose_paragraphs(text)
     long_ = [p for p in paras if len(p) > MAX_PARAGRAPH]
-    opening = paras[0] if paras else ""
+    opening = next((p for p in paras if not wholly_bold(p)), "")
     return long_, (opening if len(opening) > MAX_OPENING else None)
 
 
