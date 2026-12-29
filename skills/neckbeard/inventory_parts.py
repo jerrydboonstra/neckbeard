@@ -139,7 +139,7 @@ def mcp_servers(plugin_json, plugin_root=None, notes=None):
     return block
 
 
-def contained_skill(sm, root, notes=None):
+def contained_skill(sm, root, notes=None, skip_dirs=(), root_only=False):
     """One SKILL.md from the target, or a refusal if it resolves outside it.
 
     Both skill paths (a plugin's and a plain pack's) go through here, so
@@ -160,7 +160,7 @@ def contained_skill(sm, root, notes=None):
         item["user_invocable"] = str((fm or {}).get("user-invocable", "true")).strip().lower() != "false"
         # Claude Code leaves the description of a skill that sets disable-model-invocation: true out of every session.
         item["model_invocable"] = model_invocable(fm)
-        item["companion_files"] = skill_companions(sm, root, notes)
+        item["companion_files"] = skill_companions(sm, root, notes, skip_dirs, root_only)
         item = note_frontmatter(item)
     return item
 
@@ -168,17 +168,32 @@ def contained_skill(sm, root, notes=None):
 COMPANION_LIMIT = 40
 
 
-def skill_companions(sm, root, notes=None):
+# A skill at the plugin's root sits beside the plugin's own docs: these are not its companions.
+ROOT_DOC_FILES = ("README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "CODE_OF_CONDUCT.md", "LICENSE.md",
+                  "CLAUDE.md", "AGENTS.md")
+
+
+def skill_companions(sm, root, notes=None, skip_dirs=(), root_only=False):
     """The other Markdown files in a skill's folder (roles/, sections/, references). A
     SKILL.md often only points at them, so a judge that sees SKILL.md alone has to open
     them by hand, and two runs then read different text. Contained and capped; a file
     past the cap is listed by name with no text, so the dossier says what it left out."""
     base = os.path.dirname(sm)
     paths = []
+    if root_only:
+        # The skill's folder is the whole plugin: only the Markdown directly beside it, never a walk of the plugin.
+        _note(notes, "SKILL.md at the plugin's root: its companion files are only the Markdown files beside it; the plugin's "
+                     "other folders were not searched for companion files", cause="tool-limit")
+        for fn in sorted(os.listdir(base)):
+            p = os.path.join(base, fn)
+            if fn.endswith(".md") and fn not in ROOT_DOC_FILES and os.path.abspath(p) != os.path.abspath(sm) and os.path.isfile(p):
+                paths.append(p)
+    skip = {os.path.realpath(d) for d in skip_dirs}
     # os.walk does not follow directory symlinks, so a skill folder that links to itself
     # cannot loop (a recursive glob does follow them, and ran until killed). It prunes the
     # same directories find_files does, so vendored READMEs do not crowd out the real files.
-    for dirpath, dirnames, filenames in os.walk(base, onerror=_walk_error(notes, root)):
+    for dirpath, dirnames, filenames in ([] if root_only else os.walk(base, onerror=_walk_error(notes, root))):
+        dirnames[:] = [d for d in dirnames if os.path.realpath(os.path.join(dirpath, d)) not in skip]
         if dirpath[len(base):].count(os.sep) >= 6:
             if dirnames:
                 _note(notes, f"{os.path.relpath(dirpath, root)}: companion files below this folder not read, "
@@ -210,17 +225,74 @@ def inventory_skills(root, notes=None):
                           for sm in find_files(root, {"SKILL.md"}, notes=notes)) if it]
 
 
-def plugin_skills(root, notes=None):
-    """A Claude Code plugin's own skills are unambiguously root/skills/*/SKILL.md
-    (the standard plugin paths). A non-recursive glob here,
-    rather than inventory_skills' repo-wide walk, deliberately excludes bundled
-    mirrors for other agent ecosystems a multi-platform plugin may ship
-    (.openclaw/skills/, .opencode/command/, .cursor/rules/, etc.) — those are
-    invisible to Claude Code and would otherwise double-count and inflate the
-    target's apparent size."""
-    return [it for it in (contained_skill(sm, root, notes)
-                          for sm in sorted(glob.glob(os.path.join(glob.escape(root), "skills", "*", "SKILL.md"))))
-            if it]
+def plugin_skill_files(root, manifest, notes=None):
+    """The SKILL.md files Claude Code loads from a plugin with a plugin.json, as (loaded, refused). `loaded` is a list of
+    paths: every skills/<name>/SKILL.md; for each folder the manifest's `skills` names (one path or a list), its own SKILL.md
+    and each <name>/SKILL.md directly under it; and the SKILL.md at the plugin's root, when the manifest has no `skills` key
+    and there is no skills/ folder ("." names the root). `refused` is a list of SKILL.md paths that link out of the plugin.
+    A path that can't be used gets a read note and is skipped; the others are still read. Each file is listed once, by its
+    real path, the first in path order."""
+    manifest = manifest if isinstance(manifest, dict) else {}
+    seen, loaded, refused = set(), [], []
+
+    def add(sm):
+        key = os.path.realpath(sm)
+        if key in seen:
+            return
+        seen.add(key)
+        (loaded if _within(sm, root) else refused).append(sm)
+
+    for sm in sorted(glob.glob(os.path.join(glob.escape(root), "skills", "*", "SKILL.md"))):
+        add(sm)
+    if "skills" in manifest:
+        named = manifest["skills"]
+        for v in (named if isinstance(named, list) else [named]):
+            if not isinstance(v, str):
+                _note(notes, f"plugin.json skills: {v!r} is a {type(v).__name__}, not a path; not read", cause="target-fault")
+                continue
+            if not v.strip():
+                _note(notes, f"plugin.json skills: {v!r} is an empty path; not read", cause="target-fault")
+                continue
+            folder = os.path.normpath(os.path.join(root, v))
+            if not _within(folder, root):
+                _note(notes, f"plugin.json skills: {v} leaves the plugin's folder; not read", cause="tool-limit")
+                continue
+            if not os.path.isdir(folder):
+                _note(notes, f"plugin.json skills: {v} is not a folder in the plugin; not read", cause="target-fault")
+                continue
+            found = [os.path.join(folder, "SKILL.md")] if os.path.lexists(os.path.join(folder, "SKILL.md")) else []
+            try:
+                subs = sorted(os.listdir(folder))
+            except OSError:
+                subs = []
+            found += [os.path.join(folder, d, "SKILL.md") for d in subs
+                      if os.path.isdir(os.path.join(folder, d)) and os.path.lexists(os.path.join(folder, d, "SKILL.md"))]
+            if not found:
+                _note(notes, f"plugin.json skills: {v} holds no SKILL.md; not read", cause="target-fault")
+            for sm in found:
+                add(sm)
+    elif not os.path.isdir(os.path.join(root, "skills")) and os.path.lexists(os.path.join(root, "SKILL.md")):
+        add(os.path.join(root, "SKILL.md"))
+    return loaded, refused
+
+
+def plugin_skills(root, notes=None, manifest=None):
+    """A Claude Code plugin's skills: the files plugin_skill_files says Claude Code loads. A non-recursive read,
+    rather than inventory_skills' repo-wide walk, deliberately excludes bundled mirrors for other agent ecosystems a
+    multi-platform plugin may ship (.openclaw/skills/, .opencode/command/, .cursor/rules/, etc.): those are invisible
+    to Claude Code and would otherwise double-count and inflate the target's apparent size."""
+    loaded, refused = plugin_skill_files(root, manifest, notes)
+    every = loaded + refused
+    out = []
+    for sm in loaded + refused:
+        folder = os.path.dirname(sm)
+        # the other listed skills inside this one's folder are not its companions: each is listed on its own
+        skip = [os.path.dirname(o) for o in every if o != sm and os.path.dirname(o) != folder
+                and os.path.realpath(os.path.dirname(o)).startswith(os.path.realpath(folder) + os.sep)]
+        it = contained_skill(sm, root, notes, skip, root_only=os.path.realpath(folder) == os.path.realpath(root))
+        if it:
+            out.append(it)
+    return out
 
 
 def inventory_commands_agents(root, notes=None):

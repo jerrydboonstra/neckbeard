@@ -77,7 +77,7 @@ D = "skills/a/SKILL.md"
 
 # 1. a string and a list
 t = dossier(plugin({D: sk("a"), "extra/b/SKILL.md": sk("b")}, {"skills": "./extra"}))
-chk("1. skills is a string: the named folder's skills and skills/ are listed", paths(t) == [D, "extra/b/SKILL.md"], paths(t))
+chk("1. skills is a string: the named folder's skills and skills/ are listed", paths(t) == sorted([D, "extra/b/SKILL.md"]), paths(t))
 t = dossier(plugin({D: sk("a"), "x/b/SKILL.md": sk("b"), "y/c/SKILL.md": sk("c")}, {"skills": ["./x", "./y"]}))
 chk("1. skills is a list: each named folder's skills and skills/ are listed", paths(t) == [D, "x/b/SKILL.md", "y/c/SKILL.md"], paths(t))
 
@@ -115,7 +115,7 @@ with open(os.path.join(out, "z", "SKILL.md"), "w") as f:
     f.write(sk("secret"))
 os.symlink(out, os.path.join(root, "linkout"))
 t = dossier(root)
-chk("6. a good path in the same list is still read, nothing outside is", paths(t) == [D, "good/g/SKILL.md"], paths(t))
+chk("6. a good path in the same list is still read, nothing outside is", paths(t) == sorted([D, "good/g/SKILL.md"]), paths(t))
 n = notes(t)
 for what in ("7", "./missing", "./empty", "../x", "./linkout"):
     chk(f"6. a read note names {what}", any(what in x for x in note_list(t)), n)
@@ -139,6 +139,31 @@ with open(os.path.join(d, "pack", "s", "SKILL.md"), "w") as f:
     f.write(sk("s"))
 t = dossier(os.path.join(d, "pack"))
 chk("8. a target with no plugin.json has no fixed line", LINE not in report(t), "")
+
+# 9. a SKILL.md that links out of the plugin, inside another listed skill's folder: one refused entry, and not a companion
+outd = tempfile.mkdtemp(prefix="skill-paths-out2-")
+TEMPS.append(outd)
+with open(os.path.join(outd, "SKILL.md"), "w") as f:
+    f.write(sk("secret"))
+root = plugin({"x/SKILL.md": sk("outer"), "x/in/note.md": "n\n"}, {"skills": "./x"})
+os.symlink(os.path.join(outd, "SKILL.md"), os.path.join(root, "x", "in", "SKILL.md"))
+t = dossier(root)
+refused = [s for s in t["skills"] if s.get("refused")]
+chk("9. a linked-out SKILL.md is one refused entry", len(refused) == 1 and not any("secret" in (s.get("text") or "") for s in t["skills"]), [s["path"] for s in t["skills"]])
+outer = [s for s in t["skills"] if not s.get("refused")]
+comp = [c["path"] for c in (outer[0].get("companion_files") or [])] if outer else ["missing"]
+chk("9. it is not one of the outer skill's companions", not any(c.endswith(os.path.join("in", "SKILL.md")) for c in comp), comp)
+
+# 10. two links inside the plugin to one SKILL.md: listed once
+root = plugin({"real/SKILL.md": sk("real")}, {"skills": ["./real", "./alias"]})
+os.symlink(os.path.join(root, "real"), os.path.join(root, "alias"))
+t = dossier(root)
+chk("10. two paths to one skill list it once", len([s for s in t["skills"] if not s.get("refused")]) == 1, [s["path"] for s in t["skills"]])
+
+# 11. a plugin whose skills section fails still prints the fixed line
+t = dossier(plugin({D: sk("a")}))
+t["read_status"]["skills"] = {"state": "failed", "notes": ["forced"]}
+chk("11. a failed skills section still prints the fixed line once", report(t).count(LINE) == 1, "")
 
 for d in TEMPS:
     shutil.rmtree(d, ignore_errors=True)

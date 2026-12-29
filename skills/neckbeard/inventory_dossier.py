@@ -176,12 +176,12 @@ def inventory_target(path, plugin_name=None, _read_root=False):
             **({"manifest_refused": manifest_refused} if manifest_refused else {}),
             "_read_notes": notes,
         }
-    skills = plugin_skills(path, notes["skills"])
     plugin_json = read_json(plugin_json_path)
     if not isinstance(plugin_json, dict):
         why = "is not valid JSON" if plugin_json is None else f"is a {type(plugin_json).__name__}, expected an object"
         _note(notes["plugin_json"], f"{os.path.relpath(plugin_json_path, path)}: {why}", "failed", cause="target-fault")
         plugin_json = {}
+    skills = plugin_skills(path, notes["skills"], plugin_json)
     return {
         "kind": "plugin",
         "path": path,

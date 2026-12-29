@@ -344,6 +344,7 @@ def block(label, section, entries, root, tail=(), cap=None):
     return [f"- {label}:"] + [f"  - {e}" for e in entries] + [f"  - {t}" for t in tail]
 
 
+MARKETPLACE_SKILLS_LINE = "Skill folders named only in a marketplace's listing were not checked."
 PERSIST_SHOWN = 10   # persistence candidates printed in full; the rest become one "and N more" line
 NOTES_SHOWN = 5      # a persistence card's "not read" notes printed in full
 
@@ -635,6 +636,9 @@ def render(d, commit):
     }
     lines = {"Injects": [], "Hooks": [], "Claude Code mods": [], "Subagents and commands": [], "State it may leave": [], "Reaches outside the session": [], "Source": []}
     lines["Injects"] += block("Skills", sec("skills"), skills, root)
+    if t.get("is_plugin") is True:
+        # Not a read note: it changes no section's state, mark or count, and it prints even when the skills section is empty or failed.
+        lines["Injects"] += [f"  - {MARKETPLACE_SKILLS_LINE}"]
     lines["Injects"] += block("Rule files", sec("rule_files"), rules, root)
     lines["Injects"] += block("Hook-injected text", hsec, injected, root, tail=built_note)
     lines["Hooks"] += block("Hooks", sec("hooks"), events, root, tail=[reach_line])
