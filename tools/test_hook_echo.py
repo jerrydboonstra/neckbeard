@@ -527,7 +527,7 @@ if shutil.which("dash"):
     for _cmd, _want in FIXED_PRINTF:
         check(f"PF2. {_cmd!r}: dash prints {_want!r}", _real(_cmd, "dash") == _want, repr(_real(_cmd, "dash")))
 else:
-    check("PF2. dash is not installed here: the dash rows were not run", True)
+    print("test_hook_echo: dash is not installed here, so the dash rows were skipped")
 
 # These stay as they are today (the exact trace the base gave).
 _E = "\u2026"
@@ -551,18 +551,18 @@ for _cmd, _want in PRINTF_AS_TODAY:
 check("PF4. a printf that stops the trace today still stops: an argument with \\u", _pf("printf '%s\\n' 'C:\\users'")[0] == "stop", repr(_pf("printf '%s\\n' 'C:\\users'")))
 
 # A long output is never built: past 20000 characters the printf is shown as today.
-_under = _pf("printf '%s\\n' '" + "x" * 19997 + "'")
-check("PF5. a printf whose output is 20000 characters is shown in full", _under == (["x" * 19997], False), repr(_under)[:200])
+_under = _pf("printf '%s\\n' '" + "x" * 19999 + "'")
+check("PF5. a printf whose output is exactly 20000 characters is shown in full", _under == (["x" * 19999], False), repr(_under)[:200])
 _t0 = time.monotonic()
-_over = _pf("printf '%s\\n' '" + "x" * 19998 + "'")
-check("PF5. one character past 20000 is shown as today, with an ellipsis", _over == ([_E], False), repr(_over)[:200])
-_many = "printf '%s\\n' " + " ".join(["a"] * 6000)
-_t1 = time.monotonic()
-_g = _pf(_many)
-check("PF5. a format that repeats past 20000 characters is shown as today, and quickly", _g == ([_E], True) and time.monotonic() - _t1 < 30, repr(_g)[:200])
-check("PF5. the too-long single argument is also handled quickly", time.monotonic() - _t0 < 60, "")
+_over = _pf("printf '%s\\n' '" + "x" * 20000 + "'")
+check("PF5. an output of 20001 characters is shown as today, with an ellipsis", _over == ([_E], False), repr(_over)[:200])
+_g = _pf("printf '%s\\n' " + " ".join(["a"] * 10000))
+check("PF5. 10000 arguments, an output of exactly 20000 characters, are shown in full", _g[1] is False and len(_g[0]) == 10000 and set(_g[0]) == {"a"}, repr(_g)[:200])
+_g = _pf("printf '%s\\n' " + " ".join(["a"] * 10001))
+check("PF5. 10001 arguments, an output of 20002 characters, are shown as today", _g == ([_E], True), repr(_g)[:200])
+check("PF5. the over-long rows finish quickly", time.monotonic() - _t0 < 60, repr(time.monotonic() - _t0))
 _g = _pf("printf '%s\\n' " + " ".join(["a"] * 4000))
-check("PF5. 4000 short arguments (12000 characters) are shown in full", _g[1] is False and len(_g[0]) == 4000 and set(_g[0]) == {"a"}, repr(_g)[:200])
+check("PF5. 4000 short arguments are shown in full", _g[1] is False and len(_g[0]) == 4000 and set(_g[0]) == {"a"}, repr(_g)[:200])
 
 print(f"test_hook_echo: {'all passed' if not failures else str(len(failures)) + ' failed'}")
 sys.exit(1 if failures else 0)
