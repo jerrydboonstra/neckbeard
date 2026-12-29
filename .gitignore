@@ -51,7 +51,7 @@ __pycache__/
 # Evaluations quote the rules they compared against, for the same reason.
 evaluations/
 
-# Full-size logo sources (about 2 MB each). The README uses assets/logo.webp.
+# Full-size logo sources (about 2 MB each). The README links to the hosted logo.
 assets/source/
 
 # This machine's release and deploy setup (see the Makefile).
