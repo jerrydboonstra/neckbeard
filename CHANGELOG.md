@@ -4,6 +4,28 @@
 
 What each round cost the tool is written up in `CASE-STUDIES.md`. This file is the short version.
 
+## 2.1.1 (2027-01-01)
+
+### Security
+- **`tools/vet` no longer loads Python files from the folder you start it in.** Started inside a plugin's folder, an older version could run files that the plugin ships. Until you update, start it from another folder and give it the plugin's path.
+- **A report links to the plugin's repo only when the address is a plain GitHub repo address.** For any other address it gives the name with no link.
+
+### Report
+- **Source links open when the plugin sits in a subfolder of its repo,** and the title names the plugin, not the repo (#3). When you vet a repo whose plugin folder is a git repo of its own, the plugin's quotes carry no links.
+- **A report covers the skills a plugin's manifest names, and a `SKILL.md` at the plugin's root.** It also says that skill folders named only in a marketplace's listing aren't checked.
+
+### Your rules
+- **Only the skills an enabled plugin really loads count as your rules.** Its samples and test files used to count too (#4).
+- **neckbeard finds your project from a subfolder of a git worktree,** and ignores a stray `.git` folder.
+
+### Hooks
+- **A shell hook that the shell itself would refuse is reported as one.** A missing command, a stray keyword or an empty block used to read as "read in full".
+- **Lines joined by a backslash are read as the shell reads them.** Some printed text used to be missed.
+- **A hook's `printf` shows its text when all of it is fixed,** instead of "…".
+
+### README
+- **The logo loads from the author's site,** since GitHub's raw file server sometimes refused it.
+
 ## 2.1.0 (2026-12-27)
 
 ### Report
