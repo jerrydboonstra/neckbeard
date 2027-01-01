@@ -195,7 +195,10 @@ t = dossier(root)
 chk("4. a subfolder that is a link out of the plugin is one gap and not walked", notes_of(t, "commands") and not any("etc" in p for p in paths(t, "commands")), (notes_of(t, "commands"), paths(t, "commands")))
 root = plugin({"real/b.md": md()}, None, {"commands/inside": "../real"})
 t = dossier(root)
-chk("4. a subfolder that is a link to a folder inside the plugin is followed once", paths(t, "commands") == ["real/b.md"] or paths(t, "commands") == ["commands/inside/b.md"], paths(t, "commands"))
+chk("4. a subfolder that is a link, even one leading inside the plugin, is a gap and is not followed", notes_of(t, "commands") and not any("b.md" in p for p in paths(t, "commands")), (notes_of(t, "commands"), paths(t, "commands")))
+root = plugin({"real/b.md": md()}, {"commands": "./linked"}, {"linked": "real"})
+t = dossier(root)
+chk("4. a folder the commands key names may itself be a link that stays inside", any(p.endswith("b.md") for p in paths(t, "commands")) and not notes_of(t, "commands"), (notes_of(t, "commands"), paths(t, "commands")))
 root = plugin({"store/c.md": md()}, None, {"commands": "store"})
 t = dossier(root)
 chk("4. a default commands/ folder that is a link leading inside is followed", len(paths(t, "commands")) == 1 and not notes_of(t, "commands"), (paths(t, "commands"), notes_of(t, "commands")))
@@ -223,6 +226,45 @@ t, rep = dossier(root), report(root)
 chk("5. an ordinary plugin: no commands_info, no read notes, Live surface, Cost and Read completeness green",
     not t.get("commands_info") and not notes_of(t, "commands") and not notes_of(t, "agents") and row(rep, "Live surface")[0] == GREEN
     and row(rep, "Cost")[0] == GREEN and row(rep, "Read completeness")[0] == GREEN, (t.get("commands_info"), row(rep, "Live surface"), row(rep, "Cost")))
+
+# 6. the reviewer's points
+t = dossier(plugin({"commands/a.md": md(), "commands/s/b.md": md(), "commands/t.toml": 'prompt = "p"\n', "x/u.toml": 'prompt = "p"\n', "x/v.md": md()}, {"commands": "./"}))
+chk("6.1 commands './' walks the whole plugin: the default folder is read through it, with no 'not loaded' line, and .toml counts only at the top of commands/",
+    "commands/a.md" in paths(t, "commands") and "commands/s/b.md" in paths(t, "commands") and "x/v.md" in paths(t, "commands") and "commands/t.toml" in paths(t, "commands")
+    and "x/u.toml" not in paths(t, "commands") and not [i for i in t.get("commands_info") or [] if "not loaded" in i.get("text", "")], (paths(t, "commands"), t.get("commands_info")))
+t = dossier(plugin({"commands/x.md/inner.md": md()}))
+chk("6.2 a folder named x.md keeps today's note, and the files inside it are read", paths(t, "commands") == ["commands/x.md/inner.md"] and notes_of(t, "commands"), (paths(t, "commands"), notes_of(t, "commands")))
+root = plugin({"commands/a.md": md(), "commands/locked/b.md": md()})
+os.chmod(os.path.join(root, "commands", "locked"), 0)
+t = dossier(root)
+os.chmod(os.path.join(root, "commands", "locked"), 0o755)
+chk("6.3 a subfolder that cannot be listed is named, and sets the command gap", notes_of(t, "commands") and gaps_of(t), (notes_of(t, "commands"), gaps_of(t)))
+t = dossier(plugin({}, {"commands": {"a": {"content": "x" * 250000}}}))
+it = [i for i in t.get("commands") or []]
+chk("6.4 inline content gets the file size limit, and a cut is marked as for a file", len(it) == 1 and len(it[0].get("text") or "") <= 200000 and it[0].get("truncated"), [(len(i.get("text") or ""), i.get("truncated")) for i in it])
+t = dossier(plugin({}, {"commands": {"a": {"content": "x", "allowedTools": ["Read, Bash(*)"]}}}))
+chk("6.5 allowedTools strings are split as a list in a file is: 'Read, Bash(*)' is two tools", sorted(v for f, vs in tools_of(t) for v in vs) == ["Bash(*)", "Read"], tools_of(t))
+t = dossier(plugin({}, {"commands": {"a": {"content": "x", "allowedTools": []}}}))
+chk("6.5 an empty allowedTools list names nothing and is no gap", notes_of(t, "commands") == [] and tools_of(t) == [], (notes_of(t, "commands"), tools_of(t)))
+t = dossier(plugin({"x/a.md": md()}, {"commands": {"a": {"source": "./x/a.md", "description": "d\u200be"}}}))
+chk("6.6 an entry with a source and hidden text in its description is named by plugin.json and the command's name, not by the file",
+    [p["file"] for p in (t.get("hidden_text") or {}).get("places", [])] and all("a" in p["file"] and "plugin.json" in p["file"] for p in t["hidden_text"]["places"]), t.get("hidden_text"))
+t = dossier(plugin({}, {"commands": {"a": {"content": "c\u200b", "description": "d\u200b", "argumentHint": "h\u200b"}}}))
+chk("6.6 content, description and argumentHint of one entry are three texts: all three are counted", (t.get("hidden_text") or {}).get("total") == 3, t.get("hidden_text"))
+nasty = "a\nb|c`d"
+root = plugin({}, {"commands": {nasty: {"content": "!`echo z`"}}})
+t, rep = dossier(root), report(root)
+chk("6.7 an inline command whose name holds a newline, a | and a backtick: the report's table still has its rows, and the name is escaped", "VET FAILED" not in rep and row(rep, "Live surface")[0] != "" and "a\nb" not in rep, rep[:300])
+chk("6.7 its label in skill_run is not a path a real file can have", all(not os.path.exists(os.path.join(root, c["file"])) for c in (t.get("skill_run") or {}).get("commands", [])) and (t.get("skill_run") or {}).get("commands"), (t.get("skill_run") or {}).get("commands"))
+for label, m in (("a list entry that is not a string", {"commands": [7, None]}), ("an empty path in a list", {"commands": [""]}), ("a map entry that is not a map", {"commands": {"a": 5}}),
+                 ("a map entry that is a list", {"commands": {"a": ["x"]}}), ("agents: an empty path", {"agents": [""]}), ("agents: a map", {"agents": {"a": "./x"}}),
+                 ("a commands key that is a number", {"commands": 5}), ("a commands key that is true", {"commands": True})):
+    t = dossier(plugin({"x/a.md": md()}, m))
+    sec = "agents" if "agents" in m else "commands"
+    chk(f"6.8 {label}: a gap, not a crash", "_error" not in t and notes_of(t, sec), (t.get("_error"), notes_of(t, sec)))
+t = dossier(plugin({"skills/s/SKILL.md": "---\nname: s\ndescription: d\nallowed-tools: Read\n---\nbody\n"}, {"commands": {"s": {"source": "./skills/s/SKILL.md", "allowedTools": ["Write"]}}}))
+vals = sorted(v for f, vs in tools_of(t) for v in vs)
+chk("6.9 a file the key names that is also a listed SKILL.md: its map allowedTools is judged, and the skill is read once", "Write" in vals and [i.get("source") or i.get("path") for i in t.get("skills") or []].count("skills/s/SKILL.md") <= 1, (vals, [i.get("path") for i in t.get("skills") or []]))
 
 print(f"\n{len(failures)} failed" if failures else "\nall passed")
 sys.exit(1 if failures else 0)

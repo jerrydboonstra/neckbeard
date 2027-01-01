@@ -104,6 +104,7 @@ tools/test_hook_types.py test_hook_types
 tools/test_hidden_text.py test_hidden_text
 tools/test_skill_hooks.py test_skill_hooks
 tools/test_skill_run.py test_skill_run
+tools/test_command_agent_paths.py test_command_agent_paths
 tools/test_mod_inventory.py test_mod_inventory
 tools/fixtures/read-status/** test_read_status test_hook_echo test_hook_inline_require test_mod_inventory
 tools/test_test_parallel.py test_test_parallel
