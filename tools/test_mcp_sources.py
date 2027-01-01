@@ -249,6 +249,14 @@ for label, cause in (("not JSON", "target-fault"), ("not an object", "target-fau
           unread(label), (["d"], "partial", [cause], True))
 check("7. a first manifest outside the plugin beside a readable second one: partly read",
       unread("outside the plugin", second=True), (["d"], "partial", ["tool-limit"], True))
+t = plugin(None, {"mcpServers": {"d": cmd("d.js")}})
+(t / ".claude-plugin" / "plugin.json").unlink()
+(t / ".claude-plugin" / "plugin.json").symlink_to(far)
+(t / "plugin.json").write_text(json.dumps({"name": "s", "mcpServers": {"d": cmd("x.js")}}))
+d = run(t)
+st = (d.get("target") or {}).get("read_status", {}).get("mcp_servers") or {}
+check("7. an outside manifest is said even when the second one replaces every .mcp.json server",
+      (st.get("state"), st.get("causes"), starts(d, "plugin.json")), ("partial", ["tool-limit"], True))
 for label in ("a dangling link", "a folder"):
     check(f"7. {label} before a readable second manifest: read in full, as before",
           unread(label, second=True), (["d"], "read", [], False))
