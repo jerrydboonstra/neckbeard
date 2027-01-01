@@ -201,6 +201,8 @@ for name, line, want in (
         ("a shell script: a neighbour by $here", 'python3 "$here/vet-stability" "${reports[@]}"; rc=$?', [1]),
         ("a shell script: a neighbour with the flags", 'python3 -E -s "$here/vet-stability" "${reports[@]}"; rc=$?', []),
         ("a shell script: a prefix variable", 'CLAUDE_CONFIG_DIR=$r python3 "$nb/skills/neckbeard/inventory.py"', [1]),
+        ("a shell script: a helper found only by its variable", 'python3 "$here/other-helper" "$@"', [1]),
+        ("a shell script: that helper with the flags", 'python3 -E -s "$here/other-helper" "$@"', []),
         ("a shell script: a check that python3 exists", 'command -v python3 >/dev/null || die "no python3 on PATH"', []),
         ("a shell script: python3 -I reading stdin", "python3 -I - <<'EOF'", []),
     ):
