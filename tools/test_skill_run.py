@@ -385,6 +385,18 @@ for label, files in (("U+FEFF after the opening fence", {"skills/s/SKILL.md": "-
     chk(f"6i. {label}: a gap, never none, and Live not green",
         ("skills/s/SKILL.md", "allowed-tools-unreadable") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), tools_of(t), live))
 
+for label, fm in (("a list item under a folded value", "allowed-tools: >\n  Read\n- Bash(*)\n"),):
+    t, rep, live = run(skill("x", fm))
+    chk(f"6i. {label}: a gap, never none, and Live not green", ("skills/s/SKILL.md", "allowed-tools-unreadable") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), tools_of(t), live))
+for header in (">2", "|-"):
+    t, rep, live = run(skill("x", f"allowed-tools: {header}\n  Bash(*)\n"))
+    chk(f"6i. a block value opened with {header} is read: orange", live[0] == ORANGE, (gaps_of(t), tools_of(t), live))
+
+for label, files in (("an indented --- as the closing line", raw("name: s\ndescription: d\n  ---\nallowed-tools: Bash(*)")),
+                     ("a comment after the opening ---", {"skills/s/SKILL.md": "--- # c\nname: s\nallowed-tools: Bash(*)\n---\nx\n"})):
+    t, rep, live = run(files)
+    chk(f"6i. {label}: a gap, never none, and Live not green", ("skills/s/SKILL.md", "allowed-tools-unreadable") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), tools_of(t), live))
+
 # the guard: ordinary frontmatter (the examples of code.claude.com/docs/en/skills, and this repo's own skills) gives no gap
 ORDINARY = (
     "description: Summarizes uncommitted changes and flags anything risky. Use when the user asks what changed, wants a commit message, or asks to review their diff.",
