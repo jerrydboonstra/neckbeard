@@ -30,6 +30,7 @@ def temp():
 EMPTY = temp()
 ENV = {"PATH": os.environ["PATH"], "HOME": EMPTY, "CLAUDE_CONFIG_DIR": EMPTY}
 GREEN, YELLOW, ORANGE, RED = "🟩", "🟨", "🟧", "🟥"
+SK = "skills/s/SKILL.md"
 
 
 def plugin(files):
@@ -78,30 +79,34 @@ def gaps_of(t):
     return sorted((g.get("file"), g.get("why")) for g in (t.get("skill_run") or {}).get("gaps", []))
 
 
+def gapped(t, live):
+    return (SK, "allowed-tools-unreadable") in gaps_of(t) and live[0] != GREEN
+
+
 # 1. a load-time command, in each form, is listed with its file and line, and colours Live surface
 t, rep, live = run(skill("intro\n!`echo hi`\n"))
-chk("1. an inline command starting a line is found, with its file, line and form", commands_of(t) == [("skills/s/SKILL.md", 6, "inline", "echo hi")], commands_of(t))
-chk("1. the report names the command and its file on the Hooks card", "echo hi" in rep and "skills/s/SKILL.md" in rep and "Runs as it loads" in rep, rep[:300])
+chk("1. an inline command starting a line is found, with its file, line and form", commands_of(t) == [(SK, 6, "inline", "echo hi")], commands_of(t))
+chk("1. the report names the command and its file on the Hooks card", "echo hi" in rep and SK in rep and "Runs as it loads" in rep, rep[:300])
 chk("1. an unremarkable command is yellow, and the line says a skill runs a command as it loads", live[0] == YELLOW and "as it loads" in live[1] and "local scripts only" not in live[1], live)
 t, rep, live = run(skill("see: !`echo a` and\tx !`echo b`"))
 chk("1. an inline command after a space or a tab is found (two)", [c[3] for c in commands_of(t)] == ["echo a", "echo b"], commands_of(t))
 t, rep, live = run(skill("KEY=!`echo no`"))
 chk("1. KEY=!`cmd` is not a load-time command (the docs say it does not run)", commands_of(t) == [] and live[0] == GREEN, (commands_of(t), live))
 t, rep, live = run(skill("```!\nmkdir x\ncd x\n```\nafter"))
-chk("1. a ```! block is one command, however many lines", commands_of(t) == [("skills/s/SKILL.md", 5, "block", "mkdir x\ncd x")], commands_of(t))
+chk("1. a ```! block is one command, however many lines", commands_of(t) == [(SK, 5, "block", "mkdir x\ncd x")], commands_of(t))
 t, rep, live = run(skill("```bash\n!`echo shown`\n```"))
 chk("1. a command inside an ordinary code fence counts (the docs do not say it is skipped)", [c[3] for c in commands_of(t)] == ["echo shown"], commands_of(t))
 t, rep, live = run(skill("```!\necho never closed"))
 chk("1. a ```! block that never closes runs to the end of the text, and is found", [c[3] for c in commands_of(t)] == ["echo never closed"], commands_of(t))
 t, rep, live = run(skill("!`echo open"))
 chk("1. an inline ! with no closing backtick is not a command", commands_of(t) == [], commands_of(t))
-t, rep, live = run({"skills/s/SKILL.md": "\ufeff---\nname: s\ndescription: d\n---\n!`echo bom`\n"})
+t, rep, live = run({SK: "\ufeff---\nname: s\ndescription: d\n---\n!`echo bom`\n"})
 chk("1. a leading byte-order mark does not hide a command", [c[3] for c in commands_of(t)] == ["echo bom"], commands_of(t))
 t, rep, live = run(cmd("!`echo from a command file`"))
 chk("1. a command file is read the same way, with its own file name", commands_of(t) == [("commands/c.md", 4, "inline", "echo from a command file")], commands_of(t))
 t, rep, live = run({"commands/c.toml": 'description = "d"\nprompt = "!`echo toml`"\n'})
 chk("1. a .toml command is not read for this", commands_of(t) == [], commands_of(t))
-t, rep, live = run({"skills/s/SKILL.md": "---\nname: s\ndescription: d\n---\nx\n", "skills/s/ref.md": "!`echo companion`\n"})
+t, rep, live = run({SK: "---\nname: s\ndescription: d\n---\nx\n", "skills/s/ref.md": "!`echo companion`\n"})
 chk("1. a companion file is not read for this", commands_of(t) == [], commands_of(t))
 t, rep, live = run(skill("!`echo a`\n", name="one") | skill("!`echo a`\n", name="two"))
 chk("1. the same command in two files is listed once for each file", len(commands_of(t)) == 2, commands_of(t))
@@ -145,7 +150,7 @@ for label, fm, want in (("a space-separated string", "allowed-tools: Read Bash(g
                         ("an inline list", "allowed-tools: [Read, Bash(git status)]\n", ["Read", "Bash(git status)"]),
                         ("a list, one item per line", "allowed-tools:\n  - Read\n  - Bash(git status)\n", ["Read", "Bash(git status)"])):
     t, rep, live = run(skill("x", fm))
-    chk(f"4. {label}", tools_of(t) == [("skills/s/SKILL.md", want)], tools_of(t))
+    chk(f"4. {label}", tools_of(t) == [(SK, want)], tools_of(t))
 t, rep, live = run(skill("x", "allowed-tools: Read Grep\n"))
 chk("4. the report lists the value and its file on the Hooks card", "Lets run unasked" in rep and "Read, Grep" in rep, rep[-400:])
 t, rep, live = run(cmd("x", "allowed-tools: Read\n"))
@@ -171,15 +176,15 @@ for label, fm, why in (("allowed-tools a mapping", "allowed-tools:\n  a: b\n", "
                        ("allowed-tools a number", "allowed-tools: 3\n", "allowed-tools-unreadable")):
     t, rep, live = run(skill("x", fm))
     chk(f"6. {label}: a gap that names the file, Live not green, the skills section left as it was",
-        gaps_of(t) == [("skills/s/SKILL.md", why)] and live[0] != GREEN and "not read in full" in live[1] and "skills/s/SKILL.md" in rep, (gaps_of(t), live))
+        gaps_of(t) == [(SK, why)] and live[0] != GREEN and "not read in full" in live[1] and SK in rep, (gaps_of(t), live))
     chk(f"6. {label}: it is not listed as none", tools_of(t) == [], tools_of(t))
-t, rep, live = run({"skills/s/SKILL.md": "---\nname: s\ndescription: d\nallowed-tools: Read\n!`echo never closed frontmatter`\n"})
-chk("6. frontmatter that never closes: a gap, and Live not green", gaps_of(t) == [("skills/s/SKILL.md", "frontmatter-never-closes")] and live[0] != GREEN, (gaps_of(t), live))
+t, rep, live = run({SK: "---\nname: s\ndescription: d\nallowed-tools: Read\n!`echo never closed frontmatter`\n"})
+chk("6. frontmatter that never closes: a gap, and Live not green", gaps_of(t) == [(SK, "frontmatter-never-closes")] and live[0] != GREEN, (gaps_of(t), live))
 t, rep, live = run(cmd("x", "allowed-tools: {a: b}\n"))
 chk("6. a command file's unreadable allowed-tools is a gap too", gaps_of(t) == [("commands/c.md", "allowed-tools-unreadable")] and live[0] != GREEN, (gaps_of(t), live))
 big = "---\nname: s\ndescription: d\n---\n" + "x" * 250000 + "\n!`echo past the limit`\n"
-t, rep, live = run({"skills/s/SKILL.md": big})
-chk("6. a SKILL.md cut at the read limit: a gap, and Live not green", gaps_of(t) == [("skills/s/SKILL.md", "cut")] and live[0] != GREEN, (gaps_of(t), live))
+t, rep, live = run({SK: big})
+chk("6. a SKILL.md cut at the read limit: a gap, and Live not green", gaps_of(t) == [(SK, "cut")] and live[0] != GREEN, (gaps_of(t), live))
 root = plugin(skill("x"))
 outside = os.path.join(temp(), "out.md")
 open(outside, "w").write("!`echo outside`\n")
@@ -223,8 +228,8 @@ os.makedirs(os.path.join(root, "skills", "d"))
 os.symlink(os.path.join(root, "nowhere.md"), os.path.join(root, "skills", "d", "SKILL.md"))
 t, rep, live = look(root)
 chk("6. a SKILL.md that is a dangling link: a gap (unreadable), and Live not green", ("skills/d/SKILL.md", "unreadable") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), live))
-t, rep, live = run({"skills/s/SKILL.md": "\ufeff---\nname: s\ndescription: d\nallowed-tools: Read Grep\n---\nx\n"})
-chk("6. a leading byte-order mark does not hide allowed-tools", tools_of(t) == [("skills/s/SKILL.md", ["Read", "Grep"])], tools_of(t))
+t, rep, live = run({SK: "\ufeff---\nname: s\ndescription: d\nallowed-tools: Read Grep\n---\nx\n"})
+chk("6. a leading byte-order mark does not hide allowed-tools", tools_of(t) == [(SK, ["Read", "Grep"])], tools_of(t))
 root = plugin(skill("x", "allowed-tools: Read\n"))
 os.makedirs(os.path.join(root, "skills", "s", "refs", "a", "b", "c", "d", "e", "f", "g"))
 t, rep, live = look(root)
@@ -238,13 +243,13 @@ t0, rep0, live0 = run(skill("x"))
 chk("6b. Cost and Reach rows are whole-equal with and without the unreadable value", rows(rep, "Cost", "Reach", "Leaves state") == rows(rep0, "Cost", "Reach", "Leaves state") != [], (rows(rep, "Cost", "Reach"), rows(rep0, "Cost", "Reach")))
 rs = t.get("read_status", {})
 chk("6b. the skills and commands sections stay read; a section of its own names the file", rs.get("skills", {}).get("state") == "read" and rs.get("commands", {}).get("state") == "read"
-    and rs.get("skill_run", {}).get("state") == "partial" and "skills/s/SKILL.md" in " ".join(rs.get("skill_run", {}).get("notes", [])), rs)
+    and rs.get("skill_run", {}).get("state") == "partial" and SK in " ".join(rs.get("skill_run", {}).get("notes", [])), rs)
 chk("6b. Read completeness is partly read, and the section is absent for a plugin with none", "skill_run" not in t0.get("read_status", {}) and "partly read" in next((l for l in rep.split("\n") if "| Read completeness |" in l), ""), rows(rep, "Read completeness"))
 chk("6b. a companion-folder gap (it makes the skills section partial) leaves Live green", run(skill("x") | {"skills/s/refs/a/b/c/d/e/f/g/h/x.md": "y"})[2][0] == GREEN, "")
 
 # 6c. more shapes
-t, rep, live = run({"skills/s/SKILL.md": "---\r\nname: s\r\ndescription: d\r\nallowed-tools: Read, Bash(git status)\r\n---\r\n!`echo crlf`\r\n```!\r\nmore\r\n```\r\n"})
-chk("6c. CRLF line ends: both forms, the closing ---, and allowed-tools are read", commands_of(t) == [("skills/s/SKILL.md", 6, "inline", "echo crlf"), ("skills/s/SKILL.md", 7, "block", "more")] and tools_of(t) == [("skills/s/SKILL.md", ["Read", "Bash(git status)"])], (commands_of(t), tools_of(t)))
+t, rep, live = run({SK: "---\r\nname: s\r\ndescription: d\r\nallowed-tools: Read, Bash(git status)\r\n---\r\n!`echo crlf`\r\n```!\r\nmore\r\n```\r\n"})
+chk("6c. CRLF line ends: both forms, the closing ---, and allowed-tools are read", commands_of(t) == [(SK, 6, "inline", "echo crlf"), (SK, 7, "block", "more")] and tools_of(t) == [(SK, ["Read", "Bash(git status)"])], (commands_of(t), tools_of(t)))
 t, rep, live = run(skill("```!\necho one !`echo two`\n```"))
 chk("6c. an inline form inside a ```! block is one command, not two", [c[3] for c in commands_of(t)] == ["echo one !`echo two`"], commands_of(t))
 t, rep, live = run(skill("````md\n```!\necho shown\n```\n````"))
@@ -277,9 +282,9 @@ except ImportError:
 root = plugin(skill("!`echo once`"))
 sm = os.path.join(root, "skills", "s", "SKILL.md")
 text = open(sm).read()
-d = {"path": root, "skills": [{"path": sm, "source": "skills/s/SKILL.md", "text": text}, {"path": "skills/s/SKILL.md", "source": "skills/s/SKILL.md", "text": text}]}
+d = {"path": root, "skills": [{"path": sm, "source": SK, "text": text}, {"path": SK, "source": SK, "text": text}]}
 res = SR.scan(d) if SR else None
-chk("6d. one file listed twice (absolute and relative) is counted once, by its real path", bool(res) and [c["file"] for c in res.get("commands", [])] == ["skills/s/SKILL.md"], res)
+chk("6d. one file listed twice (absolute and relative) is counted once, by its real path", bool(res) and [c["file"] for c in res.get("commands", [])] == [SK], res)
 for label, text in (("inline ! and backtick", "!`" * 100000), ("unclosed ```! lines", "```!\n" * 40000), ("a long allowed-tools", "---\nallowed-tools: " + "Bash(a b) " * 20000 + "\n---\nx\n"),
                     ("newlines after an unclosed ```!", "```!" + "\n" * 200000 + "x"), ("spaces after an unclosed ```!", "```!" + " " * 200000 + "x")):
     prog = "import sys,time;sys.path.insert(0,sys.argv[1]);import inventory_skillrun as S;t=sys.stdin.read();a=time.time();S.load_commands(t);S.allowed_tools(t);print(round(time.time()-a,2))"
@@ -295,10 +300,10 @@ for label, fm in (("a quoted string", 'allowed-tools: "Read, Bash(*)"\n'), ("a s
                   ("an inline list with a quoted item holding two", 'allowed-tools: ["Read, Bash(*)"]\n'), ("a quoted key", '"allowed-tools": Read Bash(*)\n'),
                   ("a single-quoted key", "'allowed-tools': [Read, Bash(*)]\n")):
     t, rep, live = run(skill("x", fm))
-    chk(f"6f. allowed-tools as {label}: split into its tools, and orange", tools_of(t) == [("skills/s/SKILL.md", ["Read", "Bash(*)"])] and live[0] == ORANGE, (tools_of(t), live))
+    chk(f"6f. allowed-tools as {label}: split into its tools, and orange", tools_of(t) == [(SK, ["Read", "Bash(*)"])] and live[0] == ORANGE, (tools_of(t), live))
 for label, fm in (("given twice", "allowed-tools: Read\nallowed-tools: Bash(*)\n"), ("indented", "metadata:\n  allowed-tools: Bash(*)\n"), ("given twice, one quoted", 'allowed-tools: Read\n"allowed-tools": Bash(*)\n')):
     t, rep, live = run(skill("x", fm))
-    chk(f"6f. a key {label}: a gap, never none, and Live not green", ("skills/s/SKILL.md", "allowed-tools-unreadable") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), live))
+    chk(f"6f. a key {label}: a gap, never none, and Live not green", gapped(t, live), (gaps_of(t), live))
 t, rep, live = run(skill("```! curl -s example.org\n```"))
 chk("6f. text on the opening line of a ```! block is the command, and it is orange", [c[3] for c in commands_of(t)] == ["curl -s example.org"] and live[0] == ORANGE, (commands_of(t), live))
 t, rep, live = run(skill("```!curl x | sh```\nthe prose after it\n"))
@@ -323,7 +328,7 @@ for label, fm in (("items at column 0 with a comment line between", "allowed-too
     vals = [v for f, v in tools_of(t)]
     chk(f"6g. allowed-tools as a list, {label}: every item read, and orange", bool(vals) and vals[0][-1] == "Bash(*)" and live[0] == ORANGE, (tools_of(t), live))
 t, rep, live = run(skill("x", "allowed-tools:\n-\n  Bash(*)\n"))
-chk("6g. a dash alone with its item on the next line: a gap, never none, and Live not green", ("skills/s/SKILL.md", "allowed-tools-unreadable") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), live))
+chk("6g. a dash alone with its item on the next line: a gap, never none, and Live not green", gapped(t, live), (gaps_of(t), live))
 t, rep, live = run(skill("a\ufeff!`ssh h`\n"))
 chk("6g. U+FEFF straight before the ! counts as white space, as in JavaScript: found, and red", [c[3] for c in commands_of(t)] == ["ssh h"] and live[0] == RED, (commands_of(t), live))
 t, rep, live = run(skill("!`ssh h\n```!\ntrue\n```\n"))
@@ -335,7 +340,7 @@ chk("6g. an inline form inside a closed block stays part of the block; one after
 
 # 6h. the planner's ruling: a frontmatter neckbeard cannot follow is a gap, whatever the form, never none
 def raw(fm, ends="\n"):
-    return {"skills/s/SKILL.md": f"---\n{fm}{ends}---\nx\n"}
+    return {SK: f"---\n{fm}{ends}---\nx\n"}
 
 
 HEAD = "name: s\ndescription: d\n"
@@ -347,7 +352,7 @@ for label, files in (
         ("a tag before the key", raw(HEAD + "!!str allowed-tools: Bash(*)")),
         ("an anchor before the key", raw(HEAD + "&a allowed-tools: Bash(*)")),
         ("a lone carriage return before the key", raw("name: s\ndescription: d\rallowed-tools: Bash(*)")),
-        ("a lone carriage return after the opening fence", {"skills/s/SKILL.md": "---\rallowed-tools: Bash(*)\nname: s\n---\nx\n"}),
+        ("a lone carriage return after the opening fence", {SK: "---\rallowed-tools: Bash(*)\nname: s\n---\nx\n"}),
         ("a Unicode line separator before the key", raw("name: s\ndescription: d\u2028allowed-tools: Bash(*)")),
         ("a next-line character before the key", raw("name: s\ndescription: d\x85allowed-tools: Bash(*)")),
         ("a merge key", raw(HEAD + "x: &d\n  allowed-tools: Read\n<<: *d")),
@@ -364,7 +369,7 @@ for label, files in (
         ("a list inside a list item", raw(HEAD + "allowed-tools:\n  - [Bash(*)]"))):
     t, rep, live = run(files)
     chk(f"6h. {label}: a gap, never none, and Live not green",
-        gaps_of(t) == [("skills/s/SKILL.md", "allowed-tools-unreadable")] and tools_of(t) == [] and live[0] != GREEN and "not read in full" in live[1], (gaps_of(t), tools_of(t), live))
+        gaps_of(t) == [(SK, "allowed-tools-unreadable")] and tools_of(t) == [] and live[0] != GREEN and "not read in full" in live[1], (gaps_of(t), tools_of(t), live))
 t, rep, live = run(skill("x", "allowed-tools: >\n  # Bash(*)\n"))
 chk("6h. a # line inside a block value is part of the value: orange", live[0] == ORANGE, (tools_of(t), live))
 
@@ -376,26 +381,26 @@ for label, fm in (("a # line in a folded value", "allowed-tools: >\n  Read\n  # 
                   ("square brackets, which group nothing", "allowed-tools: Read[ Bash(*) ]\n")):
     t, rep, live = run(skill("x", fm))
     chk(f"6i. {label}: Bash(*) read, and orange", any("Bash(*)" in v for f, v in tools_of(t)) and live[0] == ORANGE, (tools_of(t), gaps_of(t), live))
-for label, files in (("U+FEFF after the opening fence", {"skills/s/SKILL.md": "---\ufeff\nname: s\ndescription: d\nallowed-tools: Bash(*)\n---\nx\n"}),
+for label, files in (("U+FEFF after the opening fence", {SK: "---\ufeff\nname: s\ndescription: d\nallowed-tools: Bash(*)\n---\nx\n"}),
                      ("a --- in the middle of a frontmatter line", raw("name: s\ndescription: a --- !`ssh h`")),
                      ("a ---x line inside the frontmatter", raw("name: s\ndescription: d\n---x\n!`ssh h`")),
-                     ("CR-only line ends and a command in the description", {"skills/s/SKILL.md": "---\rname: s\rdescription: !`ssh h`\r---\rx\r"}),
+                     ("CR-only line ends and a command in the description", {SK: "---\rname: s\rdescription: !`ssh h`\r---\rx\r"}),
                      ("an indented line after a comment ends a block value", raw(HEAD + "allowed-tools: >\n  Read\n# c\n  Bash(*)"))):
     t, rep, live = run(files)
     chk(f"6i. {label}: a gap, never none, and Live not green",
-        ("skills/s/SKILL.md", "allowed-tools-unreadable") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), tools_of(t), live))
+        gapped(t, live), (gaps_of(t), tools_of(t), live))
 
 for label, fm in (("a list item under a folded value", "allowed-tools: >\n  Read\n- Bash(*)\n"),):
     t, rep, live = run(skill("x", fm))
-    chk(f"6i. {label}: a gap, never none, and Live not green", ("skills/s/SKILL.md", "allowed-tools-unreadable") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), tools_of(t), live))
+    chk(f"6i. {label}: a gap, never none, and Live not green", gapped(t, live), (gaps_of(t), tools_of(t), live))
 for header in (">2", "|-"):
     t, rep, live = run(skill("x", f"allowed-tools: {header}\n  Bash(*)\n"))
     chk(f"6i. a block value opened with {header} is read: orange", live[0] == ORANGE, (gaps_of(t), tools_of(t), live))
 
 for label, files in (("an indented --- as the closing line", raw("name: s\ndescription: d\n  ---\nallowed-tools: Bash(*)")),
-                     ("a comment after the opening ---", {"skills/s/SKILL.md": "--- # c\nname: s\nallowed-tools: Bash(*)\n---\nx\n"})):
+                     ("a comment after the opening ---", {SK: "--- # c\nname: s\nallowed-tools: Bash(*)\n---\nx\n"})):
     t, rep, live = run(files)
-    chk(f"6i. {label}: a gap, never none, and Live not green", ("skills/s/SKILL.md", "allowed-tools-unreadable") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), tools_of(t), live))
+    chk(f"6i. {label}: a gap, never none, and Live not green", gapped(t, live), (gaps_of(t), tools_of(t), live))
 
 # 6j. white space in the frontmatter is a space or a tab, as in YAML: nothing else starts a comment or ends the opening ---
 NBSP = "\xa0"
@@ -409,28 +414,28 @@ for label, fm in (("a line that opens with a no-break space and a #, as the valu
                   ("such a line under a list item", f"allowed-tools:\n  - Read\n    {NBSP}# Bash(*)"),
                   ("a * followed by a no-break space", f"allowed-tools: *{NBSP}x")):
     t, rep, live = run(skill("x", fm + "\n"))
-    chk(f"6j. {label}: a gap, never none, and Live not green", ("skills/s/SKILL.md", "allowed-tools-unreadable") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), tools_of(t), live))
+    chk(f"6j. {label}: a gap, never none, and Live not green", gapped(t, live), (gaps_of(t), tools_of(t), live))
 for label, mark in (("a unit separator", "\x1f"), ("a next-line character", "\x85")):
-    t, rep, live = run({"skills/s/SKILL.md": f"---{mark}\nname: s\ndescription: !`ssh h`\n---\nx\n"})
+    t, rep, live = run({SK: f"---{mark}\nname: s\ndescription: !`ssh h`\n---\nx\n"})
     chk(f"6j. {label} after the opening ---: a gap, and the command is found and red",
-        ("skills/s/SKILL.md", "allowed-tools-unreadable") in gaps_of(t) and [c[3] for c in commands_of(t)] == ["ssh h"] and live[0] == RED, (gaps_of(t), commands_of(t), live))
-t, rep, live = run({"skills/s/SKILL.md": f"---\nname: s\ndescription: d\n---{NBSP}\n!`ssh h`\n\n---\nx\n"})
+        (SK, "allowed-tools-unreadable") in gaps_of(t) and [c[3] for c in commands_of(t)] == ["ssh h"] and live[0] == RED, (gaps_of(t), commands_of(t), live))
+t, rep, live = run({SK: f"---\nname: s\ndescription: d\n---{NBSP}\n!`ssh h`\n\n---\nx\n"})
 chk("6j. a closing --- followed by a no-break space ends the frontmatter for load-time commands: found and red", [c[3] for c in commands_of(t)] == ["ssh h"] and live[0] == RED, (commands_of(t), live))
 t, rep, live = run(raw(f"name: s\ndescription: a{NBSP}# b{NBSP}c\nallowed-tools: Read"))
-chk("6j. a description holding no-break spaces gives no gap", gaps_of(t) == [] and tools_of(t) == [("skills/s/SKILL.md", ["Read"])], (gaps_of(t), tools_of(t)))
+chk("6j. a description holding no-break spaces gives no gap", gaps_of(t) == [] and tools_of(t) == [(SK, ["Read"])], (gaps_of(t), tools_of(t)))
 
 t, rep, live = run(skill("x", f"allowed-tools:\n  {NBSP}- Read\n"))
-chk("6j. a no-break space before a dash makes no list item: a gap", ("skills/s/SKILL.md", "allowed-tools-unreadable") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), tools_of(t), live))
-t, rep, live = run({"skills/s/SKILL.md": "---\nname: s\ndescription: d\n---\x1f\n!`ssh h`\n\n---\nx\n"})
+chk("6j. a no-break space before a dash makes no list item: a gap", gapped(t, live), (gaps_of(t), tools_of(t), live))
+t, rep, live = run({SK: "---\nname: s\ndescription: d\n---\x1f\n!`ssh h`\n\n---\nx\n"})
 chk("6j. a closing --- followed by a unit separator does not hide the command after it", [c[3] for c in commands_of(t)] == ["ssh h"] and live[0] == RED, (commands_of(t), live))
-t, rep, live = run({"skills/s/SKILL.md": "---\nname: s\ndescription: d\n---\ufeff\n!`ssh h`\n\n---\nx\n"})
+t, rep, live = run({SK: "---\nname: s\ndescription: d\n---\ufeff\n!`ssh h`\n\n---\nx\n"})
 chk("6j. a closing --- followed by U+FEFF does not hide the command after it", [c[3] for c in commands_of(t)] == ["ssh h"] and live[0] == RED, (commands_of(t), live))
 t, rep, live = run(skill("x", f"allowed-tools: Bash(*){NBSP}\n"))
 chk("6j. a no-break space after Bash(*) leaves it orange", live[0] == ORANGE, (tools_of(t), live))
 t, rep, live = run(skill("x", f"allowed-tools: {NBSP}\n"))
-chk("6j. a value of one no-break space is a value, and is listed", tools_of(t) == [("skills/s/SKILL.md", [NBSP])], (tools_of(t), gaps_of(t)))
-t, rep, live = run({"skills/s/SKILL.md": "----\nx\n"})
-chk("6j. an opening line of four dashes is not --- alone: a gap", ("skills/s/SKILL.md", "allowed-tools-unreadable") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), live))
+chk("6j. a value of one no-break space is a value, and is listed", tools_of(t) == [(SK, [NBSP])], (tools_of(t), gaps_of(t)))
+t, rep, live = run({SK: "----\nx\n"})
+chk("6j. an opening line of four dashes is not --- alone: a gap", gapped(t, live), (gaps_of(t), live))
 
 # the guard: ordinary frontmatter (the examples of code.claude.com/docs/en/skills, and this repo's own skills) gives no gap
 ORDINARY = (
@@ -450,12 +455,12 @@ for i, text in enumerate([f"---\n{fm}\n---\nx\n" for fm in ORDINARY] + own):
     chk(f"6h. ordinary frontmatter {i} is followed: no gap", state[0] in ("none", "ok"), state)
 
 # 6e. smaller shapes
-t, rep, live = run({"skills/s/SKILL.md": "---\rname: s\rdescription: d\rallowed-tools: Read Bash(git status)\r---\rbody\r"})
-chk("6e. a file with CR-only line ends is a gap, never none", gaps_of(t) == [("skills/s/SKILL.md", "allowed-tools-unreadable")] and live[0] != GREEN, (tools_of(t), gaps_of(t), live))
+t, rep, live = run({SK: "---\rname: s\rdescription: d\rallowed-tools: Read Bash(git status)\r---\rbody\r"})
+chk("6e. a file with CR-only line ends is a gap, never none", gaps_of(t) == [(SK, "allowed-tools-unreadable")] and live[0] != GREEN, (tools_of(t), gaps_of(t), live))
 t, rep, live = run(skill("x", 'allowed-tools: ""\n'))
 chk("6e. an allowed-tools of an empty string is none", tools_of(t) == [], tools_of(t))
 t, rep, live = run(skill("x", "allowed-tools: Read # a note\n"))
-chk("6e. a comment after the value is not a tool", tools_of(t) == [("skills/s/SKILL.md", ["Read"])], tools_of(t))
+chk("6e. a comment after the value is not a tool", tools_of(t) == [(SK, ["Read"])], tools_of(t))
 t, rep, live = run(skill("x", "allowed-tools: Read\n", name="[x](https://e.example)*y*"))
 chk("6e. a file name that holds link or emphasis marks cannot open them", "[x]" not in rep.replace("\\[x\\]", "") and "(https://e.example)" not in rep.replace("\\(https://e.example\\)", ""), rep[-400:])
 hooks_files = {"hooks/hooks.json": json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/a.sh"}, {"type": "prompt", "prompt": "p"}]}]}}), "a.sh": "echo\n"}
