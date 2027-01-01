@@ -146,7 +146,7 @@ def _comments(text):
             i += 2
             continue
         if two in ("$(", "${") or (two in ("<(", ">(") and top != '"'):
-            # "$": a ) that closes a substitution does not end a word. "Q": a ${ } within double quotes, where ' is an ordinary character
+            # "$": a ) that closes a substitution does not end a word. "Q": a ${ } within double quotes
             stack.append(("Q" if top in ('"', "Q") else "{") if two == "${" else "$")
             braces += two == "${"
             start = two != "${"
@@ -170,7 +170,9 @@ def _comments(text):
         elif c == '"':
             stack.append('"')
             start = False
-        elif (c == "'" or two == "$'") and top != "Q":   # $'...' is a quote of its own, where a backslash escapes; only outside double quotes
+        elif top == "Q" and (c == "'" or two == "$'"):
+            break   # bash reads this as a quote and dash as a character: nothing from here on is taken as a comment
+        elif c == "'" or two == "$'":   # $'...' is a quote of its own, where a backslash escapes; only outside double quotes
             ansi = c == "$"
             i += 2 if ansi else 1
             while i < n and text[i] != "'" and not (ticks and text[i] == "`"):
