@@ -11,7 +11,7 @@ What each round cost the tool is written up in `CASE-STUDIES.md`. This file is t
 - **A report links to the plugin's repo only when the address is a plain GitHub repo address.** For any other address it gives the name with no link.
 
 ### Report
-- **Source links open when the plugin sits in a subfolder of its repo,** and the title names the plugin, not the repo (#3). When the plugin's folder is a git repo of its own inside another, its quotes carry no links.
+- **Source links open when the plugin sits in a subfolder of its repo,** and the title names the plugin, not the repo (#3). When you vet a repo whose plugin folder is a git repo of its own, the plugin's quotes carry no links.
 - **A report covers the skills a plugin's manifest names, and a `SKILL.md` at the plugin's root.** It also says that skill folders named only in a marketplace's listing aren't checked.
 
 ### Your rules
