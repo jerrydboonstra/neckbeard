@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shlex
+from urllib.parse import urlsplit
 
 from hook_shell import trace_shell_hook
 from inventory_hook_sources import read_sources
@@ -323,6 +324,45 @@ def inventory_hooks(plugin_root, plugin_json, notes=None):
     return result
 
 
+HOOK_TYPES = ("command", "http", "mcp_tool", "prompt", "agent")   # Claude Code's hook handler types (code.claude.com/docs/en/hooks)
+
+
+def _web_address_ok(url):
+    """Whether an http hook's url is one the report can print: a string with no whitespace or control character, http or https, a
+    plain host and a port that parses. The dossier keeps the url as written; the report prints only scheme, host, port and path."""
+    if not isinstance(url, str) or not url.strip() or re.search(r"[\x00-\x20\x7f]", url):
+        return False
+    try:
+        parts = urlsplit(url)
+        host, _ = parts.hostname, parts.port
+    except ValueError:
+        return False
+    return parts.scheme in ("http", "https") and bool(host) and bool(re.fullmatch(r"[a-z0-9.-]+|[0-9a-f:.]+", host))
+
+
+def _hook_kind(h):
+    """How a hook entry reads: (entry fields, None) for a hook of a type other than command that has what its type needs,
+    ("command", None) for a command hook to go on through the command path, or (None, why) when it could not be read. The why
+    names no value of the hook: a url, a prompt or a type string never reaches a note."""
+    if "type" in h and not isinstance(h["type"], str):
+        return None, f"hook type is {type(h['type']).__name__}, expected a string"
+    kind = h.get("type", "command")
+    if kind not in HOOK_TYPES:
+        return None, "hook type is not one of " + ", ".join(HOOK_TYPES)
+    if kind == "command":
+        cmd = h.get("command")
+        if "command" in h and not isinstance(cmd, str):
+            return "command", None   # the path below keeps its own note for a command that is not a string
+        return ("command", None) if isinstance(cmd, str) and cmd.strip() else (None, "command hook has no command")
+    need = {"http": ("url",), "mcp_tool": ("server", "tool"), "prompt": ("prompt",), "agent": ("prompt",)}[kind]
+    if not all(isinstance(h.get(k), str) and h[k].strip() for k in need):
+        return None, f"{kind} hook has no {' or no '.join(need)}"
+    if kind == "http" and not _web_address_ok(h["url"]):
+        return None, "http hook url is not an http or https address this tool can read"
+    keep = {"http": ("url",), "mcp_tool": ("server", "tool")}.get(kind, ())
+    return {"type": kind, **{k: h[k] for k in keep}}, None
+
+
 def _parse_events(sources, plugin_root, notes=None, unread=()):
     """Everything known about the hooks of SOURCES, [(file, events)]: what each event registers and from which file,
     what it injects where that can be traced, and whether any of it reaches subagents. UNREAD is the errors of the
@@ -338,6 +378,8 @@ def _parse_events(sources, plugin_root, notes=None, unread=()):
     unresolved_scripts = set()
     unidentifiable = set()
     malformed = []
+    text_unknown = {}   # hook type -> how many hooks of it were read, none of which can be asked what text it adds
+    unknown_reach = False
     not_a_list = False
     by_file = {"unresolved_hooks": {}, "unidentifiable_hooks": {}}   # the same entries, under the file each came from
     for name, event, entries in [(name, e, v) for name, events in sources for e, v in events.items()]:
@@ -362,6 +404,17 @@ def _parse_events(sources, plugin_root, notes=None, unread=()):
             for h in inner:
                 if not isinstance(h, dict):
                     malformed.append(f"{where}{event}: hook entry is {type(h).__name__}, expected an object")
+                    continue
+                fields, why = _hook_kind(h)
+                if why:
+                    malformed.append(f"{where}{event}: {why}; this hook could not be read")
+                    # an http hook with an address this tool can't print still goes to a web address: keep its type, never its url
+                    web = {"type": "http"} if h.get("type") == "http" and isinstance(h.get("url"), str) and h["url"].strip() else {}
+                    cmds.append({"matcher": group.get("matcher"), **web, "unreadable": True, "file": name})
+                    continue
+                if fields != "command":   # a hook of another type: no script to trace, and what it adds is not known
+                    cmds.append({"matcher": group.get("matcher"), **fields, "file": name})
+                    text_unknown[fields["type"]] = text_unknown.get(fields["type"], 0) + 1
                     continue
                 cmd = h.get("command", "")
                 if not isinstance(cmd, str):
@@ -406,7 +459,10 @@ def _parse_events(sources, plugin_root, notes=None, unread=()):
                             unresolved_scripts.add(entry)
                             by_file["unresolved_hooks"].setdefault(name, set()).add(entry)
         if event in SUBAGENT_EVENTS or event in SUBAGENT_TOOL_EVENTS:
-            reaches_subagents = True
+            if cmds and all(c.get("unreadable") for c in cmds):
+                unknown_reach = True   # only hooks that could not be read: this event may or may not run them in a subagent
+            else:
+                reaches_subagents = True
         if event in SUBAGENT_TOOL_EVENTS_LIKELY:
             reaches_subagents_likely = True
         result["events"].setdefault(event, []).extend(cmds)
@@ -420,7 +476,7 @@ def _parse_events(sources, plugin_root, notes=None, unread=()):
         else "likely but not individually documented; read the events list"
         if reaches_subagents_likely else "no event known to fire in a subagent")
     # With hooks unread beside the ones read, only a hook that was read can answer; "no" would be a guess.
-    if not reaches_subagents and (unread or several and not_a_list):
+    if not reaches_subagents and (unread or several and not_a_list or unknown_reach):
         result["hooks_reach_subagents"] = None
         result["hooks_reach_subagents_basis"] = "some hooks were not read"
     # Report both counts. A plugin's own docs usually count distinct scripts,
@@ -428,6 +484,8 @@ def _parse_events(sources, plugin_root, notes=None, unread=()):
     # more than one event. Reporting only the latter can read as drift against
     # a correct doc. See CHANGELOG.md 1.1.0.
     result["hook_registrations"] = sum(len(v) for v in result["events"].values())
+    if text_unknown:
+        result["hooks_text_unknown"] = {k: text_unknown[k] for k in HOOK_TYPES if k in text_unknown}
     result["hook_scripts"] = len(scripts_seen)
     entries = [{"file": f, "bytes": b} for f, b in injected_seen.items()]
     total = sum(injected_seen.values())

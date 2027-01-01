@@ -57,7 +57,7 @@ import json, os, re, shlex, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cards import card
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 INTERPRETERS = {"bash", "sh", "zsh", "python", "python3", "node", "uv", "uvx", "npx", "deno"}
 FOOTER = ('Load timing is how Claude Code loads skills, not measured here. Tokens are estimated as bytes / 4; '
@@ -258,6 +258,39 @@ def clean_note(note, root=""):
         note = m.group(1) + "; ".join(kept)
         cap = len(m.group(1)) + NOTE_CAP + 40
     return safe(note, root, cap)
+
+
+def hook_address(url):
+    """An http hook's url as the card prints it: scheme, host, port and path, the path percent-encoded, in a code span so GitHub
+    links nothing; no user:password, query or fragment, which can hold secrets. None when it is not an http or https address with a plain host."""
+    try:
+        parts = urlsplit(url) if isinstance(url, str) and url.strip() and not re.search(r"[\x00-\x20\x7f]", url) else None
+        host, port = (parts.hostname, parts.port) if parts else (None, None)
+    except ValueError:
+        return None
+    if not parts or parts.scheme not in ("http", "https") or not host or not re.fullmatch(r"[a-z0-9.-]+|[0-9a-f:.]+", host):
+        return None
+    shown = f"{parts.scheme}://{f'[{host}]' if ':' in host else host}{f':{port}' if port else ''}{quote(parts.path, safe='/%')}"
+    return "`" + safe(shown, cap=198) + "`"
+
+
+def hook_line(c, root):
+    """What a hook entry is on the Hooks card: its script (a command), `http <address>`, `mcp_tool <server>/<tool>`, `prompt`,
+    `agent`, or `could not be read`."""
+    if not isinstance(c, dict):
+        return script_of(None, root)
+    kind = c.get("type")
+    if c.get("unreadable") or (kind is not None and kind not in ("command", "http", "mcp_tool", "prompt", "agent")):
+        return "could not be read"
+    if kind == "http":
+        address = hook_address(c.get("url"))
+        return f"http {address}" if address else "could not be read"
+    if kind == "mcp_tool":
+        server, tool = safe(c.get("server"), cap=80), safe(c.get("tool"), cap=80)
+        return "mcp_tool `" + f"{server}/{tool}".replace("`", "'") + "`" if server and tool else "could not be read"
+    if kind in ("prompt", "agent"):
+        return kind
+    return script_of(c.get("command"), root)
 
 
 def many(count, noun):
@@ -485,6 +518,13 @@ def hooks_sec(sec, hooks):
     hsec = sec("hooks")
     if hsec[0] == "read" and hooks.get("injected_content") is None and hooks.get("injected_content_note"):
         hsec = ("failed", [hooks["injected_content_note"]], ["tool-limit"])
+    unknown = hooks.get("hooks_text_unknown")
+    counts = {k: v for k, v in unknown.items() if isinstance(k, str) and isinstance(v, int)} if isinstance(unknown, dict) else {}
+    if counts and hsec[0] in ("read", "partial"):   # what an http, mcp_tool, prompt or agent hook adds can't be asked of it
+        said = " and ".join(f"{v} {k} hook{'' if v == 1 else 's'}" for k, v in counts.items())
+        note = f"what {said} add{'s' if sum(counts.values()) == 1 else ''} isn't known"
+        notes, causes = list(hsec[1]), hsec[2] if len(hsec) > 2 else None
+        hsec = ("partial", [*notes, note], [*causes, "tool-limit"] if isinstance(causes, list) and len(causes) == len(notes) else None)
     return hsec
 
 
@@ -565,7 +605,7 @@ def render(d, commit):
     for event, cmds in (ev.items() if isinstance(ev, dict) else []):
         for c in as_list(cmds):
             m = c.get("matcher") if isinstance(c, dict) else None
-            events.append(f"{safe(event)}{f' ({safe(m)})' if m else ''}: {script_of(c.get('command') if isinstance(c, dict) else None, root)}"
+            events.append(f"{safe(event)}{f' ({safe(m)})' if m else ''}: {hook_line(c, root)}"
                           + (f" (in {safe(c.get('file'), root)})" if len(files) > 1 and isinstance(c, dict) else ""))
     reach = hooks.get("hooks_reach_subagents")
     basis = hooks.get("hooks_reach_subagents_basis")

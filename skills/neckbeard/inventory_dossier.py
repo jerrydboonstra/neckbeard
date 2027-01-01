@@ -310,6 +310,10 @@ def add_read_status(dossier):
       HK6 _parse_events -> hooks: a hook script whose payload cannot be traced or whose script cannot
           be identified (keys unresolved_hooks, unidentifiable_hooks, injected_content_note)
       HK7 _parse_events -> hooks: a hook command that is not a string used to crash (failed)
+      Hook types, read in _parse_events (its malformed entries are HK5): a hook of a type other than command. It is an entry with a "type" (http: "url"; mcp_tool: "server", "tool"; prompt and agent: the type alone), no "command", and the type counted
+          under hooks_text_unknown (what it adds to a session can't be read). A hook that can't be read (a type that is not a string or not one of command, http, mcp_tool, prompt, agent; a field its
+          type needs that is missing or blank; an http url that is not a plain http or https address) is an entry with "unreadable": true and a note in malformed_entries that names no value (an http hook with a non-blank url it cannot print keeps "type": "http", never the url). Entries of
+          command hooks are as before: no "type" key. The dossier keeps an http hook's url as written, user:password and query included; only the report cuts it.
       HK8 hooks_outside_manifest -> hooks: a JSON file that resolves outside the tree, or cannot be
           read, is not searched
       HK9 hooks_outside_manifest -> hooks: a JSON file that does not parse is read as not-hooks
