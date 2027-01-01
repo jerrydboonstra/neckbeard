@@ -146,6 +146,13 @@ t = plugin("raw:{", {"mcpServers": {"d": srv()}})
 d = run(t, "--live-mcp", "d")
 check("4. --live-mcp runs nothing when plugin.json cannot be read", (t / "started.log").exists(), False)
 
+for label, manifest, cause in (("a number", 7, "target-fault"), ("zero", 0, "target-fault"), ("false", False, "target-fault"),
+                               ("an empty list", [], "tool-limit")):
+    d = run(plugin(manifest, {"mcpServers": {"d": cmd("d.js")}}))
+    st = (d.get("target") or {}).get("read_status", {}).get("mcp_servers") or {}
+    check(f"3. the manifest's mcpServers is {label}: partly read, cause {cause}",
+          (st.get("state"), st.get("causes")), ("partial", [cause]))
+
 # ---- 6. the reviewer's cases
 def said(d, *parts):
     return any(all(x in n for x in parts) for n in state(d).get("notes") or [])
@@ -162,8 +169,9 @@ for label in ("a dangling link", "a folder"):
     mf = t / ".claude-plugin" / "plugin.json"
     mf.unlink()
     mf.symlink_to(t / "gone") if label == "a dangling link" else mf.mkdir()
-    run(t, "--live-mcp", "d")
-    check(f"6. --live-mcp runs nothing when plugin.json is {label}", (t / "started.log").exists(), False)
+    d = run(t, "--live-mcp", "d")
+    check(f"6. --live-mcp runs nothing when plugin.json is {label}", ran(t, d, "d"), (False, ["target-fault"]))
+    check(f"6. ... and says it could not read plugin.json ({label})", said(d, "'d'", "plugin.json could not be read"), True)
 t = plugin(None, {"mcpServers": {"d": srv()}})
 (t / ".claude-plugin" / "plugin.json").unlink()
 (t / ".claude-plugin" / "plugin.json").mkdir()

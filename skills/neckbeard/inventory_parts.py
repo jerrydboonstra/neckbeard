@@ -85,7 +85,10 @@ def mcp_declarations(plugin_json, plugin_root=None):
     Returns {"servers": {name: (whole entry, env included; the file it came from)}, "problems": [(file, text, cause)],
     "sources": the files that declared at least one server, "refused": bool, "ambiguity": text or None}."""
     problems, sources, ambiguity, refused, unsure = [], [], None, False, False
-    own = plugin_json.get("mcpServers") or plugin_json.get("mcp_servers") or {}
+    own = plugin_json.get("mcpServers")
+    if own is None or own == {}:
+        own = plugin_json.get("mcp_servers")
+    own = {} if own is None else own   # 0, false and [] are not objects either, so they are said
     if not isinstance(own, dict):
         if isinstance(own, str):
             if not (plugin_root and _names_dot_file(own, plugin_root)):

@@ -69,11 +69,11 @@ class LiveMcpError(Exception):
 # not an object or not declared, a command or entrypoint the manifest names that is not there or cannot run): that is
 # the target's fault.
 _TARGET_FAULT_REFUSALS = ("local MCP declaration has no command", "MCP args must be a list", "MCP env must be",
-                          "plugin.json is there but", "MCP server ",
+                          "plugin.json could not", "MCP server ",
                           "interpreter declaration has no target-owned entrypoint", "the declared entrypoint is missing",
                           "the declared command is missing", "the declared command is not executable")
 
-_NO_MANIFEST = "plugin.json is there but could not be read as an object, so no server is run"
+_NO_MANIFEST = "plugin.json could not be read as an object, so no server is run"
 
 
 def refusal_cause(reason):
