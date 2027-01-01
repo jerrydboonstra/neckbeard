@@ -43,11 +43,11 @@ def unflagged(text, script=SCRIPT):
     return found
 
 
-def shell_scripts_under_tools():
+def shell_scripts_under_tools(root=ROOT):
     """The shell scripts under tools/, found by their first line (they have no suffix), fixtures left out."""
     out = []
-    for dirpath, dirs, files in os.walk(os.path.join(ROOT, "tools")):
-        rel = os.path.relpath(dirpath, ROOT)
+    for dirpath, dirs, files in os.walk(os.path.join(root, "tools")):
+        rel = os.path.relpath(dirpath, root)
         dirs[:] = [d for d in dirs if os.path.join(rel, d) != os.path.join("tools", "fixtures") and d != "__pycache__"]
         for f in files:
             try:
@@ -59,14 +59,24 @@ def shell_scripts_under_tools():
     return sorted(out)
 
 
-def markdown_under_the_three_folders():
+def markdown_under_the_three_folders(root=ROOT):
     out = []
     for top in ("skills", "tools", "docs"):
-        for dirpath, dirs, files in os.walk(os.path.join(ROOT, top)):
-            rel = os.path.relpath(dirpath, ROOT)
+        for dirpath, dirs, files in os.walk(os.path.join(root, top)):
+            rel = os.path.relpath(dirpath, root)
             dirs[:] = [d for d in dirs if os.path.join(rel, d) != os.path.join("tools", "fixtures") and d != "examples"]
             out += [os.path.join(rel, f) for f in files if f.endswith(".md") and os.path.join(rel, f) != os.path.join("docs", "neckbeard-report.md")]
     return sorted(out)
+
+
+def scan(root=ROOT):
+    """file:line of every line under ROOT's skills/, tools/ and docs/ that the guard names."""
+    named = []
+    for rel in markdown_under_the_three_folders(root):
+        named += [f"{rel}:{n}" for n in unflagged(open(os.path.join(root, rel), encoding="utf-8").read())]
+    for rel in shell_scripts_under_tools(root):
+        named += [f"{rel}:{n}" for n in unflagged(open(os.path.join(root, rel), encoding="utf-8").read(), SHELL_SCRIPT)]
+    return named
 
 
 # --- part 1: the commands as SKILL.md gives them ----------------------------------------------------------------------------------------------------------------------
@@ -179,20 +189,21 @@ for number, (label, env_of) in enumerate(CASES):
         chk(f"control: the {which} command without the flags, with {label}: a marker runs", seen != [], seen)
 
 # --- part 2 ---------------------------------------------------------------------------------------------------------------------------------------------------------
-named = []
 files = markdown_under_the_three_folders()
 shells = shell_scripts_under_tools()
 chk("the walk finds Markdown in each of skills/, tools/ and docs/", all(any(f.startswith(top + os.sep) for f in files) for top in ("skills", "tools", "docs")),
     sorted({f.split(os.sep)[0] for f in files}))
 chk("the walk finds SKILL.md", os.path.join("skills", "neckbeard", "SKILL.md") in files)
 chk("the walk finds the shell scripts tools/neckbeard, tools/vet and tools/vet-repeat", {os.path.join("tools", n) for n in ("neckbeard", "vet", "vet-repeat")} <= set(shells), shells)
-for rel in files:
-    for n in unflagged(open(os.path.join(ROOT, rel), encoding="utf-8").read()):
-        named.append(f"{rel}:{n}")
-for rel in shells:
-    for n in unflagged(open(os.path.join(ROOT, rel), encoding="utf-8").read(), SHELL_SCRIPT):
-        named.append(f"{rel}:{n}")
+named = scan()
 chk("no Markdown or shell script under skills/, tools/ or docs/ starts neckbeard's scripts with python3 and no -E -s or -I", named == [], named)
+PLANTED = os.path.join(TMP, "planted")   # a tree with one offender in each place the guard reads, and some it must leave alone
+for rel, text in (("tools/helper", '#!/usr/bin/env bash\npython3 "$here/y"\n'), ("tools/fixtures/bad", '#!/bin/sh\npython3 "$here/y"\n'), ("tools/notes.md", "run python3 tools/vet\n"),
+                  ("tools/tool.py", "#!/usr/bin/env python3\n"), ("docs/n.md", "ok\npython3 <tools>/rule-units a b\n"), ("docs/neckbeard-report.md", "python3 <tools>/rule-units a b\n"),
+                  ("skills/neckbeard/s.md", "python3 -I <tools>/rule-units a b\n"), ("skills/neckbeard/t.md", "python3 <this skill's directory>/inventory.py x\n")):
+    os.makedirs(os.path.dirname(os.path.join(PLANTED, rel)), exist_ok=True)
+    open(os.path.join(PLANTED, rel), "w").write(text)
+chk("the guard names the offenders in a planted tree, and only those", sorted(scan(PLANTED)) == ["docs/n.md:2", "skills/neckbeard/t.md:1", "tools/helper:2", "tools/notes.md:1"], sorted(scan(PLANTED)))
 chk("the guard skips the reports and the fixtures", not any(f.startswith(os.path.join("tools", "fixtures")) or f.endswith("neckbeard-report.md") for f in files + shells))
 
 for name, line, want in (
@@ -216,6 +227,9 @@ for name, line, want in (
         ("with -sE in the other order", "python3 -sE <tools>/rule-units a b", []),
         ("with -I", "python3 -I <tools>/rule-units a b", []),
         ("with -Es in one word", "python3 -Es <tools>/rule-units a b", []),
+        ("a path found only by <tools>/", "python3 <tools>/vet-stability a b", [1]),
+        ("that path with the flags", "python3 -E -s <tools>/vet-stability a b", []),
+        ("a quoted path found only by its script name", 'python3 "./inventory.py" a', [1]),
         ("a quoted path, without the flags", 'python3 "<tools>/rule-units" a b', [1]),
         ("a quoted path, with the flags", 'python3 -E -s "<tools>/rule-units" a b', []),
         ("with only -E", "python3 -E <tools>/rule-units a b", [1]),
