@@ -397,6 +397,28 @@ for label, files in (("an indented --- as the closing line", raw("name: s\ndescr
     t, rep, live = run(files)
     chk(f"6i. {label}: a gap, never none, and Live not green", ("skills/s/SKILL.md", "allowed-tools-unreadable") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), tools_of(t), live))
 
+# 6j. white space in the frontmatter is a space or a tab, as in YAML: nothing else starts a comment or ends the opening ---
+NBSP = "\xa0"
+for label, fm in (("a no-break space before a #", f"allowed-tools: Read{NBSP}# Bash(*)"),
+                  ("an em space before a #", "allowed-tools: Read\u2003# Bash(*)"),
+                  ("a unit separator before a #", "allowed-tools: Read\x1f# Bash(*)"),
+                  ("a no-break space before a # in a list item", f"allowed-tools:\n  - Read{NBSP}# Bash(*)")):
+    t, rep, live = run(skill("x", fm + "\n"))
+    chk(f"6j. {label} starts no comment: Bash(*) read, and orange", any("Bash(*)" in v for f, v in tools_of(t)) and live[0] == ORANGE, (tools_of(t), gaps_of(t), live))
+for label, fm in (("a line that opens with a no-break space and a #, as the value", f"allowed-tools:\n  {NBSP}# Bash(*)"),
+                  ("such a line under a list item", f"allowed-tools:\n  - Read\n    {NBSP}# Bash(*)"),
+                  ("a * followed by a no-break space", f"allowed-tools: *{NBSP}x")):
+    t, rep, live = run(skill("x", fm + "\n"))
+    chk(f"6j. {label}: a gap, never none, and Live not green", ("skills/s/SKILL.md", "allowed-tools-unreadable") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), tools_of(t), live))
+for label, mark in (("a unit separator", "\x1f"), ("a next-line character", "\x85")):
+    t, rep, live = run({"skills/s/SKILL.md": f"---{mark}\nname: s\ndescription: !`ssh h`\n---\nx\n"})
+    chk(f"6j. {label} after the opening ---: a gap, and the command is found and red",
+        ("skills/s/SKILL.md", "allowed-tools-unreadable") in gaps_of(t) and [c[3] for c in commands_of(t)] == ["ssh h"] and live[0] == RED, (gaps_of(t), commands_of(t), live))
+t, rep, live = run({"skills/s/SKILL.md": f"---\nname: s\ndescription: d\n---{NBSP}\n!`ssh h`\n\n---\nx\n"})
+chk("6j. a closing --- followed by a no-break space ends the frontmatter for load-time commands: found and red", [c[3] for c in commands_of(t)] == ["ssh h"] and live[0] == RED, (commands_of(t), live))
+t, rep, live = run(raw(f"name: s\ndescription: a{NBSP}# b{NBSP}c\nallowed-tools: Read"))
+chk("6j. a description holding no-break spaces gives no gap", gaps_of(t) == [] and tools_of(t) == [("skills/s/SKILL.md", ["Read"])], (gaps_of(t), tools_of(t)))
+
 # the guard: ordinary frontmatter (the examples of code.claude.com/docs/en/skills, and this repo's own skills) gives no gap
 ORDINARY = (
     "description: Summarizes uncommitted changes and flags anything risky. Use when the user asks what changed, wants a commit message, or asks to review their diff.",
