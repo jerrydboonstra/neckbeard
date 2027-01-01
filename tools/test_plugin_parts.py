@@ -128,7 +128,7 @@ for place, files, label, off in (
         ("bin/", {"bin/tool": SCRIPT}, "programs in bin/", BIN)):
     rep = Report(plugin(files))
     kept(f"1. {place}", rep, label, off)
-    chk(f"1. {place}: the card says where", "Other parts" in rep.part1 and place in rep.part1, rep.part1[-1200:])
+    chk(f"1. {place}: the card says where", label in rep.card() and place in rep.card(), rep.card())
 
 # 1. by its key
 for key, manifest, label, off in (
@@ -142,7 +142,7 @@ for key, manifest, label, off in (
         ("channels", {"channels": [{"server": "x"}]}, "channels", ROWS)):
     rep = Report(plugin(manifest=manifest))
     kept(f"1. key {key}", rep, label, off)
-    chk(f"1. key {key}: the card says where", f"plugin.json's {key}" in rep.part1, rep.part1[-1200:])
+    chk(f"1. key {key}: the card says where", f"{label}: plugin.json's {key}" in rep.card(), rep.card())
 
 rep = Report(plugin({".lsp.json": {}}, False))
 kept("1. .lsp.json in a folder with no manifest", rep, "LSP servers")
@@ -291,7 +291,8 @@ LAYOUT = {   # component: (files of a default place, what the report must then s
 }
 for component, (files, says) in LAYOUT.items():
     rep = Report(plugin(files))
-    chk(f"4. default place of {component} is inventoried or named", not rep.error and says in rep.part1, (rep.error, rep.part1[-900:]))
+    where = rep.part1 if says == "zz-part" else rep.card()   # an inventoried part is in its own card
+    chk(f"4. default place of {component} is inventoried or named", not rep.error and says in where, (rep.error, rep.part1[-900:]))
 FIELDS = {   # key: (manifest value, files, what the report must then say)
     "skills": ("./s", {"s/zz-part/SKILL.md": SKILL}, "zz-part"),
     "commands": ("./c", {"c/zz-part.md": "zz"}, "zz-part"),
@@ -309,7 +310,8 @@ FIELDS = {   # key: (manifest value, files, what the report must then say)
 for key, (value, files, says) in FIELDS.items():
     manifest = {"experimental": {key.split(".")[1]: value}} if "." in key else {key: value}
     rep = Report(plugin(files, manifest))
-    chk(f"4. key {key} is inventoried or named", not rep.error and says in rep.part1, (rep.error, rep.part1[-900:]))
+    where = rep.part1 if says in ("zz-part", "a.md") and key != "dependencies" else rep.card()
+    chk(f"4. key {key} is inventoried or named", not rep.error and says in where, (rep.error, rep.part1[-900:]))
 
 # a hooks path that names no file, with hooks found elsewhere
 kept("4. a missing hooks path, with hooks found elsewhere",
@@ -322,6 +324,10 @@ chk("6. five rows, and no square beyond the rows' own", len(re.findall(r"^\|\s*[
     and "\U0001F7E9e" not in rep.text and "<c" not in rep.card() and "`d" not in rep.text, rep.summary)
 rep = Report(market([{"name": "zq|x\U0001F7E9", "source": "./", "lspServers": "./a"}]))
 chk("6. an entry name is made harmless too", "zq/x" in rep.card() and "zq|x" not in rep.card() + rep.summary and "x\U0001F7E9" not in rep.card() + rep.summary, rep.card())
+rep = Report(plugin(manifest={"dependencies": ["[zqdocs](https://example.invalid/x)", "![zqpic](https://example.invalid/i.png)", "**zqbold**"]}))
+shown = rep.summary + rep.card()
+chk("6. a name makes no link, image or emphasis", "zqdocs" in shown and "zqpic" in shown and "zqbold" in shown
+    and not any(bad in shown for bad in ("[zqdocs", "![", "https://example", "**zqbold")), shown)
 rep = Report(plugin(manifest={"dependencies": [f"zqdep{i:03d}" for i in range(60)]}))
 chk("6. a long list is capped in the card and the rest counted", "zqdep000" in rep.card() and "zqdep059" not in rep.card() and "and 40 more" in rep.card(), rep.card()[-600:])
 
@@ -345,10 +351,11 @@ rep = Report(market(TWO, {"a/README.md": "a", "b/README.md": "b", "workflows/w.j
 chk("8. several plugins, none chosen: the root's own default places are named", "workflows" in rep.row("Live surface")[1] and "LSP servers" not in rep.text, rep.row("Live surface"))
 
 # pluginRoot goes in front of a bare name only
-base_dir = {"pl/zqbare/README.md": "x", ".claude-plugin/marketplace.json": {"name": "m", "metadata": {"pluginRoot": "./pl"}, "plugins": [
-    {"name": "zqbare", "source": "zqbare", "lspServers": "./a"}]}}
-rep = Report(os.path.join(plugin(base_dir, False), "pl", "zqbare"))
-chk("9. a bare source is matched under pluginRoot when that folder is the one reported", not rep.error, rep.error)
+for source, named in (("zqbare", True), ("./zqbare", False)):
+    rep = Report(plugin({"pl/zqbare/README.md": "x", ".claude-plugin/marketplace.json": {"name": "m", "metadata": {"pluginRoot": "./pl"}, "plugins": [
+        {"name": "zqplain", "source": "./pl/zqbare"}, {"name": "zqsecond", "source": source, "lspServers": "./a"}]}}, False))
+    chk(f"9. source {source!r} under pluginRoot is {'named' if named else 'not named'}", not rep.error and ("zqsecond" in rep.card()) == named
+        and ("LSP servers" in rep.row("Live surface")[1]) == named, (rep.error, rep.card(), rep.row("Live surface")))
 
 # a parent that is not a folder
 for name, kwargs in (("monitors is a dangling link", {"links": {"monitors": "nowhere"}}), ("monitors is a file", {"files": {"monitors": "x"}})):
@@ -358,6 +365,10 @@ kept("10. .claude-plugin is a dangling link", Report(plugin(links={".claude-plug
 # a row that is already orange names the part too
 rep = Report(plugin({"hooks/hooks.json": {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/w.sh"}]}]}}, "w.sh": '#!/bin/sh\necho x > "$HOME/.zq"\n', ".lsp.json": {}}))
 chk("11. an orange Leaves state stays orange and names the part", rep.row("Leaves state")[0] == ORANGE and "LSP servers" in rep.row("Leaves state")[1], rep.row("Leaves state"))
+rep = Report(plugin({"hooks/hooks.json": {"hooks": {"SubagentStart": [{"hooks": [{"type": "command", "command": "ssh host true"}]}],
+                     "SessionStart": [{"hooks": [{"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/w.sh"}]}]}}, "w.sh": '#!/bin/sh\necho x > "$HOME/.zq"\n', ".lsp.json": {}}))
+chk("11. orange beside red: each keeps its colour and names the part", [rep.row(r)[0] for r in ("Reach", "Leaves state", "Live surface")] == [RED, ORANGE, RED]
+    and all("LSP servers" in rep.row(r)[1] for r in ("Reach", "Leaves state", "Live surface")), rep.summary)
 
 # a dossier from before this key, and a damaged one
 def tool_output(tool, change):
@@ -375,12 +386,14 @@ def drop(t):
 
 old = tool_output(SUMMARY, drop)
 chk("12. a dossier without the key says nothing new", old.returncode == 0 and FIXED not in old.stdout and old.stdout.count("\U0001F7E9 |") >= 5, old.stdout[:900] + old.stderr)
+older = tool_output(PART1, drop)
+chk("12. nor does part1", older.returncode == 0 and "Other parts" not in older.stdout and FIXED not in older.stdout, older.stdout[-900:] + older.stderr)
 for bad in ("x", {"listed": True, "parts": "x"}, {"listed": True, "parts": [{"label": 1}]}):
     got = tool_output(SUMMARY, lambda t: t.update(plugin_parts=bad))
     rows = re.findall(r"^\|\s*(\S+)\s*\|\s*(?:Cost|Reach|Leaves state|Live surface|Read completeness)\s*\|", got.stdout, re.M)
     chk(f"12. a damaged list {bad!r}: no row is green", got.returncode == 0 and len(rows) == 5 and GREEN not in rows, (rows, got.stderr[-500:]))
     card = tool_output(PART1, lambda t: t.update(plugin_parts=bad))
-    chk(f"12. a damaged list {bad!r}: part1 renders", card.returncode == 0, card.stderr[-500:])
+    chk(f"12. a damaged list {bad!r}: part1 says the list can't be read", card.returncode == 0 and "the dossier's list can't be read" in card.stdout, card.stdout[-900:] + card.stderr[-500:])
 
 print(f"\n{len(failures)} failed")
 sys.exit(1 if failures else 0)

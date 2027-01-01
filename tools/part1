@@ -1041,20 +1041,16 @@ def unread_parts(t):
 
 
 def part_text(text, root=""):
-    """A name the target wrote, made harmless in a table cell and a card line: no cell break, tag, code span or colour mark."""
-    text = safe(text, root, cap=80).replace("|", "/")
-    return re.sub("[`<>\U0001F7E5-\U0001F7EB\U0001F534\U0001F535\U0001F7E0-\U0001F7E4]", "", text)
+    """A name the target wrote, made harmless in a table cell and a card line: no cell break, tag, code span, link, image,
+    emphasis or colour mark."""
+    text = safe(text, root, cap=80).replace("|", "/").replace("://", " ")
+    return re.sub("[`<>\\[\\]!*\\\\\U0001F7E5-\U0001F7EB\U0001F534\U0001F535\U0001F7E0-\U0001F7E4]", "", text)
 
 
 def part_labels(t, row):
     """The distinct names of the loaded parts that keep the summary row `row` off green, in the dossier's order."""
-    out = []
-    for p in unread_parts(t)[0]:
-        if p["loaded"] and row in p["rows"]:
-            label = part_text(p["label"]) + (" (also installed)" if p["kind"] == "dependency" else "")
-            if label not in out:
-                out.append(label)
-    return out
+    return list(dict.fromkeys(part_text(p["label"]) + (" (also installed)" if p["kind"] == "dependency" else "")
+                              for p in unread_parts(t)[0] if p["loaded"] and row in p["rows"]))
 
 
 def part_line(p, root):
