@@ -298,6 +298,9 @@ def report_check(report_version, tag_after=False, at="`v1.2.0`", old=False, tagg
         shutil.copy(os.path.join(NB, "Makefile"), tmp)
         for tool in ("vet", "badge", "badge-logo"):
             if os.path.exists(os.path.join(HERE, tool)): shutil.copy(os.path.join(HERE, tool), os.path.join(tmp, "tools", tool))
+        shared = os.path.join("skills", "neckbeard", "repo_top.py")   # the walk tools/badge calls
+        os.makedirs(os.path.join(tmp, os.path.dirname(shared)))
+        shutil.copy(os.path.join(NB, shared), os.path.join(tmp, shared))
         if os.path.exists(os.path.join(HERE, "badge")): subprocess.run([os.path.join(tmp, "tools", "badge"), "json", os.path.join(tmp, "docs", "neckbeard-badge.json")], check=True)
         json.dump({"name": "demo", "version": "1.2.0"}, open(os.path.join(tmp, ".claude-plugin", "plugin.json"), "w"))
         open(os.path.join(tmp, "docs", "neckbeard-report.md"), "w", encoding="utf-8").write(
