@@ -146,6 +146,72 @@ t = plugin("raw:{", {"mcpServers": {"d": srv()}})
 d = run(t, "--live-mcp", "d")
 check("4. --live-mcp runs nothing when plugin.json cannot be read", (t / "started.log").exists(), False)
 
+# ---- 6. the reviewer's cases
+def said(d, *parts):
+    return any(all(x in n for x in parts) for n in state(d).get("notes") or [])
+
+
+def ran(t, d, name):
+    """(a server process started, the causes of the live notes that name NAME)."""
+    st = state(d)
+    return (t / "started.log").exists(), [c for n, c in zip(st.get("notes") or [], st.get("causes") or []) if repr(name) in n]
+
+
+for label in ("a dangling link", "a folder"):
+    t = plugin(None, {"mcpServers": {"d": srv()}})
+    mf = t / ".claude-plugin" / "plugin.json"
+    mf.unlink()
+    mf.symlink_to(t / "gone") if label == "a dangling link" else mf.mkdir()
+    run(t, "--live-mcp", "d")
+    check(f"6. --live-mcp runs nothing when plugin.json is {label}", (t / "started.log").exists(), False)
+t = plugin(None, {"mcpServers": {"d": srv()}})
+(t / ".claude-plugin" / "plugin.json").unlink()
+(t / ".claude-plugin" / "plugin.json").mkdir()
+(t / "plugin.json").write_text(json.dumps({"name": "second"}))
+check("6. a readable second manifest still counts for --live-mcp", live(run(t, "--live-mcp", "d"), "d"), ("ok", ".mcp.json"))
+
+t = plugin({"both": 7}, {"mcpServers": {"both": srv()}})
+d = run(t, "--live-mcp", "both")
+check("6. a name in both whose manifest entry is not an object: the manifest's is listed",
+      (listed(d), starts(d, "plugin.json: server 'both'")), ([("both", "plugin.json", None)], True))
+check("6. ... and --live-mcp refuses it", ran(t, d, "both")[0], False)
+
+t = plugin("./servers.json", {"mcpServers": {"d": srv()}})
+d = run(t, "--live-mcp", "x")
+check("6. a name not found beside a manifest path: the refusal names the path, tool-limit",
+      (said(d, "'x'", "not followed"), ran(t, d, "x")), (True, (False, ["tool-limit"])))
+outside = tmpdir() / "o.json"
+outside.write_text(json.dumps({"mcpServers": {"out": srv()}}))
+t = plugin({"m": srv()})
+(t / ".mcp.json").symlink_to(outside)
+d = run(t, "--live-mcp", "out")
+check("6. a name not found with .mcp.json outside: the refusal names it, tool-limit",
+      (said(d, "'out'", ".mcp.json"), ran(t, d, "out")), (True, (False, ["tool-limit"])))
+check("6. .mcp.json outside does not block the manifest's server", live(run(t, "--live-mcp", "m"), "m"), ("ok", "plugin.json"))
+d = run(t)
+check("6. only .mcp.json refused: the block still lists servers, with no refused key",
+      (names(d), "refused" in block(d)), (["m"], False))
+t = plugin({"m": srv()}, "{")
+d = run(t, "--live-mcp", "x")
+check("6. a name not found with .mcp.json bad: the refusal names it, target-fault",
+      (said(d, "'x'", "not valid JSON"), ran(t, d, "x")), (True, (False, ["target-fault"])))
+
+d = run(plugin("./.mcp.json"))
+check("6. a manifest path naming a missing .mcp.json is said to be not followed",
+      (state(d).get("state"), said(d, "not followed")), ("failed", True))
+
+d = run(plugin({"m": {"command": "node", "env": {"K": "S3cr3t-manifest"}}}, {"mcpServers": {"d": {"command": "node", "env": {"K": "S3cr3t-dot"}}}}))
+check("6. no env value from either place is in the output", (names(d), "S3cr3t" in json.dumps(d)), (["d", "m"], False))
+
+d = run(plugin(7, "{"))
+check("6. both places bad: failed, both named",
+      (state(d).get("state"), starts(d, "plugin.json"), starts(d, ".mcp.json")), ("failed", True, True))
+
+for label, dot, src in (("replaced whole", {"mcpServers": {"m": cmd("d.js")}}, ".mcp.json, plugin.json"),
+                        ("empty", {"mcpServers": {}}, "plugin.json")):
+    d = run(plugin({"m": cmd("m.js")}, dot))
+    check(f"6. .mcp.json {label}: the source", block(d).get("source"), src)
+
 # ---- 5. one place, sound: as before
 for label, t, src in (("the manifest alone", plugin({"m": cmd("m.js")}), "plugin.json"),
                       (".mcp.json alone", plugin(None, {"mcpServers": {"m": cmd("m.js")}}), ".mcp.json")):
