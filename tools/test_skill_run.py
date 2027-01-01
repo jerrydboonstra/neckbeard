@@ -486,6 +486,15 @@ for odd in ("@Read", "- Read", "|", "> x"):
     chk(f"8. a list item {odd!r} is a gap", got[0] == "unreadable", got)
 got = value_of("allowed-tools: [Read, @x]\n")
 chk("8. an item of an inline list is a gap", got[0] == "unreadable", got)
+for odd in ("-\tRead", "?\tRead", ":\tRead", "*\tRead", "-", "?", ":", "- # x"):
+    got = value_of(f"allowed-tools: {odd}\n")
+    chk(f"8. a value {odd!r} is a gap", got[0] == "unreadable", got)
+for odd in ("-\tRead", "?\tRead", "-", "?", ":"):
+    got = value_of(f"allowed-tools:\n  - Read\n  - {odd}\n")
+    chk(f"8. a list item {odd!r} is a gap", got[0] == "unreadable", got)
+for ordinary in ("-x", "?x", ":x", "* # c"):
+    got = value_of(f"allowed-tools: {ordinary}\n")
+    chk(f"8. an ordinary value {ordinary!r} is read", got[0] not in ("unreadable", "none") and got[1], got)
 t, rep, live = run(skill("x", "allowed-tools: '@Read'\n"))
 chk("8. a quoted value reads as a list", tools_of(t) == [(SK, ["@Read"])] and not gaps_of(t), (tools_of(t), gaps_of(t)))
 t, rep, live = run(skill("x", "allowed-tools: @Read\n"))

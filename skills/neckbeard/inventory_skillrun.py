@@ -38,6 +38,7 @@ QUOTED_KEY = re.compile(r"""^(?!["']<<["'])("[^"\\]*"|'(?:[^'\\]|'')*')[ \t]*:([
 BREAKS = re.compile("[\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]")   # line breaks to YAML or to Python that this reader does not split on
 BLOCK_HEADER = re.compile(r"^[|>][0-9+\-]*$")
 ALIAS_ANCHOR_TAG = re.compile(r"^(?:[&!]|\*[^ \t,\[\]{}])")   # a bare * is a tool pattern; *name is a YAML alias
+RESERVED_START = re.compile(r"^(?:[|>@`%,\]}]|[-?:](?:[ \t]|$)|\*[ \t])")   # YAML white space is a space or a tab
 PLAIN_SCALAR = re.compile(r"^(?:[-+]?\d[\d_.]*|true|false|null|~|yes|no|on|off)$", re.I)
 
 
@@ -182,7 +183,7 @@ def _unfollowed(value):
         return "a YAML alias, anchor or tag"
     if value.startswith('"') and "\\" in value:
         return "an escape in a quoted value"
-    if value[:1] in tuple("|>@`%,]}") or value.startswith(("- ", "? ", ": ", "* ")):
+    if RESERVED_START.match(value):
         return "a value that starts with a character YAML reserves"
     return None
 
