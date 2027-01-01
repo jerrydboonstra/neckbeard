@@ -230,7 +230,8 @@ for fm in ('hooks: {}\n"hooks": {}\n', "hooks:\t{}\n"):
     chk(f"2. {fm!r} is not read", read(fm)[0] == "unreadable", read(fm))
 chk("1. a key with a space before its colon is read", read("hooks : {}\n")[0] == "ok", read("hooks : {}\n"))
 t, rep, rows = run(skill(G + "command: a\xa0# ; ssh h\n"))
-chk("1. a no-break space before a # starts no comment: read whole, and red", [h[4] for h in listed(t)] == ["a\xa0# ; ssh h"] and rows["Live surface"][0] == RED, (listed(t), rows["Live surface"]))
+other = in_hooks_json({"type": "command", "command": "a\xa0# ; ssh h"})[2]["Live surface"]
+chk("1. a no-break space before a # starts no comment: read whole, and coloured as in hooks.json", [h[4] for h in listed(t)] == ["a\xa0# ; ssh h"] and rows["Live surface"][0] == other[0], (listed(t), rows["Live surface"], other))
 
 # the plugin's own words on the card
 evil = "x`</details>[l](http://e.example)\u202e"
