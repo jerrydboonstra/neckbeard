@@ -146,7 +146,7 @@ for name, command in [(n, c) for n, c, *_ in FOUND + HELD + REAL] + HARMLESS:
     words, before = tool.command_words(command), today(command)
     rest = words[len(before):]
     chk(f"order, {name}: today's words first, then new ones once each", words[:len(before)] == before and len(set(rest)) == len(rest) and not set(rest) & set(before), (words, before))
-chk("a command that is itself a $( ) gains no word", "ssh" not in tool.command_words("echo 'a\nb'; $(ssh h) x; echo 'c\nd'") and not any(part1.FOLLOWED in w for w in tool.command_words("echo 'a\nb'; $(ssh h) x; echo 'c\nd'")), tool.command_words("echo 'a\nb'; $(ssh h) x; echo 'c\nd'"))
+chk("a command that is itself a $( ) gains no word", "ssh" not in tool.command_words("echo 'a\nb'; $(ssh h) x; echo 'c\nd'") and not any(getattr(part1, "FOLLOWED", "\x01") in w for w in tool.command_words("echo 'a\nb'; $(ssh h) x; echo 'c\nd'")), tool.command_words("echo 'a\nb'; $(ssh h) x; echo 'c\nd'"))
 # 5. long input stays fast
 import time
 for unit in ("'", "\"", "$(", "${", "`", "$((", "$'", "\"$(", "<<E\n", "<<E ", "\\\n", "((", ";", "<<E\nE\n"):
