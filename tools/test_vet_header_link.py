@@ -224,7 +224,26 @@ def two_files(first):
 
 
 whole("a null version falls to package.json", two_files(None), "demo 1.2.3")
-whole("a version that can't be printed does not fall to package.json", two_files("\ud800"))
+
+def check_two(first, reported):
+    """--check on a target whose plugin.json says FIRST and package.json 1.2.3, against a report that names REPORTED. It needs no
+    inventory, which cannot write a lone surrogate into its dossier."""
+    tmp = os.path.realpath(tempfile.mkdtemp())
+    try:
+        os.makedirs(os.path.join(tmp, "demo", ".claude-plugin"))
+        with open(os.path.join(tmp, "demo", ".claude-plugin", "plugin.json"), "w") as f:
+            json.dump({"name": "demo", "version": first}, f)
+        with open(os.path.join(tmp, "demo", "package.json"), "w") as f:
+            json.dump({"version": "1.2.3"}, f)
+        with open(os.path.join(tmp, "r.md"), "w", encoding="utf-8") as f:
+            f.write(f"`2026-01-01` \u00b7 demo {reported} \u00b7 made by neckbeard {NBV}\n")
+        return subprocess.run([VET, "--check", os.path.join(tmp, "r.md"), os.path.join(tmp, "demo")], capture_output=True, text=True)
+    finally:
+        shutil.rmtree(tmp)
+
+
+c = check_two("\ud800", "1.2.3")
+chk("a version that can't be printed does not fall to package.json", (c.returncode, "isn't plain" in c.stderr), (1, True))
 checked = folder("p", "1.0\nINJECTED", check=True)[3]
 chk("--check, a version with a line break: its text is in neither stream",
     (checked.returncode, "isn't plain" in checked.stderr, "INJECTED" in checked.stdout + checked.stderr), (1, True, False))
