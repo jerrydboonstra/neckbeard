@@ -182,6 +182,8 @@ def _unfollowed(value):
         return "a YAML alias, anchor or tag"
     if value.startswith('"') and "\\" in value:
         return "an escape in a quoted value"
+    if value[:1] in tuple("|>@`%,]}") or value.startswith(("- ", "? ", ": ", "* ")):
+        return "a value that starts with a character YAML reserves"
     return None
 
 
