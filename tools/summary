@@ -23,8 +23,8 @@ read in full is never 🟩: a 🟩 outcome becomes 🟨. A section that is not-a
                       hook is a command hook that was read.
   Read completeness   tools/part1's overall read state, as its colour.
 
-A command word is the first word of each piece of the command, cut at newlines and at `|`, `&&`, `||`, `;` and `&` outside quotes, with
-leading NAME=value words skipped (tools/part1's words()), compared by basename; an MCP server's command is compared by its first
+A command word is the first word of each piece of the command, cut at newlines and at `|`, `&&`, `||`, `;` and `&` outside quotes (comments dropped;
+a # starts one only at the start of a word), with leading NAME=value words skipped (tools/part1's words()), compared by basename; an MCP server's command is compared by its first
 word and each of its args whole, by basename. Inline code (`bash -c`, `node -e`), hook script bodies and commands behind a wrapper (sudo, timeout, command,
 nohup, exec, xargs, subshells, `$( )`, backticks) are not searched. A hook command over tools/part1's MAX_COMMAND characters is too long to
 read and makes Live surface 🟧. A size that is not a whole number counts as an unread input, and so does a wrong-typed mcp_servers.servers, hooks.mods or
@@ -79,21 +79,30 @@ def size_of(v):
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
 
 
+PUNCTUATION = re.compile(r">&|<&|&>>|&>|>\||\|\||&&|\|&|.", re.S)
+SPLIT_AT = {";", "|", "||", "&&", "&", "|&"}
+
+
 def command_words(command):
     """The first word of each piece of a command, as a basename. The command is cut at newlines, then at | && || ; and & outside
     quotes (a piece the shell would not cut, such as 'cd /app && x' inside quotes, stays whole); a line shlex cannot parse is cut
-    at those characters wherever they stand. Each piece goes through tools/part1's words()."""
+    at those characters wherever they stand. Comments are dropped first (tools/part1's uncommented(): a # starts one only at the start
+    of a word). Each piece goes through tools/part1's words()."""
     out = []
-    for line in command.split("\n") if isinstance(command, str) else []:
+    for line in part1.uncommented(command).split("\n") if isinstance(command, str) else []:
         try:
             lex = shlex.shlex(line, posix=True, punctuation_chars=True)
-            lex.whitespace_split = True
+            lex.whitespace_split, lex.commenters = True, ""
             toks, groups = list(lex), [[]]
             for t in toks:
-                if t and set(t) <= set("|&;"):
-                    groups.append([])
-                else:
+                if not (t and set(t) <= set("();<>|&")):
                     groups[-1].append(t)
+                    continue
+                for op in PUNCTUATION.findall(t):   # cut wherever a separator stands in the run, and keep a redirection whole
+                    if op in SPLIT_AT:
+                        groups.append([])
+                    else:
+                        groups[-1].append(op)
             pieces = [shlex.join(g) for g in groups if g]
         except ValueError:
             pieces = SEPARATORS.split(line)
@@ -384,7 +393,7 @@ def footer():
         "the null device, not to a file. unknown: a write whose target this scan can't work out from the code's text.",
         f"- Live surface: 🟥 a hook or MCP command runs {', '.join(RULES['remote_shell'])} (each a remote shell); "
         f"🟧 any MCP server, any Claude Code mod, an http hook (a hook of type http, also one whose address could not be read), a hook running {', '.join(RULES['network'])} or holding an http:// or https:// URL, or a hook command too long to read; 🟨 any other hook (a command, mcp_tool, prompt or agent hook, or one that could not be read); 🟩 none. 'local scripts only' is said only when every hook is a command hook that was read. "
-        "A command word is the first word of each piece, cut at newlines and at | && || ; & outside quotes, after NAME=value words, by basename; an MCP server's command is compared by its first word and each of its args whole, by basename. "
+        "A command word is the first word of each piece, cut at newlines and at | && || ; & outside quotes, comments dropped (a # starts one only at the start of a word), after NAME=value words, by basename; an MCP server's command is compared by its first word and each of its args whole, by basename. "
         "The scan does not search inline code (bash -c, node -e), hook script bodies, or commands behind a wrapper (sudo, timeout, command, nohup, exec, xargs, ( ), { }, !, $( ) or backticks).",
         "A command a skill or command file runs as it loads (an inline !`...` or a ```! block in its Markdown) is judged as a hook command is. "
         "A hook in a skill's or command file's frontmatter is judged as a hook in hooks/hooks.json is, and said to be one a skill or command file brings. "

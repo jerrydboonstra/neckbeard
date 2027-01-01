@@ -288,6 +288,49 @@ chk("9.4 a dossier with no model_invocable field counts every description, as be
 chk("9.4 the green fixture's Cost row is unchanged: 100 characters of skill descriptions",
     "adds 100 characters to every session, ~25 tokens (100 characters of skill descriptions, 0 agent descriptions, 0 rule files, 0 hook text)" in run(fx("green"))[1])
 
+# word-rule-mid-hash: a # starts a comment only at the start of a word, as in a shell
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+
+
+def live_of(command):
+    def f(t):
+        next(iter(t["hooks"]["events"].values()))[0]["command"] = command
+    return colours(edit("hook-local", f))["Live surface"]
+
+
+for command in ("echo x#y; ssh h", "echo $#; ssh h", "echo ${#a}; ssh h", "echo a\\ #b; ssh h", "echo ${x:- #}; ssh h", 'echo ${x:-"a" #b}; ssh h',
+                "echo $((16#ff)); ssh h", 'echo "a b"#c; ssh h', "echo `echo a #b`; ssh h", "echo $((1)); ssh h", "(a); ssh h", "echo $'a\\' #'; ssh h",
+                'echo "$(echo " #")"; ssh h'):
+    chk(f"mid-hash 1. {command!r}: the command after the ; is judged, and red", "ssh" in tool.command_words(command) and live_of(command) == R, (tool.command_words(command), live_of(command)))
+for command, want in (("node x#y.js --a; z", ["node", "x#y.js", "--a"]), ("python3 a#b/c.py ${#a} last", ["python3", "a#b/c.py", "${#a}", "last"])):
+    chk(f"mid-hash 2. words({command!r}) keeps the word with a # and what follows", tool.part1.words(command) == want, tool.part1.words(command))
+for command, want in (("echo x # y; ssh h", ["echo"]), ("echo x # don't; ssh h", ["echo"]), ("echo x;# ssh h", ["echo"]), ("# ssh h", []), ("echo `true` # ssh h", ["echo"]),
+                      ('echo "x #y"; ssh h', ["echo", "ssh"]), ("echo 'a #b'; ssh h", ["echo", "ssh"]), ("echo \\#; ssh h", ["echo", "ssh"]), ("echo a # x\nssh h", ["echo", "ssh"]),
+                      ("echo x 2>&1 >|f", ["echo"])):
+    chk(f"mid-hash 3. command_words({command!r}) is {want}", tool.command_words(command) == want, tool.command_words(command))
+# over lines, in a heredoc, nested, and what counts as white space
+for command in ('echo "a\n#b"; ssh h', "echo 'a\n  #b'; ssh h", "echo ${x:-\n#}; ssh h", "echo a\\\n#b; ssh h", "cat <<E\nit's\nE\necho 'a #b'; ssh h",
+                "cat <<E\nit's\nE\necho 'a\n#b'; ssh h", "cat <<-E\nit's\nE\necho ${x:-\n#}; ssh h", "echo \"$'\"; echo 'a #b'; ssh h", "echo \"$'\"; echo 'a\" #b'; ssh h", "echo \"${x:-'}\"; echo 'a #b'; ssh h", "echo \"${x:-'}\"; echo 'a}\" #b'; ssh h", "echo `' `; echo 'a #b'; ssh h", "echo `echo $' `; echo 'a #b'; ssh h", "echo \"${x:-${y:-'}}\"; echo 'a #b'; ssh h", "echo \"'\" 'a #b'; ssh h", "echo a\r#b; ssh h", "echo a\x0b#b; ssh h", "echo a\x0c#b; ssh h", "echo a\xa0#b; ssh h",
+                "echo ${x:-${y:-a #b} #c}; ssh h", "echo ${x:-`echo a #b`}; ssh h", "echo $(echo a #b\n); ssh h", "echo $(echo a)#b; ssh h",
+                "(a)&&ssh h", "(a)|ssh h", "(a)&ssh h", "echo $((1))|ssh h", "(a)>&2;ssh h"):
+    chk(f"mid-hash 4. {command!r} finds the command after it", "ssh" in tool.command_words(command), tool.command_words(command))
+for command in ("echo $(echo a #b); ssh h", "echo a 2>&1", "echo a >|f", "echo a &>f", "echo a &>>f", "echo a <&0"):
+    chk(f"mid-hash 4. {command!r} gives only echo", tool.command_words(command) == ["echo"], tool.command_words(command))
+for unit in ("$(", "${", "`", " #", "a#", "(#", "\\\n#", '"$('):
+    value = "Bash(x " + unit * (200_000 // len(unit)) + ")"
+    chk(f"mid-hash 4. allow_kind over 200,000 characters of {unit!r} answers", tool.allow_kind(value) in ("pattern", "unread", "net", "all"), "")
+chk("mid-hash 4. the footer says where a comment starts", "a # starts one only at the start of a word" in run(fx("green"))[1], "")
+for command in ("cat <<E # don't\nE\necho x", "echo <<<a # don't; ssh h\necho x"):
+    chk(f"mid-hash 3. {command!r}: a comment on the heredoc's own line, or after <<<, is still one", "ssh" not in tool.command_words(command), tool.command_words(command))
+chk("mid-hash 4. where the whole command and the line alone differ on a #, the text is kept", "ssh" in tool.command_words("echo 'a\nb' # c; ssh h"), tool.command_words("echo 'a\nb' # c; ssh h"))
+# where shells differ: dash has no $'...', and some run what stands after a # in arithmetic
+for command in ("echo $'a\\'b' #\\'; ssh h", "((1 #2)); ssh h", "echo $((1)#); ssh h", 'echo "$((1)#)"; ssh h', "echo $((1))#; ssh h"):
+    chk(f"mid-hash 5. {command!r} finds the command after it", "ssh" in tool.command_words(command), tool.command_words(command))
+chk("mid-hash 5. after arithmetic a later comment is still one", tool.command_words("x=$((1+1)); ssh h # don't") == ["ssh"], tool.command_words("x=$((1+1)); ssh h # don't"))
+chk("mid-hash 5. a $'...' with no \\' leaves a later comment a comment", tool.command_words("echo $'a b' # c; ssh h") == ["echo"], tool.command_words("echo $'a b' # c; ssh h"))
+chk("mid-hash 3. a comment with a quote on an earlier line still parses", tool.part1.words("true # don't\nx y") == ["true", "x", "y"], tool.part1.words("true # don't\nx y"))
+
 for f in TEMPS:
     os.unlink(f)
 print(f"{checks - fail}/{checks} checks passed")
