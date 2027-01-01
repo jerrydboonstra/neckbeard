@@ -98,7 +98,7 @@ chk("1. http: Live surface is orange and its whole text is that a hook may reach
 chk("1. http: the Hooks section is read in full", state(t) == "read", state(t))
 chk("1. http: the dossier keeps the entry with its type and url and no command",
     [c for c in hk(t).get("events", {}).get("Stop", [])] == [{"matcher": None, "type": "http", "url": HTTP["url"], "file": "hooks/hooks.json"}], hk(t).get("events"))
-chk("1. http: the hook text is said to be unknown: Hook-injected text is partly read and Cost is not green",
+chk("1. http: what the hook adds is said to be unknown (the note) and Cost is not green",
     "what 1 http hook adds isn't known" in rep and GREEN not in row(rep, "Cost")[0], (row(rep, "Cost"), rep[:1500]))
 
 # 1b. the address is cut to scheme, host, port and path; nothing secret reaches the report or a note; the dossier keeps the url as written
@@ -188,8 +188,17 @@ t, rep = look(plugin([CURL]))
 chk("5. a curl command hook alone keeps today's words", "hook commands that may reach the network" in row(rep, "Live surface")[1], row(rep, "Live surface"))
 
 # 6. the rule text in the footer names an http hook
+t, rep = look(plugin([HTTP]))
 chk("6. the Live surface rule text names an http hook and when local scripts only is said",
     re.search(r"\U0001F7E7[^\n]*an http hook[^\n]*local scripts only[^\n]*is said only when every hook is a command hook that was read", rep), rep[-1800:])
+
+# 6b. an address with an IPv6 host; an unreadable hook beside an http hook; two hook types in one note
+t, rep = look(plugin([{"type": "http", "url": "http://[::1]:8080/x"}]))
+chk("6b. an IPv6 host keeps its brackets and port", "- Stop: http `http://[::1]:8080/x`" in card_lines(rep), card_lines(rep))
+t, rep = look(plugin([HTTP, BAD["an agent hook with no prompt"]]))
+chk("6b. an unreadable hook beside an http hook: orange, and not read in full", row(rep, "Live surface")[1] == NETWORK_LINE + " (not read in full)", row(rep, "Live surface"))
+t, rep = look(plugin([HTTP, OTHERS["prompt"][0]]))
+chk("6b. two types in one note", "what 1 http hook and 1 prompt hook add isn't known" in rep, rep[:1500])
 
 # 7. subagent reach follows the event of a hook, read or not
 def reach(events):
@@ -198,8 +207,7 @@ def reach(events):
 
 BADHOOK = {"type": "telepathy"}
 same, _ = reach({"Stop": [LOCAL]})
-chk("7a. an unread hook on Stop only: the answer any Stop hook gets", reach({"Stop": [BADHOOK]})[0] == same is not None or reach({"Stop": [BADHOOK]})[0] == same,
-    (reach({"Stop": [BADHOOK]}), same))
+chk("7a. an unread hook on Stop only: the answer any Stop hook gets", reach({"Stop": [BADHOOK]})[0] == same, (reach({"Stop": [BADHOOK]}), same))
 chk("7b. unread hooks only, on PreToolUse: unknown", reach({"PreToolUse": [BADHOOK]})[0] is None, reach({"PreToolUse": [BADHOOK]}))
 chk("7b. unread hooks only, on SubagentStart: unknown", reach({"SubagentStart": [BADHOOK]})[0] is None, reach({"SubagentStart": [BADHOOK]}))
 chk("7c. a command hook read on PreToolUse beside an unread one: true", reach({"PreToolUse": [BADHOOK, LOCAL]})[0] is True, reach({"PreToolUse": [BADHOOK, LOCAL]}))
