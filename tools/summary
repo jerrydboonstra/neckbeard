@@ -137,6 +137,20 @@ def hook_kinds(hooks):
     return kinds
 
 
+def hidden_line(t):
+    """The line for characters a person can't see (hidden-text-marked), or None: a finding, so no row changes colour. At most 10
+    places (file, then line) are named; the total is always the full count, and "and N more" counts every place left out."""
+    h = t.get("hidden_text")
+    if not isinstance(h, dict) or not isinstance(h.get("total"), int) or isinstance(h.get("total"), bool) or not isinstance(h.get("places"), list):
+        return None
+    places = [p for p in h["places"] if isinstance(p, dict) and isinstance(p.get("line"), int) and isinstance(p.get("count"), int)]
+    more = h.get("more") if isinstance(h.get("more"), int) and not isinstance(h.get("more"), bool) else 0
+    left = len(h["places"]) - 10 + more if len(h["places"]) > 10 else more
+    named = ", ".join(f"{safe(p.get('file'))} line {p['line']} ({p['count']})" for p in places[:10])
+    line = f"- **Hidden characters**: {h['total']} in the text neckbeard read (not counted in any row's colour): {named}" + (f" and {left} more" if left else "") + "."
+    return line.replace("<", "&lt;")   # a body line of a card is escaped the same way
+
+
 def finish(colour, line, states):
     """A row's colour, line and input states, after the never-green rule: a 🟩 whose inputs were not all read in full is 🟨, and
     any row not read in full says so, so a line never claims an absence nobody read."""
@@ -310,6 +324,9 @@ def render(d):
     unread = sorted(k for k, v in t["read_status"].items() if state_of(v) not in ("read", "not-applicable"))
     if unread:
         notes.append(("- **Read completeness**: not read in full: " + ", ".join(f"{safe(k)} ({safe(state_of(t['read_status'][k]))})" for k in unread) + ".").replace("<", "&lt;"))   # a body line of a card is escaped the same way (tools/cards.py)
+    found = hidden_line(t)
+    if found:
+        notes.append(found)
     out += ([""] + notes if notes else []) + [""] + card("", "How the colours are set", "", footer()) + [""]
     return "\n".join(out)
 

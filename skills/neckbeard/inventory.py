@@ -25,6 +25,7 @@ import tempfile
 
 # a caller that loads this file by path still finds its sibling modules
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import hidden_text
 import inventory_core
 from inventory_core import (  # noqa: F401  (each name stays reachable as inventory.<name>)
     READ_LIMIT, _Note, _name_from_path, _note, _prune_skipped, _rel, _walk_error, _walk_gaps, _within,
@@ -415,6 +416,9 @@ def main():
             add_live_mcp(target_dossier, path, args.live_mcp, args.live_mcp_timeout, args.live_mcp_max_bytes,
                          args.live_mcp_max_pages, args.live_mcp_max_items)
         add_read_status(target_dossier)
+        hidden = hidden_text.scan(target_dossier, path if os.path.isdir(path) else os.path.dirname(path))
+        if hidden:
+            target_dossier["hidden_text"] = hidden   # a finding, not a read note: no section changes state
         target_dossier["resolved_via"] = resolution
         target_dossier["requested_target"] = args.target
         if classifiable_items(target_dossier):

@@ -257,6 +257,11 @@ def add_read_status(dossier):
     required keyword, and tools/test_read_status.py scans the source so a site without one fails. Every other key of the dossier
     is as it was; this only adds.
 
+    One more key, not a read note: hidden_text (skills/neckbeard/hidden_text.py, added by inventory.py after this), {"total": every
+    character, "places": [{"file", "line", "count"}] in file then line order, at most 1,000, "more": the places left out when there
+    are any}, for characters a person can't see in the text read for skills, companion files, commands, agents and rule files. Absent
+    when none is found; no section changes state.
+
     Where the notes come from. Each site below records its own note on the list inventory_target passed
     down (`notes=`), kept as target["_read_notes"] until this folds it in and deletes it. Reason keys
     the dossier already carries (refused, truncated, imports_not_followed, parse_error,
