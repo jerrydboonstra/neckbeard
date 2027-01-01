@@ -4,6 +4,28 @@
 
 What each round cost the tool is written up in `CASE-STUDIES.md`. This file is the short version.
 
+## 2.1.2 (2027-01-02)
+
+### Security
+- **neckbeard ignores your Python settings when it reads a plugin.** This covers `tools/vet`, `tools/neckbeard`, `tools/vet-repeat` and the skill. 2.1.1 fixed this only for people with neither `PYTHONPATH` nor `PYTHONUSERBASE` set. Until you update, unset both.
+
+### Colours you may see change
+- **A plugin with a part neckbeard doesn't read now shows yellow where it showed green.** The report names the part: an LSP server, a monitor, an output style, a workflow, a theme, a channel, a program in `bin/`, or another plugin it installs. Each part affects only the rows it could change.
+- **A manifest or a marketplace listing that can't be read leaves no row green.**
+- **A report on a folder says when no marketplace listing was checked,** since a listing may add parts.
+
+### What a plugin runs
+- **Live surface covers skills and commands.** It counts the shell commands they run as they load, the tools they may use without asking, and the hooks they set. A tools value neckbeard can't read is named.
+- **Command and agent files are read wherever Claude Code loads them from:** subfolders, the places the manifest names, and commands written inside it. One that can't be read is named.
+- **Hooks and MCP servers are read from their default files and the manifest together.** Any source that can't be read is named.
+- **A hook that isn't a shell command shows its type,** such as `http` or `prompt`, and is no longer called a local script.
+- **Hook commands are read more as a shell reads them:** a `#` inside a word, and text in quotes or a heredoc that runs over several lines.
+
+### Report
+- **Characters you can't see are listed and printed as codes,** such as `‹U+200B›`.
+- **A version that isn't plain text is left out of the header,** and odd characters in a folder's name print as dashes. `tools/vet --check` says when it can't compare such a version.
+- **A stray `.git` folder no longer gives the badge or a link a wrong path,** or marks a clean repo as changed.
+
 ## 2.1.1 (2027-01-01)
 
 ### Security

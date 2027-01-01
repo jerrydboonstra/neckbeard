@@ -7,7 +7,7 @@ A plugin's published report is the facts report: what the plugin adds to a sessi
 Write it with a clone of neckbeard and one command in your plugin's folder:
 
 ```bash
-git clone --depth 1 --branch v2.1.1 https://github.com/jerrydboonstra/neckbeard /tmp/nb
+git clone --depth 1 --branch v2.1.2 https://github.com/jerrydboonstra/neckbeard /tmp/nb
 /tmp/nb/tools/vet . docs/neckbeard-report.md --facts
 ```
 
@@ -40,14 +40,14 @@ shields.io reads the badge from this file, which `tools/vet` writes (the logo's 
 
 Read completeness, how much of the plugin neckbeard could read, is in the report's summary, not on the badge.
 
-A release can leave the report describing an older version. `tools/vet --check REPORT TARGET` catches that: it compares the version in the report's header with the one in your `plugin.json` and fails when they differ. It needs only python3, so it fits in CI. As a GitHub Actions job, with the neckbeard tag pinned:
+A release can leave the report describing an older version. `tools/vet --check REPORT TARGET` catches that: it compares the version in the report's header with the one in your `plugin.json` and fails when they differ. It also fails, and says so, when your version isn't plain text and so can't be compared. It needs only python3, so it fits in CI. As a GitHub Actions job, with the neckbeard tag pinned:
 
 ```yaml
 neckbeard-report:
   runs-on: ubuntu-latest
   steps:
     - uses: actions/checkout@v4
-    - run: git clone --depth 1 --branch v2.1.1 https://github.com/jerrydboonstra/neckbeard /tmp/nb
+    - run: git clone --depth 1 --branch v2.1.2 https://github.com/jerrydboonstra/neckbeard /tmp/nb
     - run: /tmp/nb/tools/vet --check docs/neckbeard-report.md .
 ```
 
@@ -69,7 +69,7 @@ A repo can declare its test fixtures, the files it keeps broken on purpose, in a
 
 ## Invite an author
 
-After you vet someone else's public plugin, and the report is worth sharing, you can invite its author to publish one. Run the `/tmp/nb/tools/vet` command above from a clone of their plugin, so the badge line links to `docs/neckbeard-report.md`. Use neckbeard 2.1.1 or later for this: an older version started inside the clone can run Python files that the plugin ships.
+After you vet someone else's public plugin, and the report is worth sharing, you can invite its author to publish one. Run the `/tmp/nb/tools/vet` command above from a clone of their plugin, so the badge line links to `docs/neckbeard-report.md`. Use neckbeard 2.1.2 or later for this: an older version started inside the clone can run Python files that the plugin ships.
 
 A good invitation includes:
 
