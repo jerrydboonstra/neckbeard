@@ -7,7 +7,7 @@ A plugin's published report is the facts report: what the plugin adds to a sessi
 Write it with a clone of neckbeard and one command in your plugin's folder:
 
 ```bash
-git clone --depth 1 --branch v2.1.1 https://github.com/jerrydboonstra/neckbeard /tmp/nb
+git clone --depth 1 --branch v2.1.2 https://github.com/jerrydboonstra/neckbeard /tmp/nb
 /tmp/nb/tools/vet . docs/neckbeard-report.md --facts
 ```
 
@@ -47,7 +47,7 @@ neckbeard-report:
   runs-on: ubuntu-latest
   steps:
     - uses: actions/checkout@v4
-    - run: git clone --depth 1 --branch v2.1.1 https://github.com/jerrydboonstra/neckbeard /tmp/nb
+    - run: git clone --depth 1 --branch v2.1.2 https://github.com/jerrydboonstra/neckbeard /tmp/nb
     - run: /tmp/nb/tools/vet --check docs/neckbeard-report.md .
 ```
 
@@ -69,7 +69,7 @@ A repo can declare its test fixtures, the files it keeps broken on purpose, in a
 
 ## Invite an author
 
-After you vet someone else's public plugin, and the report is worth sharing, you can invite its author to publish one. Run the `/tmp/nb/tools/vet` command above from a clone of their plugin, so the badge line links to `docs/neckbeard-report.md`. Use neckbeard 2.1.1 or later for this: an older version started inside the clone can run Python files that the plugin ships.
+After you vet someone else's public plugin, and the report is worth sharing, you can invite its author to publish one. Run the `/tmp/nb/tools/vet` command above from a clone of their plugin, so the badge line links to `docs/neckbeard-report.md`. Use neckbeard 2.1.2 or later for this: an older version started inside the clone can run Python files that the plugin ships.
 
 A good invitation includes:
 
