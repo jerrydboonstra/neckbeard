@@ -131,6 +131,7 @@ def safe(text, root="", cap=200):
 
 WORD_BREAKS = " \t\n;&|()<>"   # a # right after one of these, unquoted and outside ${ }, starts a comment; after anything else it is part of the word
 BACKTICK_OR_LINE = re.compile(r"(?<!\\)`|\n")
+HEREDOC = re.compile(r"(?<!<)<<(?!<)")   # << that is not <<<: a heredoc, whose body is not shell text
 
 
 def _comments(text):
@@ -203,16 +204,20 @@ def _comments(text):
 
 def uncommented(command):
     """command without its comments. A # is one only when the whole command and its own line read alone both say so: a quote or ${ left open
-    over lines is seen by the first, and a heredoc's text that would open one is not trusted over the second. Where they differ, the text is kept."""
+    over lines is seen by the first, and a heredoc's text that would open one is not trusted over the second. Where they differ, the text is kept, and
+    so is everything after the line of a heredoc, whose body neither scan follows."""
     if "#" not in command:
         return command
     alone, at = {}, 0
     for line in command.split("\n"):
         alone.update({at + a: at + b for a, b in _comments(line)})
         at += len(line) + 1
+    m = HEREDOC.search(command)
+    trusted = command.find("\n", m.end()) if m else -1
+    trusted = len(command) if trusted < 0 else trusted
     out, last = [], 0
     for a, b in _comments(command):
-        if a in alone:
+        if a in alone and a < trusted:
             out.append(command[last:a])
             last = min(b, alone[a])
     return "".join(out) + command[last:]
