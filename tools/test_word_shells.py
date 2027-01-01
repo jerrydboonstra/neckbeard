@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""command_words() in tools/summary reads a command a second time, as a shell does (quoted text over lines, a backslash at a line's end,
+heredocs, $'...', $( ), backticks, ${ }), and adds what that finds to the words the first reading gives. This file holds the cases in
+the item's table, the harmless text blocks that must not turn a row red, the same shapes run in the shells on this host with stand-ins for ssh and
+curl, and a seeded random comparison with the first reading (copied below as today()). A shell the host lacks is skipped, and says so.
+
+    python3 tools/test_word_shells.py
+"""
+import importlib.machinery, importlib.util, os, random, shlex, shutil, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.dont_write_bytecode = True
+loader = importlib.machinery.SourceFileLoader("summary_mod", os.path.join(HERE, "summary"))
+spec = importlib.util.spec_from_loader("summary_mod", loader)
+tool = importlib.util.module_from_spec(spec)
+loader.exec_module(tool)
+part1 = tool.part1
+fail = checks = 0
+
+
+def chk(name, ok, detail=""):
+    global fail, checks
+    checks += 1
+    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f"  {detail}"))
+    if not ok:
+        fail += 1
+
+
+def today(command):
+    """command_words() before the second reading was added: a copy, so the new one is compared with a fixed thing."""
+    out = []
+    for line in part1.uncommented(command).split("\n") if isinstance(command, str) else []:
+        try:
+            lex = shlex.shlex(line, posix=True, punctuation_chars=True)
+            lex.whitespace_split, lex.commenters = True, ""
+            toks, groups = list(lex), [[]]
+            for t in toks:
+                if not (t and set(t) <= set("();<>|&")):
+                    groups[-1].append(t)
+                    continue
+                for op in tool.PUNCTUATION.findall(t):
+                    if op in tool.SPLIT_AT:
+                        groups.append([])
+                    else:
+                        groups[-1].append(op)
+            pieces = [shlex.join(g) for g in groups if g]
+        except ValueError:
+            pieces = tool.SEPARATORS.split(line)
+        for piece in pieces:
+            w = part1.words(piece)
+            if w:
+                out.append(os.path.basename(w[0]))
+    return out
+
+
+Q3 = "echo 'a\nb'; ssh h; echo 'c\nd'"
+# the item's table: (number, command, words that must be found, in addition to today's)
+FOUND = [("1", Q3, ["ssh"]), ("2", "curl \\\n -s x", ["curl"]), ("3", "cat <<E\nx\nE\n" + Q3, ["ssh"]), ("4", "cat <<A <<B\nit's\nA\nb\nB\n" + Q3, ["ssh"]),
+         ("5", "echo $'a\\'b'; ssh h; echo x\\'", ["ssh"]), ("6", "echo $((1<<2)); " + Q3, ["ssh"])]
+HELD = [("7", "cat <<E; ssh h\nit's\nE", ["cat", "ssh", "E"]), ("8", "cat <<-E\n\tit's\n\tE\nssh h", ["cat", "E", "ssh"]),
+        ("9", "cat <<E 'a\nb'\nit's\nE\nssh h", ["E", "ssh"]), ("10", "sh <<E\nssh h\nE", ["sh", "ssh", "E"]),
+        ("11", "cat <<'E'\ndon't push\necho 'ok; ssh is off'\nit's\nE", ["cat", "echo", "E"]), ("12", "echo $'don\\'t; ssh h'", ["echo"]),
+        ("13", "echo $'don\\'t; ssh h' 'x'", ["echo"]), ("14", "echo a # see <<E\necho b", ["echo", "echo"])]
+# text a shell runs nothing from (each is quoted text, a heredoc body, or inside $( ), backticks or ${ }): no word may be added to today's
+HARMLESS = [
+    ("must 1a", "echo \"$(cat <<'EOF'\n{\"msg\": \"first; curl later\"}\nEOF\n)\""),
+    ("must 1b", "X=\"$(\n  echo '{\"a\": \"x; curl y\"}'\n)\""),
+    ("must 1c", "git commit -m \"$(cat <<'EOF'\nsay \"stop; ssh is off\" once\nEOF\n)\""),
+    ("backtick in quotes", "echo \"`cat <<'E'\nsay \"stop; ssh is off\" once\nE\n`\""),
+    ("backtick", "X=`cat <<'E'\nsay \"a; ssh b\" it's 'c; ssh d'\nE\n`"),
+    ("${ } in quotes", "echo \"${X:-\"a\n; ssh b\"}\""),
+    ("${ } with a newline", "echo ${X:-'a\nssh b'}"),
+    ("heredoc of JSON with apostrophes", "cat > f <<'EOF'\n{\"it's\": \"don't\", \"n\": 1}\nEOF\necho done"),
+    ("heredoc of Markdown", "cat > f.md <<'EOF'\n# Title\n\nDon't `run` this; it's text.\n- a | b && c\nEOF\necho done"),
+    ("heredoc with an unclosed quote", "cat <<'EOF'\nit's open\nEOF\necho ok"),
+    ("python with quotes and semicolons", "python3 - <<'PY'\nprint(\"a; b\"); x = 'it\\'s'\nPY\necho ok"),
+    ("<< in the text", "cat <<'EOF'\nx << y and <<E in the text\nEOF\necho ok"),
+    ("comment", "echo a # see <<E\necho b"),
+    ("ansi", "echo $'don\\'t; ssh h'"),
+    ("a case inside $( )", "X=\"$(case x in\nx) echo \"a; ssh b\";;\nesac)\""),
+]
+# the row each harmless block gives today (tools/summary, Live surface), as the report prints it: written out, not computed
+ROW = "\U0001F7E8 1 hook command, local scripts only"
+ROWS = {name: ROW for name, command in HARMLESS}
+ROWS["${ } in quotes"] = "\U0001F7E5 runs ssh (a remote shell)"   # red today and after: the ssh is found by today's reading
+# what a shell runs: the second reading must find it
+REAL = [
+    ("must 2", "curl \\\n -s x", "curl"),
+    ("must 3", "cat <<E 'a\nb'\nit's\nE\nssh h", "ssh"),
+    ("must 4", "cat <<E\nit's\nE\n# don't\nssh h", "ssh"),
+    ("must 5", "cat <<E\nx \\\nE\necho 'a\nb'; ssh h; echo 'c\nd'", "ssh"),
+    ("must 6", "(( x = 1<<2 )); " + Q3, "ssh"),
+    ("after a substitution", "X=\"$(cat <<'E'\nit's\nE\n)\"\n" + Q3, "ssh"),
+    ("a NAME=value over lines", "A='x\ny' ssh h", "ssh"),
+    ("env with a value over lines", "env A='x\ny' ssh h", "ssh"),
+    ("an ANSI quote as the command", "$'ssh' h", "ssh"),
+]
+
+# 1. the table
+for number, command, want in FOUND:
+    words = tool.command_words(command)
+    chk(f"row {number}: {want} is found", all(w in words for w in want), words)
+    chk(f"row {number}: today's words come first, in order", words[:len(today(command))] == today(command), (words, today(command)))
+for number, command, want in HELD:
+    chk(f"row {number}: the words are those of the After column", tool.command_words(command) == want, tool.command_words(command))
+# 2. harmless blocks add nothing
+for name, command in HARMLESS:
+    chk(f"harmless, {name}: no word is added", tool.command_words(command) == today(command), (tool.command_words(command), today(command)))
+for name, command, word in REAL:
+    chk(f"{name}: {word} is found", word in tool.command_words(command), tool.command_words(command))
+# 3. text the second reading cannot follow adds nothing
+for name, command in (("an unclosed quote", "echo 'a\nb; ssh h"), ("an unclosed heredoc", "cat <<E\nx\nssh h"), ("an unclosed $(", "echo $(ssh h"),
+                      ("a ' in a quoted ${ }", "echo \"${X:-it's}\n; ssh h\"")):
+    chk(f"unreadable, {name}: no word is added", tool.command_words(command) == today(command), tool.command_words(command))
+# 4. the MCP first word is the first word of the whole list: today's, or the second reading's where today finds none
+chk("the first word, where today's reading finds none", tool.command_words("X='a\nb' ssh h")[:1] == ["ssh"] and today("X='a\nb' ssh h") == [], (tool.command_words("X='a\nb' ssh h"), today("X='a\nb' ssh h")))
+# order and superset, for every command above: today's list first, item for item; the rest has no repeat and nothing already there
+for name, command in [(n, c) for n, c, *_ in FOUND + HELD + REAL] + HARMLESS:
+    words, before = tool.command_words(command), today(command)
+    rest = words[len(before):]
+    chk(f"order, {name}: today's words first, then new ones once each", words[:len(before)] == before and len(set(rest)) == len(rest) and not set(rest) & set(before), (words, before))
+# 5. long input stays fast
+import time
+for unit in ("'", "\"", "$(", "${", "`", "$((", "$'", "\"$(", "<<E\n", "<<E ", "\\\n", "((", ";", "<<E\nE\n"):
+    command = unit * (200_000 // len(unit))
+    t0 = time.time()
+    try:
+        part1.shell_pieces(command)
+        answered = True
+    except Exception as e:   # no RecursionError or other error may reach the report
+        answered = repr(e)
+    chk(f"200,000 characters of {unit!r}: answered, in under a second", answered is True and time.time() - t0 < 1.0, (answered, time.time() - t0))
+
+# 6. the whole report: the Live surface row of each harmless block is the one written in ROWS
+import json, re
+SUMMARY = os.path.join(HERE, "summary")
+FIXTURE = os.path.join(HERE, "fixtures", "summary", "hook-local.dossier.json")
+
+
+def live_row(command):
+    d = json.load(open(FIXTURE))
+    next(iter(d["target"]["hooks"]["events"].values()))[0]["command"] = command
+    f = tempfile.NamedTemporaryFile("w", suffix=".dossier.json", delete=False)
+    json.dump(d, f)
+    f.close()
+    try:
+        out = subprocess.run([sys.executable, SUMMARY, f.name], capture_output=True, text=True).stdout
+    finally:
+        os.unlink(f.name)
+    m = re.search(r"^\| (\S+) \| Live surface \| (.*) \|$", out, re.M)
+    return m and f"{m.group(1)} {m.group(2)}"
+
+
+for name, command in HARMLESS:
+    chk(f"harmless, {name}: the Live surface row is the one it gave before", live_row(command) == ROWS[name], live_row(command))
+chk("row 1: Live surface is red and names ssh", (live_row(Q3) or "").startswith("\U0001F7E5") and "ssh" in (live_row(Q3) or ""), live_row(Q3))
+chk("row 2: Live surface names curl", "curl" in (live_row("curl \\\n -s x") or ""), live_row("curl \\\n -s x"))
+footer = subprocess.run([sys.executable, SUMMARY, FIXTURE], capture_output=True, text=True).stdout
+chk("the footer names quoted text over lines and heredocs as read, and what is not", all(w in footer for w in ("quoted text over lines", "heredocs", "read line by line")), "")
+chk("the docstring names them too", all(w in (tool.command_words.__doc__ or "") for w in ("quoted text over lines", "heredoc", "line by line")), "")
+
+# 7. the same shapes in the shells on this host, with stand-ins for ssh and curl
+SHELLS = {name: shutil.which(name) for name in ("sh", "bash", "dash", "zsh")}
+for name, path in SHELLS.items():
+    print(f"shell {name}: " + (path if path else "not on this host, skipped"))
+chk("a run with no bash and no dash proves nothing", bool(SHELLS["bash"] or SHELLS["dash"]), SHELLS)
+BIN = tempfile.mkdtemp()
+for program in ("ssh", "curl"):
+    open(os.path.join(BIN, program), "w").write('#!/bin/sh\necho RAN-%s >> "$LOG"\n' % program)
+    os.chmod(os.path.join(BIN, program), 0o755)
+COUNTER = iter(range(10**9))
+
+
+def ran(command):
+    """The stand-ins that some shell on this host ran for COMMAND: only the stand-ins on PATH, stdin closed, a folder of its own, the whole process group stopped at 5 seconds."""
+    got = set()
+    work = os.path.join(BIN, "w%d" % next(COUNTER))
+    os.mkdir(work)
+    log = os.path.join(work, "log")
+    for name, path in SHELLS.items():
+        if not path:
+            continue
+        open(log, "w").close()
+        proc = subprocess.Popen([path] + (["-f"] if name == "zsh" else []) + ["-c", command], cwd=work, env={"PATH": BIN + ":/usr/bin:/bin", "LOG": log},
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, 9)
+            proc.wait()
+        got |= {line.replace("RAN-", "") for line in open(log).read().split()}
+    return got
+
+
+from concurrent.futures import ThreadPoolExecutor
+try:
+    with ThreadPoolExecutor(4) as pool:
+        for (name, command), got in zip(HARMLESS, pool.map(ran, [c for n, c in HARMLESS])):
+            chk(f"harmless, {name}: no shell here runs ssh or curl", not got, got)
+        for (number, command, want), got in zip(FOUND, pool.map(ran, [c for n, c, w in FOUND])):
+            chk(f"row {number}: a shell here runs {want}", all(w in got for w in want), got)
+        # 8. seeded random commands: none loses or moves a word of today's reading; a new ssh or curl is one that some shell runs
+        PARTS = ["'", "'", '"', '"', "$(", ")", "${", "}", "`", "<<E", "<<-E", "<<'E'", "\n", "\n", "\nE\n", "\\\n", "#", ";", " ", " ", "x", "ssh h", "curl u", "$'", "\\'",
+                 "((", "))", "&&", "|", "case x in\n", "x) ", ";;\n", "esac", "cat ", "echo "]
+        commands = []
+        for seed in range(400):
+            rnd = random.Random(seed)
+            commands.append("".join(rnd.choice(PARTS) for _ in range(rnd.randint(2, 14))) + rnd.choice(["", "; ssh h", "\nssh h"]))
+        lost, false_new = [], []
+        for command, got in zip(commands, pool.map(ran, commands)):
+            words, before = tool.command_words(command), today(command)
+            if words[:len(before)] != before:
+                lost.append(command)
+                continue
+            new = {w for w in words[len(before):] if w in ("ssh", "curl")}
+            if new - got:
+                false_new.append(command)
+        for command in false_new:
+            print("new word no shell here runs:", repr(command))
+        chk(f"random, {len(commands)} commands from seeds 0 to 399: none loses or moves a word of today's reading", not lost, [repr(c) for c in lost[:3]])
+        chk(f"random, {len(commands)} commands: no ssh or curl is new that no shell here runs", not false_new, [repr(c) for c in false_new[:3]])
+finally:
+    shutil.rmtree(BIN)
+
+print(f"{checks - fail}/{checks} checks passed")
+sys.exit(1 if fail else 0)
