@@ -108,7 +108,7 @@ chk("1b. http: the card prints scheme, host, port and the encoded path only",
     "- Stop: http `https://hooks.example.invalid:8443/caf%C3%A9/a%20b`" in card_lines(rep), card_lines(rep))
 chk("1b. http: no user, password, query or fragment in the report or a note",
     not any(w in rep + notes(t) for w in ("pa55w0rd", "sekret", "frag", "user:", "token=")), rep[:800])
-chk("1b. http: the dossier keeps the url as written", hk(t)["events"]["Stop"][0]["url"] == SECRET, hk(t).get("events"))
+chk("1b. http: the dossier keeps the url as written", (hk(t).get("events", {}).get("Stop") or [{}])[0].get("url") == SECRET, hk(t).get("events"))
 
 # 2. mcp_tool, prompt and agent hooks: the card names the type (mcp_tool: server and tool); Live surface is yellow and counts a hook
 OTHERS = {"mcp_tool": ({"type": "mcp_tool", "server": "scanner", "tool": "security_scan"}, "- Stop: mcp_tool scanner/security_scan"),
@@ -174,7 +174,7 @@ colour, live = row(rep, "Live surface")
 chk("4. no type and a command: read as a command hook, yellow, local scripts only",
     state(t) == "read" and "- Stop: hooks/a.sh" in card_lines(rep) and YELLOW in colour and live == "1 hook command, local scripts only", (state(t), card_lines(rep), colour, live))
 chk("4. the dossier entry of a command hook has no type key, as before",
-    hk(t)["events"]["Stop"] == [{"matcher": None, "command": "${CLAUDE_PLUGIN_ROOT}/hooks/a.sh", "file": "hooks/hooks.json"}], hk(t).get("events"))
+    hk(t).get("events", {}).get("Stop") == [{"matcher": None, "command": "${CLAUDE_PLUGIN_ROOT}/hooks/a.sh", "file": "hooks/hooks.json"}], hk(t).get("events"))
 chk("4. a command hook says nothing of unknown hook text", "hooks_text_unknown" not in hk(t) and "adds isn't known" not in rep, hk(t))
 
 # 5. a web hook beside command hooks: orange, the phrase once, also beside a curl hook and a command too long to read
