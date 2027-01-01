@@ -18,7 +18,9 @@ read in full is never 🟩: a 🟩 outcome becomes 🟨. A section that is not-a
                       found and the scan was not whole; 🟩 nothing found, full scan.
                       A dossier without persistence_detail counts its paths as "files that may write state" (🟧).
   Live surface        🟥 ssh, mosh, telnet, rsh or rlogin as a command word of a hook or MCP command; 🟧 any MCP server, any Claude
-                      Code mod, or a hook running curl, wget or nc or holding an http(s) URL; 🟨 any hook command; 🟩 none.
+                      Code mod, an http hook (a hook of type http), or a hook running curl, wget or nc or holding an http(s) URL; 🟨 any other hook
+                      (a command, mcp_tool, prompt or agent hook, or one that could not be read); 🟩 none. "local scripts only" is said only when every
+                      hook is a command hook that was read.
   Read completeness   tools/part1's overall read state, as its colour.
 
 A command word is the first word of each piece of the command, cut at newlines and at `|`, `&&`, `||`, `;` and `&` outside quotes, with
@@ -110,6 +112,29 @@ def hook_commands(hooks):
     ev = hooks.get("events")
     return [c["command"] for cmds in (ev.values() if isinstance(ev, dict) else []) for c in as_list(cmds)
             if isinstance(c, dict) and isinstance(c.get("command"), str)]
+
+
+WEB_TYPES = ("mcp_tool", "prompt", "agent")   # hook types that are read and are not commands (http is the one that reaches the network)
+
+
+def hook_kinds(hooks):
+    """Each hook entry of the dossier's events as "command", "http", one of WEB_TYPES' names, or "unread" (it could not be read, or
+    has a type this tool does not know); an entry with no usable command and no type is left out, as it always was."""
+    ev = hooks.get("events")
+    kinds = []
+    for cmds in (ev.values() if isinstance(ev, dict) else []):
+        for c in as_list(cmds):
+            if not isinstance(c, dict):
+                continue
+            kind = c.get("type")
+            if c.get("unreadable"):
+                kinds.append("unread")
+            elif kind is None or kind == "command":
+                if isinstance(c.get("command"), str):
+                    kinds.append("command")
+            else:
+                kinds.append(kind if kind in ("http", *WEB_TYPES) else "unread")
+    return kinds
 
 
 def finish(colour, line, states):
@@ -223,16 +248,20 @@ def live(t, sec, hooks):
             states.append("failed")
         first = [] if too_long(s.get("command")) else command_words(s.get("command"))[:1]
         words |= {os.path.basename(str(a)) for a in [*first, *as_list(args)]}
+    kinds = hook_kinds(hooks)
+    web = "http" in kinds
     net = bool(hook_words & set(RULES["network"])) or any(URL.search(c) for c in cmds) or long_cmd
     if words & set(RULES["remote_shell"]):
         colour, line = R, "runs " + ", ".join(sorted(words & set(RULES["remote_shell"]))) + " (a remote shell)"
-    elif servers or mods or net:
+    elif servers or mods or net or web:
         what = [many(len(servers), "MCP server")] if servers else []
         what += [many(len(mods), "Claude Code mod")] if mods else []
-        what += ["hook commands that may reach the network" + (" (one too long to read)" if long_cmd else "")] if net else []
+        what += [("a hook may reach the network" if web else "hook commands that may reach the network") + (" (one too long to read)" if long_cmd else "")] if net or web else []
         colour, line = O, ", ".join(what)
-    elif cmds:
+    elif kinds and set(kinds) == {"command"}:
         colour, line = Y, f"{many(len(cmds), 'hook command')}, local scripts only"
+    elif kinds:
+        colour, line = Y, many(len(kinds), "hook")   # a hook that is not a command, or one not read: not "local scripts only"
     else:
         colour, line = G, "no hook commands, MCP servers or mods found"
     return finish(colour, line, states)
@@ -256,7 +285,7 @@ def footer():
         "or config path, or nothing found and the scan was partial or failed; 🟩 nothing found by a full scan. device: a write to a device, such as "
         "the null device, not to a file. unknown: a write whose target this scan can't work out from the code's text.",
         f"- Live surface: 🟥 a hook or MCP command runs {', '.join(RULES['remote_shell'])} (each a remote shell); "
-        f"🟧 any MCP server, any Claude Code mod, a hook running {', '.join(RULES['network'])} or holding an http:// or https:// URL, or a hook command too long to read; 🟨 any hook command; 🟩 none. "
+        f"🟧 any MCP server, any Claude Code mod, an http hook (a hook of type http), a hook running {', '.join(RULES['network'])} or holding an http:// or https:// URL, or a hook command too long to read; 🟨 any other hook (a command, mcp_tool, prompt or agent hook, or one that could not be read); 🟩 none. 'local scripts only' is said only when every hook is a command hook that was read. "
         "A command word is the first word of each piece, cut at newlines and at | && || ; & outside quotes, after NAME=value words, by basename; an MCP server's command is compared by its first word and each of its args whole, by basename. "
         "The scan does not search inline code (bash -c, node -e), hook script bodies, or commands behind a wrapper (sudo, timeout, command, nohup, exec, xargs, ( ), { }, !, $( ) or backticks).",
         "- Read completeness: 🟩 read in full; 🟨 partly read; 🟥 something unread.",
