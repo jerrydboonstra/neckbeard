@@ -117,7 +117,8 @@ def command_words(command):
     for piece in part1.shell_pieces(command) or []:
         if piece not in seen:
             w = part1.words(piece)
-            seen[piece] = os.path.basename(w[0]) if w and part1.FOLLOWED not in w[0] else None   # a command that is itself a $( ) or backticks gives no word
+            name = os.path.basename(w[0]) if w else ""
+            seen[piece] = name if name and part1.FOLLOWED not in name else None   # a name that is itself a $( ) or backticks gives no word; a path in front of it does not matter
             if seen[piece] and seen[piece] not in known:
                 known.add(seen[piece])
                 out.append(seen[piece])

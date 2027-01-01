@@ -111,6 +111,8 @@ REAL = [
     ("an argument holding backticks with an odd quote", "echo 'a\nb'; ssh h `echo \"it's\"`; echo c", "ssh"),
     ("an argument holding a heredoc in $( )", "echo 'a\nb'; ssh h \"$(cat <<'E'\nit's\nE\n)\"; echo c", "ssh"),
     ("a value holding $( ) before the command", "echo 'a\nb'; X=$(echo \"it's\") ssh h", "ssh"),
+    ("a path that starts with ${ }", "echo 'a\nb'; ${HOME}/bin/ssh h; echo 'c\nd'", "ssh"),
+    ("a path that starts with $( )", "echo 'a\nb'; $(pwd)/ssh h; echo 'c\nd'", "ssh"),
     ("an escaped > before &", "echo 'a\nb' \\>& ssh h; echo 'c\nd'", "ssh"),
     ("an escaped > before |", "echo 'a\nb' \\>| ssh h; echo 'c\nd'", "ssh"),
     ("after a case block", "case x in\na) echo 'q\nr';;\nb) echo b;;\nesac\n" + Q3, "ssh"),
