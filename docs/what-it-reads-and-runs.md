@@ -11,7 +11,7 @@ The [README](../README.md#what-it-runs-fetches-and-sends) has the short version.
 - Every hook event it registers, from `hooks/hooks.json` and the manifest's `hooks`, and whether `SubagentStart` (the event that fires when a subagent starts, so a hook on it reaches every helper session) is one of them.
 - What each hook injects, where a static read can work that out. It follows one hop of local `require()` and rebuilds `path.join(__dirname, ...)` literals.
 - Anything its scripts write to disk outside your project.
-- Any **MCP server** the manifest declares, with its name, command and transport. This remains declaration-only by default. With the explicit `--live-mcp NAME` option, one contained local stdio server can also be initialized and asked only for its advertised metadata. See [What it runs, fetches and sends](#what-it-runs-fetches-and-sends).
+- Any **MCP server** declared in `.mcp.json` or in the manifest's `mcpServers`, with its name, command and transport. For a name in both, the manifest's is listed. A `mcpServers` given as a path or a list is not followed, and the report says so. This remains declaration-only by default. With the explicit `--live-mcp NAME` option, one contained local stdio server can also be initialized and asked only for its advertised metadata. See [What it runs, fetches and sends](#what-it-runs-fetches-and-sends).
 
 No manifest means a plain pack of rules: neckbeard searches wider for skills, and still checks for hooks, because a directory can carry `hooks/hooks.json` with no manifest at all. A single file works too: point it at someone's `CLAUDE.md` and it compares that file's rules against yours.
 

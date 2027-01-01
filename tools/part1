@@ -576,6 +576,7 @@ def render(d, commit):
                for p in as_list(t.get("persistence_candidates"))]
     servers = []
     mcp = t.get("mcp_servers") if isinstance(t.get("mcp_servers"), dict) else {}
+    files = {s.get("file") for s in as_list(mcp.get("servers")) if isinstance(s, dict) and isinstance(s.get("file"), str)}
     for s in as_list(mcp.get("servers")):
         if not isinstance(s, dict):
             servers.append("(unreadable entry)")
@@ -591,7 +592,8 @@ def render(d, commit):
             how = f"{safe(u.scheme)}://{safe(host)}" if u and u.scheme and host else "url"
         elif s.get("command"):
             how = first_word(s["command"])
-        servers.append(f"{name_of(s, root)} ({', '.join(x for x in (safe(s.get('transport')), how) if x)})")
+        where = f" (in {safe(s['file'], root)})" if len(files) > 1 and isinstance(s.get("file"), str) else ""
+        servers.append(f"{name_of(s, root)} ({', '.join(x for x in (safe(s.get('transport')), how) if x)}){where}")
     pj = t.get("plugin_json") if isinstance(t.get("plugin_json"), dict) else {}
     kind = safe(t.get("kind")) or "unknown"
     rf = as_list(t.get("rule_files"))

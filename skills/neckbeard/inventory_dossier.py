@@ -324,8 +324,8 @@ def add_read_status(dossier):
       MC1 mcp_servers -> mcp_servers: .mcp.json exists and does not parse (absent is read, no entries)
       MC2 mcp_servers -> mcp_servers: .mcp.json parses to something that is not an object
       MC3 mcp_servers -> mcp_servers: mcpServers is not an object
-      MC4 mcp_servers -> mcp_servers: plugin.json's mcpServers is a path, which is not followed
-      MC8 mcp_servers -> mcp_servers: plugin.json's mcpServers is neither a path nor an object
+      MC4 mcp_servers -> mcp_servers: plugin.json's mcpServers is a path or a list, which is not followed
+      MC8 mcp_servers -> mcp_servers: plugin.json's mcpServers is a list (MC4), or no path, list or object
       MC5 mcp_servers -> mcp_servers: a server entry that is not an object has no command or url
       MC6 mcp_servers -> mcp_servers: servers at the top of .mcp.json are a guess (ambiguity)
       MC7 mcp_servers -> mcp_servers: .mcp.json resolves outside the tree (refused)

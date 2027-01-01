@@ -30,7 +30,8 @@ import subprocess
 import tempfile
 import time
 
-from inventory_core import open_regular
+from inventory_core import _within, read_json
+from inventory_parts import mcp_declarations
 
 
 PROTOCOL_VERSION = "2025-06-18"
@@ -68,68 +69,44 @@ class LiveMcpError(Exception):
 # not an object or not declared, a command or entrypoint the manifest names that is not there or cannot run): that is
 # the target's fault.
 _TARGET_FAULT_REFUSALS = ("local MCP declaration has no command", "MCP args must be a list", "MCP env must be",
-                          "plugin.json's mcpServers is not an object", "MCP server ",
+                          "plugin.json is there but", "MCP server ",
                           "interpreter declaration has no target-owned entrypoint", "the declared entrypoint is missing",
                           "the declared command is missing", "the declared command is not executable")
+
+_NO_MANIFEST = "plugin.json is there but could not be read as an object, so no server is run"
 
 
 def refusal_cause(reason):
     return "target-fault" if str(reason).startswith(_TARGET_FAULT_REFUSALS) else "tool-limit"
 
 
-def _within(path, root):
-    try:
-        real_path = os.path.realpath(path)
-        real_root = os.path.realpath(root)
-        return real_path == real_root or real_path.startswith(real_root + os.sep)
-    except Exception:
-        return False
-
-
-def _read_json(path):
-    try:
-        with open_regular(path) as f:
-            return json.load(f)
-    except Exception:
-        return None
-
-
 def find_declaration(root, name):
-    """Return one raw MCP declaration using the same precedence as inventory_parts.py."""
-    manifest = None
+    """Return one raw MCP declaration from the same list the report shows (inventory_parts.mcp_declarations)."""
+    manifest, present = None, False
     for candidate in (os.path.join(root, ".claude-plugin", "plugin.json"),
                       os.path.join(root, "plugin.json")):
+        present = present or os.path.lexists(candidate)
         if os.path.isfile(candidate):
             if not _within(candidate, root):
                 return None, "plugin manifest resolves outside the target tree"
-            manifest = _read_json(candidate)
+            manifest = read_json(candidate)
             break
+    if present and not isinstance(manifest, dict):   # nothing is run on a guess at what the manifest says
+        return None, _NO_MANIFEST
 
-    servers = {}
-    source = None
-    if isinstance(manifest, dict):
-        got = manifest.get("mcpServers") or manifest.get("mcp_servers")
-        if got and not isinstance(got, dict):
-            return None, "plugin.json's mcpServers is not an object, so no server is read from it"
-        if isinstance(got, dict) and got:
-            servers, source = got, "plugin.json"
-
-    if not servers:
-        dot = os.path.join(root, ".mcp.json")
-        if os.path.lexists(dot) and not _within(dot, root):
-            return None, ".mcp.json resolves outside the target tree"
-        raw = _read_json(dot)
-        if isinstance(raw, dict) and raw:
-            servers = raw.get("mcpServers") if isinstance(raw.get("mcpServers"), dict) else raw
-            source = ".mcp.json"
-
-    if not isinstance(servers, dict) or name not in servers:
-        available = sorted(str(k) for k in servers) if isinstance(servers, dict) else []
-        return None, "MCP server {!r} is not declared (available: {})".format(
-            name, ", ".join(available) or "none")
-    if not isinstance(servers[name], dict):
+    found = mcp_declarations(manifest or {}, root)
+    servers = found["servers"]
+    if name not in servers:
+        missing = "MCP server {!r} is not declared (available: {})".format(
+            name, ", ".join(sorted(str(k) for k in servers)) or "none")
+        # refusal_cause reads how the text starts, so a place we do not follow or may not open leads
+        limits = [f"{p}: {text}" for p, text, cause in found["problems"] if cause == "tool-limit"]
+        faults = [f"{p}: {text}" for p, text, cause in found["problems"] if cause != "tool-limit"]
+        return None, "; ".join(limits + [missing] + faults)
+    config, source = servers[name]
+    if not isinstance(config, dict):
         return None, "MCP server {!r} has no object declaration".format(name)
-    return {"name": name, "source": source, "config": servers[name]}, None
+    return {"name": name, "source": source, "config": config}, None
 
 
 def _expanded(value, root):

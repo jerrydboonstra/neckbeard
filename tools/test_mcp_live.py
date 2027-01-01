@@ -268,9 +268,9 @@ shutil.copy(SERVER, np_ / "server.py")
 (np_ / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "x", "mcpServers": "./servers.json"}))
 (np_ / ".mcp.json").write_text(json.dumps({"mcpServers": {"s": {"command": sys.executable, "args": ["server.py"]}}}))
 d, r = run(np_, "--live-mcp", "s")
-check("a manifest mcpServers that is not an object: the dossier reads no server, so none is run; cause target-fault",
-      (r.returncode, calls(np_), any("not an object" in n for n in notes(d).get("notes") or []), (causes(d) or [])[-1:]),
-      (0, None, True, ["target-fault"]))
+check("a manifest mcpServers path is not followed: the .mcp.json server runs, and the read is partial",
+      (r.returncode, (entry(d, "s").get("live") or {}).get("status"), any("not followed" in n for n in notes(d).get("notes") or []),
+       notes(d).get("state")), (0, "ok", True, "partial"))
 
 # ---------------------------------------------------------------- 7. deceptive metadata
 dp = servers({"normal": ("normal", {}), "deceptive": ("deceptive", {})})
