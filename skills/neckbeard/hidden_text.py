@@ -127,7 +127,7 @@ def cut(text, n):
     for m in [*CODE.finditer(text), *FLAG.finditer(text)]:
         if m.start() < end < m.end():
             end = m.start()
-    while end and ord(text[end - 1]) == ZWJ:
+    while end and ord(text[end - 1]) in (ZWJ, ZWNJ):
         end -= 1
     return text[:end] + "\u2026"
 

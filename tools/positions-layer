@@ -49,8 +49,7 @@ def md_escape(text):
 def place(file, line):
     """A place's text and the URL path suffix for its link: ("file:line", "file#Lline")."""
     f = safe(file).replace("`", "'")
-    raw = re.sub(r"[\x00-\x1f\x7f\s]+", " ", str(file if file is not None else "")).strip()   # the link's path is the real name; only its text shows codes
-    raw = _part1.ABS_PATH.sub(lambda m: os.path.basename(m.group(0)), raw).replace("`", "'")
+    raw = _part1.ABS_PATH.sub(lambda m: os.path.basename(m.group(0)), str(file if file is not None else ""))   # the link's path is the real name, spaces and all; only its text shows codes
     line = line if isinstance(line, int) and not isinstance(line, bool) else None   # anything else could carry Markdown
     return (f"{f}:{line}" if line is not None else f), quote(raw, safe="/") + (f"#L{line}" if line is not None else "")
 

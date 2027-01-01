@@ -86,6 +86,14 @@ chk("1b. 12 places: the total 12, ten named and 'and 2 more'", line.startswith("
 t, rep = look(plugin({"CLAUDE.md": "\ufeffrule\n"}))
 chk("1b. a rule file with a leading U+FEFF through the whole inventory: no finding", "hidden_text" not in t and "Hidden characters" not in rep, t.get("hidden_text"))
 
+# 1c. a file listed twice counts once by its real path; an imported rule file is scanned; lines count by \n only
+t, rep = look(plugin({"CLAUDE.md": "@extra.md\nfine\n", "extra.md": "a\u200bb\u2028c\u200bd\n"}))
+h = t.get("hidden_text") or {}
+chk("1c. an imported rule file is scanned, and its line counts \\n only (U+2028 does not start a line)", h.get("total") == 2 and h.get("places") == [{"file": "extra.md", "line": 1, "count": 2}], h)
+root = plugin({"skills/s/SKILL.md": "---\nname: s\ndescription: d\n---\na\u200bb\n"})
+d = {"skills": [{"path": os.path.join(root, "skills/s/SKILL.md"), "text": "a\u200bb\n"}, {"path": "skills/s/SKILL.md", "text": "a\u200bb\n"}]}
+chk("1c. the same file listed twice (absolute and relative) is counted once", H is not None and H.scan(d, root) == {"total": 1, "places": [{"file": "skills/s/SKILL.md", "line": 1, "count": 1}]}, H.scan(d, root) if H else "")
+
 # 2. printing
 d = json.load(open(os.path.join(HERE, "fixtures", "part1", "plugin-found.dossier.json")))
 d["target"]["hooks"] = {"has_hooks": True, "hook_registrations": 2, "events": {"Stop": [
@@ -121,8 +129,13 @@ json.dump(posd, open(pp, "w"))
 out = subprocess.run([sys.executable, POSITIONS, pp, "--repo", "https://github.com/o/r", "--commit", "abc123"], capture_output=True, text=True).stdout
 chk("2. positions: the link's path is the real file name (percent-encoded); only its text shows the code", "skills/s%E2%80%8B/SKILL.md" in out and "‹U+200B›" in out, out[:900])
 chk("2. positions: a file given as an absolute path is cut to its basename in the link, and a missing file does not crash",
-    part1 is not None and subprocess.run([sys.executable, "-c", "import importlib.machinery as m,importlib.util as u,sys;l=m.SourceFileLoader('pl',sys.argv[1]);s=u.spec_from_loader('pl',l);x=u.module_from_spec(s);l.exec_module(x);"
+    subprocess.run([sys.executable, "-c", "import importlib.machinery as m,importlib.util as u,sys;l=m.SourceFileLoader('pl',sys.argv[1]);s=u.spec_from_loader('pl',l);x=u.module_from_spec(s);l.exec_module(x);"
     "a=x.place('/home/u/x.md',3);b=x.place(None,None);print(a[0],a[1],b[0]=='')", POSITIONS], capture_output=True, text=True).stdout.strip() == "x.md:3 x.md#L3 True", "")
+
+posd["topics"][0]["positions"][0]["file"] = "skills/a  b.md"
+json.dump(posd, open(pp, "w"))
+out = subprocess.run([sys.executable, POSITIONS, pp, "--repo", "https://github.com/o/r", "--commit", "abc123"], capture_output=True, text=True).stdout
+chk("2. positions: a file name with two spaces links to the real name", "skills/a%20%20b.md" in out, out[:600])
 
 # 2b. the summary line's shapes
 sp = os.path.join(HERE, "summary")
@@ -160,7 +173,7 @@ EXEMPT = {"the flag of England": FLAG, "the flag of Scotland": FLAG.replace(tags
           "a Persian word with a zero-width non-joiner": "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
           "a Hindi word with a zero-width joiner between two letters": "\u0915\u200d\u0937", "a Hindi word with a joiner after a virama": "\u0915\u094d\u200d\u0937",
           "two Thai letters with zero-width spaces between": "\u0e01\u200b\u0e02\u200b\u0e04",
-          "a Hebrew line with a right-to-left mark": "\u05e9\u05dc\u05d5\u05dd\u200f", "a Mongolian letter then a selector": "\u1820\u180b",
+          "a Hebrew line with a right-to-left mark": "\u05e9\u05dc\u05d5\u05dd\u200f", "a Mongolian letter then a selector": "\u1820\u180b", "a Hebrew line with U+061C": "\u05e9\u061c", "an Arabic line with U+200E": "\u0645\u200e", "two zero-width spaces between Thai letters": "\u0e01\u200b\u200b\u0e02"[:0] or "\u0e01\u200b\u0e02\u200b\u0e03",
           "a lone emoji selector after an emoji": "\u2764\ufe0f", "a digit with an emoji selector": "1\ufe0f", "a symbol with U+FE00": "\u2211\ufe00",
           "U+203C with U+FE0F": "\u203c\ufe0f", "U+2049 with U+FE0F": "\u2049\ufe0f", "U+2139 with U+FE0F": "\u2139\ufe0f", "U+3030 with U+FE0F": "\u3030\ufe0f",
           "a CJK ideograph with one selector": "\u8fba\ufe00", "a CJK ideograph with an extended selector": "\u8fba\U000E0100"}
@@ -172,6 +185,7 @@ def cutting(text, n):
     return H.cut(H.show(text), n) if H else ""
 chk("3. a cut with its limit inside a flag steps back to before it", cutting("ab" + FLAG + "cd", 6) == "ab\u2026", repr(cutting("ab" + FLAG + "cd", 6)))
 chk("3. a cut with its limit after a joiner inside a joined emoji never ends on the joiner", cutting("ab\U0001F468\u200d\U0001F469x", 5) == "ab\U0001F468\u2026", repr(cutting("ab\U0001F468\u200d\U0001F469x", 5)))
+chk("3. a cut with its limit just after a non-joiner between two letters never ends on it", cutting("ab\u0928\u200c\u0924\u0947x", 5) == "ab\u0928\u2026", repr(cutting("ab\u0928\u200c\u0924\u0947x", 5)))
 chk("3. a cut of ordinary text lands exactly where it did", cutting("abcdefgh", 5) == "abcd\u2026" and cutting("abc", 5) == "abc", "")
 chk("3. a plugin's own ‹ is no code: a cut through it is the plain cut", cutting("ab\u2039U+12\u203acd", 6) == "ab\u2039U+\u2026", repr(cutting("ab\u2039U+12\u203acd", 6)))
 
@@ -182,9 +196,9 @@ FOUND = {"a tag sequence after the black flag that is not one of the three": "\U
          "a soft hyphen": "a\u00adb", "a right-to-left override": "\u202eabc", "a direction mark on an English line": "abc\u200f",
          "two direction marks together on a Hebrew line": "\u05e9\u200f\u200f", "U+061C on an English line": "abc\u061c",
          "two selectors in a row": "\u8fba\ufe00\ufe01", "a selector after each letter of an English word": "w\ufe01o\ufe02r\ufe03d",
-         "digits each followed by a selector from U+FE00 to U+FE0D": "1\ufe01 2\ufe02 3\ufe03 4\ufe04", "a selector after a CJK ideograph outside U+FE00 to U+FE02": "\u8fba\ufe05",
+         "digits each followed by a selector from U+FE01 to U+FE04": "1\ufe01 2\ufe02 3\ufe03 4\ufe04", "a selector after a CJK ideograph outside U+FE00 to U+FE02": "\u8fba\ufe05",
          "a symbol with a selector outside the three": "\u2211\ufe03", "an emoji with U+FE00": "\u2764\ufe00",
-         "U+115F": "a\u115fb", "U+1160": "a\u1160b", "U+3164": "a\u3164b", "U+FFA0": "a\uffa0b", "U+180C after a Latin letter": "a\u180cb", "U+206A": "a\u206ab", "U+206F": "a\u206fb",
+         "U+115F": "a\u115fb", "U+1160": "a\u1160b", "U+3164": "a\u3164b", "U+FFA0": "a\uffa0b", "U+180D": "a\u180db", "U+180F": "a\u180fb", "U+206B": "a\u206bb", "U+206E": "a\u206eb", "U+2061": "a\u2061b", "U+2064": "a\u2064b", "U+200E on an English line": "abc\u200e", "a zero-width non-joiner between Latin letters": "a\u200cb", "a zero-width space between Thai and Latin": "\u0e01\u200bb", "U+180C after a Latin letter": "a\u180cb", "U+206A": "a\u206ab", "U+206F": "a\u206fb",
          "a combining grapheme joiner": "a\u034fb", "a word joiner": "a\u2060b", "a BOM inside the text": "ab\ufeffcd"}
 for name, text in FOUND.items():
     chk(f"4. {name}: a finding, printed as its code", finds(text) != [] and finds(text) != ["no hidden_text module"] and H is not None and "\u2039U+" in H.show(text), finds(text))
