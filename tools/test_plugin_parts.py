@@ -395,5 +395,15 @@ for bad in ("x", {"listed": True, "parts": "x"}, {"listed": True, "parts": [{"la
     card = tool_output(PART1, lambda t: t.update(plugin_parts=bad))
     chk(f"12. a damaged list {bad!r}: part1 says the list can't be read", card.returncode == 0 and "the dossier's list can't be read" in card.stdout, card.stdout[-900:] + card.stderr[-500:])
 
+# a name stays plain text in the rows and the card
+rep = Report(plugin(manifest={"dependencies": ["&#x1F7E9; zqfine", "www.zq.example", "w<ww.zqtwo.example", "&amp;zqamp"]}))
+rows = "\n".join(rep.row(r)[1] for r in ROWS)
+chk("13. no character reference reaches the rows or the card", "zqfine" in rows and "&" not in rows + rep.card().replace("<details>", ""), rep.summary + rep.card())
+chk("13. no bare web name reaches the rows or the card", "zq.example" in rows and "zqtwo" in rep.card() and "www." not in (rows + rep.card()).lower(), rep.summary + rep.card())
+
+# a key value that can't be a path names no place
+rep = Report(plugin({"themes/a.json": "{}", ".claude-plugin/plugin.json": '{"name": "demo", "themes": "\\ud800"}'}, False))
+chk("14. the report renders and names the part", not rep.error and "themes" in rep.card() and "there and not loaded" in rep.card(), (rep.error, rep.card()))
+
 print(f"\n{len(failures)} failed")
 sys.exit(1 if failures else 0)
