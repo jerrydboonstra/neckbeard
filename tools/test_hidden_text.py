@@ -136,6 +136,11 @@ def summary_of(h):
     return r.returncode, r.stdout
 rc, out = summary_of({"total": 2, "places": [{"file": "a<b.md", "line": 1, "count": 2}]})
 chk("2b. the summary line writes '<' as &lt; and passes names through safe()", rc == 0 and "a&lt;b.md line 1 (2)" in out, out[:600])
+places12 = [{"file": f"f{i:02d}.md", "line": 1, "count": 1} for i in range(12)]
+rc, out = summary_of({"total": 1500, "places": places12[:10], "more": 5})
+chk("2b. 'more' places left out of the dossier count in 'and N more'", rc == 0 and "f09.md line 1 (1) and 5 more." in out, out[-900:])
+rc, out = summary_of({"total": 1500, "places": places12, "more": 3})
+chk("2b. places beyond the ten named plus 'more' are all counted: 2 + 3 = 5", rc == 0 and "f09.md line 1 (1) and 5 more." in out and "f10.md" not in out, out[-900:])
 for bad in ("x", {"total": "x", "places": []}, {"total": 1, "places": "x"}, {"total": True, "places": []}):
     rc, out = summary_of(bad)
     chk(f"2b. a hidden_text of the wrong shape ({str(bad)[:20]}) prints no line and does not crash", rc == 0 and "Hidden characters" not in out, (rc, out[:200]))
