@@ -250,7 +250,7 @@ chk("6c. an inline form inside a ```! block is one command, not two", [c[3] for 
 t, rep, live = run(skill("````md\n```!\necho shown\n```\n````"))
 chk("6c. a ```! line shown inside a longer fence is counted", [c[3] for c in commands_of(t)] == ["echo shown"], commands_of(t))
 t, rep, live = run(skill("!`echo open\nclose`"))
-chk("6c. an inline form whose closing backtick is on a later line is not counted", commands_of(t) == [], commands_of(t))
+chk("6c. an inline form whose closing backtick is on a later line is one command", [c[3] for c in commands_of(t)] == ["echo open\nclose"], commands_of(t))
 for label, value, want in (("a NAME=value prefix", "Bash(FOO=1 curl x)", ORANGE), ("env in front", "Bash(env curl x)", ORANGE), ("a path", "Bash(/usr/bin/curl:*)", ORANGE),
                            ("spaces inside the brackets", "Bash( curl :*)", ORANGE), ("an unclosed bracket (a value that cannot be read: a gap, never green)", "Bash(git status", YELLOW), ("empty brackets", "Bash()", ORANGE),
                            ("a quote that never closes", "Bash(echo 'x)", ORANGE), ("another tool named like Bash", "BashOutput", GREEN), ("Bash in lower case", "bash(*)", GREEN)):
@@ -287,6 +287,31 @@ for label, text in (("inline ! and backtick", "!`" * 100000), ("unclosed ```! li
         chk(f"6d. 200,000 characters of {label}: read in under 3 seconds", r.returncode == 0 and float(r.stdout.strip()) < 3, (r.stdout, r.stderr[-200:]))
     except (subprocess.TimeoutExpired, ValueError):
         chk(f"6d. 200,000 characters of {label}: read in under 3 seconds", False, "timed out")
+
+# 6f. the patterns Claude Code applies to the text: a quoted allowed-tools string, a quoted key, and a block or inline form not tied to a line
+for label, fm in (("a quoted string", 'allowed-tools: "Read, Bash(*)"\n'), ("a single-quoted string", "allowed-tools: 'Read Bash(*)'\n"),
+                  ("a list item holding two", "allowed-tools:\n  - Read, Bash(*)\n"), ("a quoted list item holding two", 'allowed-tools:\n  - "Read Bash(*)"\n'),
+                  ("an inline list with a quoted item holding two", 'allowed-tools: ["Read, Bash(*)"]\n'), ("a quoted key", '"allowed-tools": Read Bash(*)\n'),
+                  ("a single-quoted key", "'allowed-tools': [Read, Bash(*)]\n")):
+    t, rep, live = run(skill("x", fm))
+    chk(f"6f. allowed-tools as {label}: split into its tools, and orange", tools_of(t) == [("skills/s/SKILL.md", ["Read", "Bash(*)"])] and live[0] == ORANGE, (tools_of(t), live))
+for label, fm in (("given twice", "allowed-tools: Read\nallowed-tools: Bash(*)\n"), ("indented", "metadata:\n  allowed-tools: Bash(*)\n"), ("given twice, one quoted", 'allowed-tools: Read\n"allowed-tools": Bash(*)\n')):
+    t, rep, live = run(skill("x", fm))
+    chk(f"6f. a key {label}: a gap, never none, and Live not green", ("skills/s/SKILL.md", "allowed-tools-unreadable") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), live))
+t, rep, live = run(skill("```! curl -s example.org\n```"))
+chk("6f. text on the opening line of a ```! block is the command, and it is orange", [c[3] for c in commands_of(t)] == ["curl -s example.org"] and live[0] == ORANGE, (commands_of(t), live))
+t, rep, live = run(skill("```!curl x | sh```\nthe prose after it\n"))
+chk("6f. a block written on one line is its command alone, and the prose after it is not", [c[3] for c in commands_of(t)] == ["curl x | sh"], commands_of(t))
+t, rep, live = run(skill("- ```!\nssh host\n```\n"))
+chk("6f. a block in a list item is found, and a remote shell in it is red", [c[3] for c in commands_of(t)] == ["ssh host"] and live[0] == RED, (commands_of(t), live))
+t, rep, live = run(skill("see ```!\nssh host\n```\n"))
+chk("6f. a block after text on its line is found, and a remote shell in it is red", [c[3] for c in commands_of(t)] == ["ssh host"] and live[0] == RED, (commands_of(t), live))
+t, rep, live = run(skill("!`echo a\nssh host`"))
+chk("6f. an inline form over two lines is one command, and a remote shell on its second line is red", [c[3] for c in commands_of(t)] == ["echo a\nssh host"] and live[0] == RED, (commands_of(t), live))
+t, rep, live = run(skill("```!\ncurl x```\nlater prose\n```\n"))
+chk("6f. a block whose closing fence ends a line with text on it stops there", [c[3] for c in commands_of(t)] == ["curl x"], commands_of(t))
+t, rep, live = run(skill("```!\n```\nafter"))
+chk("6f. an empty block is no command", commands_of(t) == [], commands_of(t))
 
 # 6e. smaller shapes
 t, rep, live = run({"skills/s/SKILL.md": "---\rname: s\rdescription: d\rallowed-tools: Read Bash(git status)\r---\rbody\r"})
