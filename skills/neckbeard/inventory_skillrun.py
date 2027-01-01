@@ -102,10 +102,12 @@ def frontmatter_gap(text):
     lines = _lines(text)
     if lines[0].strip() != "---":
         head = lines[0].splitlines()[0]
-        return "white space or a line break at the opening ---" if re.match(rf"---[{WS}]*\Z", head) else None
+        return "more than --- on the opening line" if re.match(rf"---[{WS}]*(#.*)?\Z", head) else None
     if "\n" not in text and "\r" in text:
         return "a file with only CR line ends"
     end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), len(lines))
+    if end < len(lines) and not lines[end].startswith("---"):
+        return "an indented closing ---"
     under_key = False
     for ln in lines[1:end]:
         if BREAKS.search(ln):
