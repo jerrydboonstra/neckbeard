@@ -10,8 +10,8 @@ import vet_harness
 from vet_harness import *
 
 # 1. the form of the vet's own calls: a program given in the call itself takes -I; a script started by path takes -E and -s (no -I: it would lose the modules beside the script)
-CALL = re.compile(r"""(?<![\w.-])python3["']?((?:[ \t]+-[A-Za-z]*)*)""")
-OWN = re.compile(r"""(?:^|[$(;&|]|=\S*)[ \t]*["']?\$\w+/(?:tools|skills/neckbeard)/[a-z0-9-]+["']?(?=[ \t]|$|\))""")   # "$nb/tools/badge" line: the script's own first line starts Python
+CALL = re.compile(r"""(?<![\w.-])python3(?:\.\d+)?["']?((?:[ \t]+-[A-Za-z]*)*)""")
+OWN = re.compile(r"""(?:^|[$(;&|`!]|=\S*|\b(?:if|then|do|else|while|until))[ \t]*["']?\$\w+/(?:tools|skills/neckbeard)/[a-z0-9-]+["']?(?=[ \t]|$|\))""")   # "$nb/tools/badge" line: the script's own first line starts Python
 
 
 def bare_calls(text):
@@ -57,6 +57,8 @@ for label, sample, want in (
         ("a script by path behind a variable", 'CLAUDE_CONFIG_DIR=$reader python3 "$nb/skills/neckbeard/inventory.py" "$t"', [1]),
         ("a script started by its own path", 'badge=$("$nb/tools/badge" line "$a")', [1]),
         ("a script started by its own path, at the line's start", '"$nb/tools/badge" json "$a"', [1]),
+        ("a versioned name", 'python3.12 "$nb/tools/part1" "$1"', [1]),
+        ("a script started by its own path after then", 'if "$nb/tools/badge" json x; then :; fi', [1]),
         ("a script by path with -E -s", 'python3 -E -s "$nb/tools/part1" "$1"', []),
         ("a script by path with -s -E", 'python3 -s -E "$nb/tools/part1" "$1"', []),
         ("a script by path with -Es", 'python3 -Es "$nb/tools/part1" "$1"', []),
@@ -102,6 +104,7 @@ try:
     rc, inside = facts(target, ".")
     chk("facts, from inside the plugin: no marker", marks(mark), [])
     chk("facts, from inside the plugin: exit code and report", (rc, inside is not None), (0, True))
+    chk("facts, from inside the plugin: the report names the plugin", "demo" in (inside or ""), True)
     outside = facts(tmp, target)
     chk("facts, from outside: exit code and report", (outside[0], outside[1] is not None), (0, True))
     chk("facts: the same report from inside as from outside, the date aside", inside, outside[1])
@@ -114,6 +117,12 @@ try:
     chk("--check, from inside the plugin: no marker", marks(mark), [])
     chk("--check, from inside the plugin: exit code", rc, 0)
 
+    # the stubs are in place and do run when Python is pointed at the plugin's folder, so "no marker" below means something
+    if os.path.exists(mark):
+        os.remove(mark)
+    subprocess.run([sys.executable, "-c", "import json"], cwd=target, env={**env, "PYTHONPATH": "."}, capture_output=True)
+    chk("the planted markers run when Python is pointed at the plugin's folder", marks(mark), ["json"])
+    os.remove(mark)
     # 4. the user's Python path, whatever form: no marker runs, and the report is the one made with none set
     userbase = os.path.join(tmp, "userbase")
     usersite = subprocess.run([sys.executable, "-c", "import site; print(site.getusersitepackages())"], env={**env, "PYTHONUSERBASE": userbase}, capture_output=True, text=True).stdout.strip()
