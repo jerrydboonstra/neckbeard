@@ -147,8 +147,8 @@ def run_parts(t):
     if not isinstance(sr, dict) or any(not isinstance(sr.get(k, []), list) for k in ("commands", "allowed_tools", "gaps")):
         return [], [], True
     cmds = [c["command"] for c in sr.get("commands", []) if isinstance(c, dict) and isinstance(c.get("command"), str)]
-    vals = [v for a in sr.get("allowed_tools", []) if isinstance(a, dict) and isinstance(a.get("values"), list) for v in a["values"]]
-    return cmds, vals, len(cmds) != len(sr.get("commands", []))
+    tools = [a for a in sr.get("allowed_tools", []) if isinstance(a, dict) and isinstance(a.get("values"), list)]
+    return cmds, [v for a in tools for v in a["values"]], len(cmds) != len(sr.get("commands", [])) or len(tools) != len(sr.get("allowed_tools", []))
 
 
 def hook_commands(hooks):
@@ -287,9 +287,9 @@ def leaves(t, sec):
     return colour, "nothing found" + short
 
 
-def run_phrases(runs, kinds):
+def run_phrases(runs, kinds, net=False):
     """The Live surface line's words for the load-time commands and allowed-tools, each kind said by name."""
-    out = [many(len(runs), "command") + " a skill or command file runs as it loads"] if runs else []
+    out = [many(len(runs), "command") + " a skill or command file runs as it loads" + (", some that may reach the network" if net else "")] if runs else []
     if "all" in kinds:
         out.append("allowed-tools lets every Bash or PowerShell command run unasked")
     if "net" in kinds:
@@ -338,10 +338,11 @@ def live(t, sec, hooks):
         what = [many(len(servers), "MCP server")] if servers else []
         what += [many(len(mods), "Claude Code mod")] if mods else []
         what += [("a hook may reach the network" if web else "hook commands that may reach the network") + (" (one too long to read)" if long_cmd else "")] if net or web else []
-        what += run_phrases(runs, kinds_allowed)
+        what += run_phrases(runs, kinds_allowed, run_net)
         colour, line = O, ", ".join(what)
     elif runs or kinds_allowed:
-        colour, line = Y, ", ".join(([many(len(cmds), "hook command")] if cmds else []) + ([many(len(kinds), "hook")] if kinds and not cmds else []) + run_phrases(runs, kinds_allowed))
+        hook = [many(len(cmds), "hook command")] if kinds and set(kinds) == {"command"} else [many(len(kinds), "hook")] if kinds else []
+        colour, line = Y, ", ".join(hook + run_phrases(runs, kinds_allowed))
     elif kinds and set(kinds) == {"command"}:
         colour, line = Y, f"{many(len(cmds), 'hook command')}, local scripts only"
     elif kinds:

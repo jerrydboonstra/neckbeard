@@ -28,6 +28,8 @@ PLAIN_SCALAR = re.compile(r"^(?:[-+]?\d[\d_.]*|true|false|null|~|yes|no|on|off)$
 
 
 def _lines(text):
+    if "\n" not in text:   # a file with CR-only line ends: frontmatter_unclosed splits it, so this does too
+        text = text.replace("\r", "\n")
     return [ln[:-1] if ln.endswith("\r") else ln for ln in text.split("\n")]
 
 
@@ -102,7 +104,7 @@ def allowed_tools(text):
         m = KEY.match(lines[i])
         if not m:
             continue
-        rest = m.group(1).strip()
+        rest = re.sub(r"(?:^|\s)#.*$", "", m.group(1)).strip()   # a YAML comment after the value
         follow = []
         for ln in lines[i + 1:end]:
             if ln.strip() and not ln[0].isspace() and not ln.lstrip().startswith("- "):
@@ -127,7 +129,7 @@ def allowed_tools(text):
         else:
             items = []
             for ln in follow:
-                s = ln.strip()
+                s = re.sub(r"(?:^|\s)#.*$", "", ln).strip()
                 if not s.startswith("- "):
                     return "unreadable", "a mapping, not a list"
                 items.append(s[2:].strip())
@@ -136,6 +138,7 @@ def allowed_tools(text):
                 if _split(it) is None:
                     return "unreadable", "a list item with an unclosed bracket or quote"
                 vals.append(it[1:-1] if len(it) >= 2 and it[0] == it[-1] and it[0] in "\"'" else it)
+        vals = [v for v in vals if v.strip()]   # an empty string ("") names nothing
         return ("ok", vals) if vals else ("none", [])
     return "none", []
 
@@ -145,10 +148,11 @@ def scan(dossier):
     root = dossier.get("path") or ""
     root = root if os.path.isdir(root) else os.path.dirname(root)
     private = dossier.get("_read_notes") if isinstance(dossier.get("_read_notes"), dict) else {}
-    commands, tools, gaps, notes, seen = [], [], [], [], set()
+    commands, tools, gaps, notes, seen, have = [], [], [], [], set(), set()
 
     def gap(file, why):
-        if (file, why) not in {(g["file"], g["why"]) for g in gaps}:
+        if (file, why) not in have:
+            have.add((file, why))
             gaps.append({"file": file, "why": why})
 
     for section in ("skills", "commands"):

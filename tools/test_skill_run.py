@@ -115,9 +115,15 @@ for label, body, want in (("a network program", "!`curl -s example.org`", ORANGE
 t, rep, live = run(skill("!`echo " + "a" * 4100 + "`"))
 chk("2. a command over 4,000 characters is cut in the report and says its full length", "(4105 characters)" in rep and "a" * 300 not in rep, rep[-600:])
 t, rep, live = run(skill("!`echo " + "a" * 150 + "`"))
-chk("2. a command of 156 characters prints whole", "a" * 150 in rep and "characters)" not in rep.split("Runs as it loads")[1].split("\n")[0], rep)
-t, rep, live = run(skill("!`echo " + "a" * 200 + "` and !`curl x`"))
+chk("2. a command of 155 characters prints whole", "a" * 150 in rep and "characters)" not in rep.split("Runs as it loads")[1].split("\n")[0], rep)
 chk("2. the colour comes from the whole command: a network word past the printed part still makes it orange", run(skill("!`echo " + "a" * 300 + " ; curl x`"))[2][0] == ORANGE, "")
+
+t, rep, live = run(skill("!`echo " + "a" * 195 + "`"))
+chk("2. a command of exactly 200 characters prints whole", "a" * 195 in rep and "(200 characters)" not in rep, rep[-300:])
+t, rep, live = run(skill("!`echo " + "a" * 196 + "`"))
+chk("2. a command of 201 characters is cut and says its length", "(201 characters)" in rep, rep[-300:])
+t, rep, live = run(skill("!`echo " + "\u200b" * 60 + "`"))
+chk("2. a short command that grows under the codes is cut, and says its real length", "(65 characters)" in rep, rep[-300:])
 
 # 3. printing: hidden characters, backticks and paths
 t, rep, live = run(skill("!`echo a\u200bb`"))
@@ -141,7 +147,7 @@ for label, fm, want in (("a space-separated string", "allowed-tools: Read Bash(g
     t, rep, live = run(skill("x", fm))
     chk(f"4. {label}", tools_of(t) == [("skills/s/SKILL.md", want)], tools_of(t))
 t, rep, live = run(skill("x", "allowed-tools: Read Grep\n"))
-chk("4. the report lists the value and its file on the Hooks card", "Lets run unasked" in rep and "Read Grep" in rep.replace(",", "") or "Read, Grep" in rep, rep[-400:])
+chk("4. the report lists the value and its file on the Hooks card", "Lets run unasked" in rep and "Read, Grep" in rep, rep[-400:])
 t, rep, live = run(cmd("x", "allowed-tools: Read\n"))
 chk("4. a command file's allowed-tools is read too", tools_of(t) == [("commands/c.md", ["Read"])], tools_of(t))
 
@@ -164,7 +170,7 @@ chk("5. a bare * lets every command run: orange", live[0] == ORANGE, live)
 for label, fm, why in (("allowed-tools a mapping", "allowed-tools:\n  a: b\n", "allowed-tools-unreadable"), ("allowed-tools a nested list", "allowed-tools: [[a]]\n", "allowed-tools-unreadable"),
                        ("allowed-tools a number", "allowed-tools: 3\n", "allowed-tools-unreadable")):
     t, rep, live = run(skill("x", fm))
-    chk(f"6. {label}: a gap that names the file, Live not green, the skills section partly read",
+    chk(f"6. {label}: a gap that names the file, Live not green, the skills section left as it was",
         gaps_of(t) == [("skills/s/SKILL.md", why)] and live[0] != GREEN and "not read in full" in live[1] and "skills/s/SKILL.md" in rep, (gaps_of(t), live))
     chk(f"6. {label}: it is not listed as none", tools_of(t) == [], tools_of(t))
 t, rep, live = run({"skills/s/SKILL.md": "---\nname: s\ndescription: d\nallowed-tools: Read\n!`echo never closed frontmatter`\n"})
@@ -186,14 +192,39 @@ os.makedirs(os.path.join(root, "commands"), exist_ok=True)
 os.symlink(os.path.join(root, "nowhere.md"), os.path.join(root, "commands", "dead.md"))
 t, rep, live = look(root)
 chk("6. a command file that cannot be read (a dangling link): a gap (unreadable), and Live not green", ("commands/dead.md", "unreadable") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), live))
-root = plugin({})
-d = os.path.join(root, "packs")
-for i in range(8):
-    d = os.path.join(d, f"d{i}")
-os.makedirs(d)
-open(os.path.join(d, "SKILL.md"), "w").write("---\nname: deep\ndescription: d\n---\n!`echo deep`\n")
+def pack(files):
+    root = os.path.join(temp(), "pk")
+    for rel, text in files.items():
+        p = os.path.join(root, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, "w", encoding="utf-8").write(text)
+    return root
+
+
+deep = "packs/" + "/".join(f"d{i}" for i in range(8)) + "/SKILL.md"
+t, rep, live = look(pack({deep: "---\nname: deep\ndescription: d\n---\n!`echo deep`\n"}))
+chk("6. a SKILL.md too deep to be found (a search gap): a gap that names the folder, and Live not green", any(w == "search-gap" and f.startswith("packs/d0") for f, w in gaps_of(t)) and live[0] != GREEN, (gaps_of(t), live))
+root = pack({"skills/ok/SKILL.md": "---\nname: ok\ndescription: d\n---\nx\n"})
+os.makedirs(os.path.join(root, "elsewhere"))
+os.symlink(os.path.join(root, "elsewhere"), os.path.join(root, "linked"))
 t, rep, live = look(root)
-chk("6. a SKILL.md too deep to be found (a search gap): Live not green", live[0] != GREEN or "skills" in (t.get("read_status") or {}), live)
+chk("6. a symlinked folder a search did not enter (a search gap): a gap that names it, and Live not green", ("linked", "search-gap") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), live))
+root = plugin(skill("x"))
+json.dump({"name": "demo", "version": "1.0.0", "skills": "../outside"}, open(os.path.join(root, ".claude-plugin", "plugin.json"), "w"))
+t, rep, live = look(root)
+chk("6. a manifest skills path that leaves the plugin (a search gap): a gap that names it, and Live not green", ("../outside", "search-gap") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), live))
+for label, val in (("missing", "nope"), ("empty", ""), ("not a string", 3)):
+    root = plugin(skill("x"))
+    json.dump({"name": "demo", "version": "1.0.0", "skills": val}, open(os.path.join(root, ".claude-plugin", "plugin.json"), "w"))
+    t, rep, live = look(root)
+    chk(f"6. a manifest skills path that is {label} hides nothing: no search gap", not any(w == "search-gap" for f, w in gaps_of(t)), gaps_of(t))
+root = plugin(skill("x"))
+os.makedirs(os.path.join(root, "skills", "d"))
+os.symlink(os.path.join(root, "nowhere.md"), os.path.join(root, "skills", "d", "SKILL.md"))
+t, rep, live = look(root)
+chk("6. a SKILL.md that is a dangling link: a gap (unreadable), and Live not green", ("skills/d/SKILL.md", "unreadable") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), live))
+t, rep, live = run({"skills/s/SKILL.md": "\ufeff---\nname: s\ndescription: d\nallowed-tools: Read Grep\n---\nx\n"})
+chk("6. a leading byte-order mark does not hide allowed-tools", tools_of(t) == [("skills/s/SKILL.md", ["Read", "Grep"])], tools_of(t))
 root = plugin(skill("x", "allowed-tools: Read\n"))
 os.makedirs(os.path.join(root, "skills", "s", "refs", "a", "b", "c", "d", "e", "f", "g"))
 t, rep, live = look(root)
@@ -209,7 +240,7 @@ rs = t.get("read_status", {})
 chk("6b. the skills and commands sections stay read; a section of its own names the file", rs.get("skills", {}).get("state") == "read" and rs.get("commands", {}).get("state") == "read"
     and rs.get("skill_run", {}).get("state") == "partial" and "skills/s/SKILL.md" in " ".join(rs.get("skill_run", {}).get("notes", [])), rs)
 chk("6b. Read completeness is partly read, and the section is absent for a plugin with none", "skill_run" not in t0.get("read_status", {}) and "partly read" in next((l for l in rep.split("\n") if "| Read completeness |" in l), ""), rows(rep, "Read completeness"))
-chk("6b. a companion-folder gap leaves Live as it was, and the skills section partial does not turn it yellow", run(skill("x") | {"skills/s/refs/a/b/c/d/e/f/g/h/x.md": "y"})[2][0] == GREEN, "")
+chk("6b. a companion-folder gap (it makes the skills section partial) leaves Live green", run(skill("x") | {"skills/s/refs/a/b/c/d/e/f/g/h/x.md": "y"})[2][0] == GREEN, "")
 
 # 6c. more shapes
 t, rep, live = run({"skills/s/SKILL.md": "---\r\nname: s\r\ndescription: d\r\nallowed-tools: Read, Bash(git status)\r\n---\r\n!`echo crlf`\r\n```!\r\nmore\r\n```\r\n"})
@@ -248,7 +279,7 @@ sm = os.path.join(root, "skills", "s", "SKILL.md")
 text = open(sm).read()
 d = {"path": root, "skills": [{"path": sm, "source": "skills/s/SKILL.md", "text": text}, {"path": "skills/s/SKILL.md", "source": "skills/s/SKILL.md", "text": text}]}
 res = SR.scan(d) if SR else None
-chk("6d. one file listed twice (absolute and relative) is counted once, by its real path", bool(res) and len(res.get("commands", [])) == 1, res)
+chk("6d. one file listed twice (absolute and relative) is counted once, by its real path", bool(res) and [c["file"] for c in res.get("commands", [])] == ["skills/s/SKILL.md"], res)
 for label, text in (("inline ! and backtick", "!`" * 100000), ("unclosed ```! lines", "```!\n" * 40000), ("a long allowed-tools", "---\nallowed-tools: " + "Bash(a b) " * 20000 + "\n---\nx\n")):
     prog = "import sys,time;sys.path.insert(0,sys.argv[1]);import inventory_skillrun as S;t=sys.stdin.read();a=time.time();S.load_commands(t);S.allowed_tools(t);print(round(time.time()-a,2))"
     try:
@@ -256,6 +287,21 @@ for label, text in (("inline ! and backtick", "!`" * 100000), ("unclosed ```! li
         chk(f"6d. 200,000 characters of {label}: read in under 3 seconds", r.returncode == 0 and float(r.stdout.strip()) < 3, (r.stdout, r.stderr[-200:]))
     except (subprocess.TimeoutExpired, ValueError):
         chk(f"6d. 200,000 characters of {label}: read in under 3 seconds", False, "timed out")
+
+# 6e. smaller shapes
+t, rep, live = run({"skills/s/SKILL.md": "---\rname: s\rdescription: d\rallowed-tools: Read Bash(git status)\r---\rbody\r"})
+chk("6e. a file with CR-only line ends reads like any other", tools_of(t) == [("skills/s/SKILL.md", ["Read", "Bash(git status)"])], (tools_of(t), gaps_of(t)))
+t, rep, live = run(skill("x", 'allowed-tools: ""\n'))
+chk("6e. an allowed-tools of an empty string is none", tools_of(t) == [], tools_of(t))
+t, rep, live = run(skill("x", "allowed-tools: Read # a note\n"))
+chk("6e. a comment after the value is not a tool", tools_of(t) == [("skills/s/SKILL.md", ["Read"])], tools_of(t))
+t, rep, live = run(skill("x", "allowed-tools: Read\n", name="[x](https://e.example)*y*"))
+chk("6e. a file name that holds link or emphasis marks cannot open them", "[x]" not in rep.replace("\\[x\\]", "") and "(https://e.example)" not in rep.replace("\\(https://e.example\\)", ""), rep[-400:])
+hooks_files = {"hooks/hooks.json": json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/a.sh"}, {"type": "prompt", "prompt": "p"}]}]}}), "a.sh": "echo\n"}
+t, rep, live = run(skill("!`ls`") | hooks_files)
+chk("6e. a command hook and a prompt hook beside a load-time command are both counted: '2 hooks'", "2 hooks" in live[1] and "as it loads" in live[1], live)
+t, rep, live = run(skill("!`curl x`"))
+chk("6e. a load-time command that may reach the network says so in the line", "may reach the network" in live[1], live)
 
 # 7. a plugin with none: the dossier has no skill_run key, and the report has no new line
 t, rep, live = run(skill("plain text"))

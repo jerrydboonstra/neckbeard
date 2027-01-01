@@ -406,7 +406,7 @@ def run_lines(t, root=""):
     sr = t.get("skill_run")
     if not isinstance(sr, dict):
         return []
-    where = lambda f: safe(f, root).replace("`", "'").replace("<", "&lt;")
+    where = lambda f: re.sub(r"([\\\[\]*_|()!~#])", r"\\\1", safe(f, root).replace("`", "'").replace("<", "&lt;"))   # nothing in a file name opens a link, emphasis or a span
     out = []
     for c in as_list(sr.get("commands")):
         if isinstance(c, dict) and isinstance(c.get("command"), str) and isinstance(c.get("file"), str):
