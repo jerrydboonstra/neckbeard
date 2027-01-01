@@ -8,7 +8,9 @@ load_commands(text)   [(line, form, command)] for each load-time command in a Ma
                       One inside an ordinary code fence counts too. KEY=!`cmd` does not. Lines are numbered from the file's first line,
                       counting "\\n" only, and a "\\r" before it is dropped.
 allowed_tools(text)   ("none", []) | ("ok", [tool patterns]) | ("unreadable", why): the docs' shapes: a space- or comma-separated string
-                      (brackets group), an inline YAML list, or a list with one item per line. Any other shape is "unreadable", never "none".
+                      (parentheses group), an inline YAML list, or a list with one item per line. Any other shape is "unreadable", never "none".
+frontmatter_gap(text) why the frontmatter cannot be followed, or None. A key this reader does not see is only "none" when every line
+                      of the frontmatter is a form it follows.
 scan(dossier)         the dossier's "skill_run" value, or None when there is nothing to say; adds a read_status section of its own
                       ("skill_run", notes only) for a file whose frontmatter never closes or whose allowed-tools could not be read.
 
@@ -26,6 +28,12 @@ BOM = "\ufeff"
 ITEM = re.compile(r"\s*-(?:[ \t]+(.*))?$")   # a list item: "- x", "-<tab>x", or "-" alone
 KEY = re.compile(r"^[\"']?allowed-tools[\"']?[ \t]*:(.*)$")
 INDENTED_KEY = re.compile(r"^[ \t]+[\"']?allowed-tools[\"']?[ \t]*:")
+LIST_LINE = re.compile(r"^-([ \t].*)?$")   # a list item at the start of its line
+PLAIN_KEY = re.compile(r"^\w[\w. -]*:([ \t].*)?$")
+QUOTED_KEY = re.compile(r"""^(?!["']<<["'])("[^"\\]*"|'(?:[^'\\]|'')*')[ \t]*:([ \t].*)?$""")
+BREAKS = re.compile("[\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]")   # line breaks to YAML or to Python that this reader does not split on
+BLOCK_HEADER = re.compile(r"^[|>][0-9+\-]*$")
+ALIAS_ANCHOR_TAG = re.compile(r"^(?:[&!]|\*[^\s,\[\]{}])")   # a bare * is a tool pattern; *name is a YAML alias
 PLAIN_SCALAR = re.compile(r"^(?:[-+]?\d[\d_.]*|true|false|null|~|yes|no|on|off)$", re.I)
 
 
@@ -85,21 +93,53 @@ def load_commands(text):
     return [(bisect.bisect_left(newlines, at) + 1, form, cmd) for at, form, cmd in sorted(found) if cmd.strip()]
 
 
-def _split(value):
-    """Split a string at spaces and commas outside brackets; None when a bracket or quote does not close."""
+def frontmatter_gap(text):
+    """Why the frontmatter cannot be followed, or None. Followed: every line is blank, a comment, "key:" with a plain key or a quoted key
+    with no backslash, or a list item or indented line under a key; no "---" and no unusual line break stands inside it."""
+    text = (text or "").lstrip(BOM)
+    if not text.startswith("---"):
+        return None
+    lines = _lines(text)
+    if lines[0].strip() != "---":
+        head = lines[0].splitlines()[0]
+        return "white space or a line break at the opening ---" if re.match(rf"---[{WS}]*\Z", head) else None
+    if "\n" not in text and "\r" in text:
+        return "a file with only CR line ends"
+    end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), len(lines))
+    under_key = False
+    for ln in lines[1:end]:
+        if BREAKS.search(ln):
+            return "an unusual line break"
+        if "---" in ln:
+            return "a --- inside the frontmatter"
+        if not ln.strip(" \t") or ln.lstrip(" \t").startswith("#"):
+            continue
+        if ln[0] in " \t" or LIST_LINE.match(ln):
+            if not under_key:
+                return "a line this cannot follow"
+        elif PLAIN_KEY.match(ln) or QUOTED_KEY.match(ln):
+            under_key = True
+        else:
+            return "a line this cannot follow"
+    return None
+
+
+def _split(value, quotes=True):
+    """Split a string at spaces and commas outside ( ); None when a bracket or quote does not close. With quotes=False a quote is an
+    ordinary character, as it is once a value's YAML quotes are off."""
     out, cur, depth, quote = [], [], 0, None
     for ch in value:
         if quote:
             cur.append(ch)
             if ch == quote:
                 quote = None
-        elif ch in "\"'" and depth == 0 and not cur:
+        elif quotes and ch in "\"'" and depth == 0 and not cur:
             quote = ch
             cur.append(ch)
-        elif ch in "([":
+        elif ch == "(":
             depth += 1
             cur.append(ch)
-        elif ch in ")]":
+        elif ch == ")":
             depth -= 1
             if depth < 0:
                 return None
@@ -114,11 +154,34 @@ def _split(value):
         return None
     if cur:
         out.append("".join(cur))
-    return [t[1:-1] if len(t) >= 2 and t[0] == t[-1] and t[0] in "\"'" else t for t in out]
+    return out
+
+
+def _unquote(value):
+    """value without its quotes when it is one quoted scalar; else value as it is."""
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        inner = value[1:-1]
+        if value[0] == "'" and "'" not in inner.replace("''", ""):
+            return inner.replace("''", "'")
+        if value[0] == '"' and '"' not in inner:
+            return inner
+    return value
+
+
+def _unfollowed(value):
+    """Why a value or a list item cannot be read as written, or None."""
+    if ALIAS_ANCHOR_TAG.match(value):
+        return "a YAML alias, anchor or tag"
+    if value.startswith('"') and "\\" in value:
+        return "an escape in a quoted value"
+    return None
 
 
 def allowed_tools(text):
     text = (text or "").lstrip(BOM)
+    why = frontmatter_gap(text)
+    if why:
+        return "unreadable", why
     lines = _lines(text)
     if frontmatter_unclosed(text) or not lines or lines[0].strip() != "---":
         return "none", []
@@ -126,50 +189,75 @@ def allowed_tools(text):
     keys = [i for i in range(1, end) if KEY.match(lines[i])]
     if len(keys) > 1 or any(INDENTED_KEY.match(lines[i]) for i in range(1, end)):   # a key in a form this does not read is never "none"
         return "unreadable", "the key is given twice or indented"
-    for i in keys:
-        m = KEY.match(lines[i])
-        rest = re.sub(r"(?:^|\s)#.*$", "", m.group(1)).strip()   # a YAML comment after the value
-        follow = []
-        for ln in lines[i + 1:end]:
-            if not ln.strip() or ln.lstrip().startswith("#"):   # blank and comment-only lines, at any indent
+    if not keys:
+        return "none", []
+    rest = re.sub(r"(?:^|\s)#.*$", "", KEY.match(lines[keys[0]]).group(1)).strip()   # a YAML comment after the value
+    block = bool(BLOCK_HEADER.match(rest))
+    follow, ended = [], False
+    for ln in lines[keys[0] + 1:end]:
+        comment = ln.lstrip().startswith("#")
+        if not ln.strip() or (comment and not block):   # in a block value an indented # line is text
+            continue
+        if not ln[0].isspace():
+            if block and comment:
+                ended = True   # a comment at column 0 ends a block value
                 continue
-            if not ln[0].isspace() and not ITEM.match(ln):
+            if block and ITEM.match(ln):
+                return "unreadable", "a list item under a block value"
+            if not ITEM.match(ln):
                 break
+        if not ended:
             follow.append(ln)
-        if rest in (">", ">-", "|", "|-"):
-            rest, follow = " ".join(ln.strip() for ln in follow), []
-        if rest:
-            if follow:
-                return "unreadable", "a value with lines under it"
-            if rest[0] == "[":
-                if rest[-1] != "]" or "[" in rest[1:-1]:
-                    return "unreadable", "a list that is nested or does not close"
-                vals = _split(rest[1:-1])
-            elif rest[0] == "{" or (PLAIN_SCALAR.match(rest) and rest[0] not in "\"'"):
-                return "unreadable", "a value that is not a string or a list"
-            else:
-                vals = _split(rest)
-            if vals is None:
+        elif not comment:
+            return "unreadable", "a line after the end of a block value"
+    if block:
+        tokens = _split(" ".join(ln.strip() for ln in follow), quotes=False)
+    elif rest:
+        if follow:
+            return "unreadable", "a value with lines under it"
+        why = _unfollowed(rest)
+        if why:
+            return "unreadable", why
+        if rest[0] == "[":
+            if rest[-1] != "]" or "[" in rest[1:-1]:
+                return "unreadable", "a list that is nested or does not close"
+            items = _split(rest[1:-1])
+            if items is None:
                 return "unreadable", "a value with an unclosed bracket or quote"
-        else:
-            items = []
-            for ln in follow:
-                s = re.sub(r"(?:^|\s)#.*$", "", ln).strip()
-                im = ITEM.match(s)
-                if not im:
-                    return "unreadable", "a mapping, not a list"
-                items.append((im.group(1) or "").strip())
-            vals = []
-            for it in items:
-                if _split(it) is None:
-                    return "unreadable", "a list item with an unclosed bracket or quote"
-                vals.append(it[1:-1] if len(it) >= 2 and it[0] == it[-1] and it[0] in "\"'" else it)
-        split = [_split(v) for v in vals]   # a quoted string or a list item can hold several tools: "Read, Bash(*)"
-        if any(x is None for x in split):
-            return "unreadable", "a value with an unclosed bracket or quote"
-        vals = [v for one in split for v in one if v.strip()]   # an empty string ("") names nothing
-        return ("ok", vals) if vals else ("none", [])
-    return "none", []
+            return _items(items)
+        if rest[0] == "{" or (PLAIN_SCALAR.match(rest) and rest[0] not in "\"'"):
+            return "unreadable", "a value that is not a string or a list"
+        tokens = None if _split(rest) is None else _split(_unquote(rest), quotes=False)
+    else:
+        items = []
+        for ln in follow:
+            im = ITEM.match(re.sub(r"(?:^|\s)#.*$", "", ln).strip())
+            if not im:
+                return "unreadable", "a mapping, not a list"
+            items.append((im.group(1) or "").strip())
+        return _items(items)
+    return _tools(tokens)
+
+
+def _items(items):
+    """The tools of a list's items, each of which can hold several: "Read, Bash(*)"."""
+    tokens = []
+    for item in items:
+        why = _unfollowed(item) or ("a list or a map inside a list" if item[:1] in ("[", "{") else None)
+        if why:
+            return "unreadable", why
+        one = None if _split(item) is None else _split(_unquote(item), quotes=False)
+        if one is None:
+            return "unreadable", "a list item with an unclosed bracket or quote"
+        tokens += one
+    return _tools(tokens)
+
+
+def _tools(tokens):
+    if tokens is None:
+        return "unreadable", "a value with an unclosed bracket or quote"
+    vals = [v for v in (_unquote(t) for t in tokens) if v.strip()]   # an empty string ("") names nothing
+    return ("ok", vals) if vals else ("none", [])
 
 
 def scan(dossier):
