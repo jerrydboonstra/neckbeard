@@ -166,7 +166,7 @@ chk("3. text with none of them prints as it does today", H is not None and H.sho
 def cutting(text, n):
     return H.cut(H.show(text), n) if H else ""
 chk("3. a cut with its limit inside a flag steps back to before it", cutting("ab" + FLAG + "cd", 6) == "ab\u2026", repr(cutting("ab" + FLAG + "cd", 6)))
-chk("3. a cut with its limit after a joiner inside a joined emoji never ends on the joiner", cutting("ab\U0001F468\u200d\U0001F469", 5) == "ab\U0001F468\u2026", repr(cutting("ab\U0001F468\u200d\U0001F469", 5)))
+chk("3. a cut with its limit after a joiner inside a joined emoji never ends on the joiner", cutting("ab\U0001F468\u200d\U0001F469x", 5) == "ab\U0001F468\u2026", repr(cutting("ab\U0001F468\u200d\U0001F469x", 5)))
 chk("3. a cut of ordinary text lands exactly where it did", cutting("abcdefgh", 5) == "abcd\u2026" and cutting("abc", 5) == "abc", "")
 chk("3. a plugin's own ‹ is no code: a cut through it is the plain cut", cutting("ab\u2039U+12\u203acd", 6) == "ab\u2039U+\u2026", repr(cutting("ab\u2039U+12\u203acd", 6)))
 
