@@ -20,6 +20,12 @@
 
 </details>
 
+<details><summary>🟡 <b>Other parts</b> · 1 part named, not read</summary>
+
+- MCP server declaration: .mcp.json, not read
+
+</details>
+
 <details><summary>🟢 <b>Subagents and commands</b> · no agents · 0 commands</summary>
 
 - Agents: none
@@ -27,7 +33,7 @@
 
 </details>
 
-<details><summary>🟩 <b>State it may leave</b> · nothing found</summary>
+<details><summary>🟨 <b>State it may leave</b> · nothing found</summary>
 
 - Persistence scan: none
 

@@ -17,6 +17,12 @@
 
 </details>
 
+<details><summary>🟡 <b>Other parts</b> · 1 part named, not read</summary>
+
+- hooks declaration: plugin.json's hooks or a hooks file, not read
+
+</details>
+
 <details><summary>🟢 <b>Subagents and commands</b> · no agents · 0 commands</summary>
 
 - Agents: none
@@ -24,7 +30,7 @@
 
 </details>
 
-<details><summary>🟩 <b>State it may leave</b> · nothing found</summary>
+<details><summary>🟨 <b>State it may leave</b> · nothing found</summary>
 
 - Persistence scan: none
 

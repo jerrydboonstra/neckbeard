@@ -28,6 +28,23 @@
       "name": "mcp-refused",
       "version": "1.0.0"
     },
+    "plugin_parts": {
+      "listed": false,
+      "parts": [
+        {
+          "kind": "declaration",
+          "label": "MCP server declaration",
+          "loaded": true,
+          "rows": [
+            "cost",
+            "reach",
+            "leaves",
+            "live"
+          ],
+          "where": ".mcp.json"
+        }
+      ]
+    },
     "read_status": {
       "agents": {
         "notes": [],
@@ -62,6 +79,12 @@
       "plugin_json": {
         "notes": [],
         "state": "read"
+      },
+      "plugin_parts": {
+        "notes": [
+          ".mcp.json: MCP server declaration, not read"
+        ],
+        "state": "partial"
       },
       "rule_files": {
         "notes": [],

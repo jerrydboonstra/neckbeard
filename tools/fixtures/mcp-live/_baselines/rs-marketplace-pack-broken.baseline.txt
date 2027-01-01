@@ -21,6 +21,23 @@
     "path": "<ROOT>",
     "persistence_candidates": [],
     "persistence_detail": [],
+    "plugin_parts": {
+      "listed": false,
+      "parts": [
+        {
+          "kind": "unreadable",
+          "label": "an unreadable marketplace.json",
+          "loaded": true,
+          "rows": [
+            "cost",
+            "reach",
+            "leaves",
+            "live"
+          ],
+          "where": ".claude-plugin/marketplace.json"
+        }
+      ]
+    },
     "read_status": {
       "agents": {
         "notes": [],
@@ -51,6 +68,12 @@
       "plugin_json": {
         "notes": [],
         "state": "not-applicable"
+      },
+      "plugin_parts": {
+        "notes": [
+          ".claude-plugin/marketplace.json: an unreadable marketplace.json, not read"
+        ],
+        "state": "partial"
       },
       "rule_files": {
         "notes": [],

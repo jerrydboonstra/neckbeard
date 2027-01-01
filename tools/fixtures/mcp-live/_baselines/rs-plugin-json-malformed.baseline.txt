@@ -24,6 +24,23 @@
       "name": null,
       "version": null
     },
+    "plugin_parts": {
+      "listed": false,
+      "parts": [
+        {
+          "kind": "unreadable",
+          "label": "an unreadable plugin.json",
+          "loaded": true,
+          "rows": [
+            "cost",
+            "reach",
+            "leaves",
+            "live"
+          ],
+          "where": ".claude-plugin/plugin.json"
+        }
+      ]
+    },
     "read_status": {
       "agents": {
         "notes": [],
@@ -54,6 +71,12 @@
           ".claude-plugin/plugin.json: is not valid JSON"
         ],
         "state": "failed"
+      },
+      "plugin_parts": {
+        "notes": [
+          ".claude-plugin/plugin.json: an unreadable plugin.json, not read"
+        ],
+        "state": "partial"
       },
       "rule_files": {
         "notes": [],
