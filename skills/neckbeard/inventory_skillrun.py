@@ -50,7 +50,8 @@ def _body_start(lines, text):
     """Index of the first line after the frontmatter; 0 when there is none or it never closes."""
     if frontmatter_unclosed(text) or not lines or lines[0].strip(JS_SPACE) != "---":
         return 0
-    return next((i + 1 for i in range(1, len(lines)) if lines[i].strip(JS_SPACE) == "---"), 0)
+    # closed by either one's white space, so that no line after a closing --- is skipped
+    return next((i + 1 for i in range(1, len(lines)) if lines[i].strip(JS_SPACE + "\x1c\x1d\x1e\x1f\x85") == "---"), 0)
 
 
 WS = "\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff"   # JavaScript's \\s, which Python's is not (U+FEFF is white space there)
