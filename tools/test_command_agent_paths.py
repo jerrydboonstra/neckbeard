@@ -126,7 +126,7 @@ t = dossier(plugin({"commands/db/migrate.md": md(), "agents/team/lead.md": md()}
 chk("2. with no plugin.json, subfolders are read too", paths(t, "commands") == ["commands/db/migrate.md"] and paths(t, "agents") == ["agents/team/lead.md"], (paths(t, "commands"), paths(t, "agents")))
 t = dossier(plugin({"commands/vendor/a.md": md(), "commands/node_modules/b.md": md(), "commands/.git/c.md": md(), "agents/vendor/d.md": md()}))
 chk("2. folders named vendor, node_modules or .git are read", paths(t, "commands") == ["commands/.git/c.md", "commands/node_modules/b.md", "commands/vendor/a.md"] and paths(t, "agents") == ["agents/vendor/d.md"], (paths(t, "commands"), paths(t, "agents")))
-t = dossier(plugin({"commands/sub/a.md": md(), ".claude-plugin/marketplace.json": json.dumps({"name": "m", "plugins": [{"name": "inner", "source": "./commands/sub"}]})}))
+t = dossier(plugin({"commands/sub/a.md": md(), "other/README.md": "o", ".claude-plugin/marketplace.json": json.dumps({"name": "m", "plugins": [{"name": "inner", "source": "./commands/sub"}, {"name": "o", "source": "./other"}]})}))
 chk("2. a folder another plugin in the marketplace lists is read", paths(t, "commands") == ["commands/sub/a.md"], paths(t, "commands"))
 t = dossier(plugin({"commands/A.MD": md(), "commands/B.Md": md(), "commands/c.txt": md(), "agents/D.MD": md(), "agents/e.json": "{}"}))
 chk("2. a .md name in any letter case is read, other files are passed over without a note", paths(t, "commands") == ["commands/A.MD", "commands/B.Md"] and paths(t, "agents") == ["agents/D.MD"] and notes_of(t, "commands") == [] and notes_of(t, "agents") == [], (paths(t, "commands"), paths(t, "agents"), notes_of(t, "commands")))
@@ -323,16 +323,17 @@ def lock(sub):
     return prep
 
 
+OUTSIDE = os.path.join(temp(), "outside-real")
+os.makedirs(OUTSIDE)
+open(os.path.join(OUTSIDE, "o.md"), "w").write(md())
 for sec in ("commands", "agents"):
     gap_rows(f"{sec}: a linked subfolder", {"real/b.md": md(), f"{sec}/a.md": md()}, None, {f"{sec}/sub": "../real"}, sec)
     gap_rows(f"{sec}: a folder deeper than the search", {f"{sec}/" + "/".join(["d"] * 9) + "/z.md": md()}, None, None, sec)
     gap_rows(f"{sec}: a folder that cannot be listed", {f"{sec}/a.md": md(), f"{sec}/locked/b.md": md()}, None, None, sec, lock(f"{sec}/locked"))
-    gap_rows(f"{sec}: a default folder that is a link leading outside", {}, None, {sec: "../outside-real"}, sec)
+    gap_rows(f"{sec}: a default folder that is a link leading outside", {}, None, {sec: OUTSIDE}, sec)
 gap_rows("commands: a wrong allowedTools", {"x/a.md": md()}, {"commands": {"a": {"source": "./x/a.md", "allowedTools": "Read"}}})
 gap_rows("commands: an allowedTools holding a non-string", {"x/a.md": md()}, {"commands": {"a": {"source": "./x/a.md", "allowedTools": [1]}}})
-outside = os.path.join(temp(), "outside-real")
-os.makedirs(outside)
-open(os.path.join(outside, "o.md"), "w").write(md())
+outside = OUTSIDE
 root = plugin({}, None, {"commands": outside})
 t = dossier(root)
 chk("7.7 a default commands/ folder linked outside: one gap, and its .md is not read", len(notes_of(t, "commands")) == 1 and paths(t, "commands") == [], (notes_of(t, "commands"), paths(t, "commands")))

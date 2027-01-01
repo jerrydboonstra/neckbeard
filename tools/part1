@@ -961,6 +961,18 @@ def name_of(e, root=""):
     return safe(e.get("name") or os.path.basename(str(e.get("source") or e.get("path") or "")) or "(unnamed)", root)
 
 
+def listed_name(e, root, section):
+    """A command's or agent's name in the report: as before for a file at the top of its default folder; a file anywhere else (a subfolder, a path
+    plugin.json names) carries its path, and an inline command is shown as plugin.json."""
+    name = name_of(e, root)
+    if isinstance(e, dict) and e.get("inline"):
+        return f"{name} (plugin.json)"
+    path = e.get("path") if isinstance(e, dict) else None
+    if isinstance(path, str) and not e.get("refused") and os.path.dirname(path) != section:
+        return f"{name} ({safe(path, root)})"
+    return name
+
+
 def unread(e):
     return not isinstance(e, dict) or bool(e.get("refused")) or e.get("bytes") is None
 
@@ -1095,8 +1107,8 @@ def render(d, commit):
     reach = hooks.get("hooks_reach_subagents")
     basis = hooks.get("hooks_reach_subagents_basis")
     reach_line = "reaches subagents: " + ("unknown" if reach is None else safe(json.dumps(reach)) + (f" ({safe(basis)})" if basis else ""))
-    agents = [not_read(a, root) if unread(a) else name_of(a, root) for a in as_list(t.get("agents"))]
-    commands = [not_read(c, root) if unread(c) else name_of(c, root) for c in as_list(t.get("commands"))]
+    agents = [not_read(a, root) if unread(a) else listed_name(a, root, "agents") for a in as_list(t.get("agents"))]
+    commands = [not_read(c, root) if unread(c) else listed_name(c, root, "commands") for c in as_list(t.get("commands"))]
     persist = [safe(p if isinstance(p, str) else p.get("path") or p.get("file") if isinstance(p, dict) else "(unreadable entry)", root) or "(unnamed)"
                for p in as_list(t.get("persistence_candidates"))]
     servers = []
@@ -1177,6 +1189,8 @@ def render(d, commit):
         lines["Hooks"] += block("Skill and command files", sec("skill_run"), [], root)
     lines["Claude Code mods"] += block("Mods", sec("hooks"), mod_entries, root, tail=[MODS_NOTE])
     lines["Subagents and commands"] += block("Agents", sec("agents"), agents, root) + block("Commands", sec("commands"), commands, root)
+    # Not read notes: a remark that changes no section's state (a key that is empty, a default folder that no key loads)
+    lines["Subagents and commands"] += [f"- {safe(i.get('text'), root)}" for i in as_list(t.get("commands_info")) if isinstance(i, dict) and isinstance(i.get("text"), str)]
     lines["State it may leave"] += state_lines
     lines["Reaches outside the session"] += block("MCP servers", sec("mcp_servers"), servers, root)
     lines["Source"] += [f"- Kind: {kind}", f"- Name: {name}", f"- Version: {version}"]

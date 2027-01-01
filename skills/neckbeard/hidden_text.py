@@ -146,13 +146,13 @@ def scan(target, root):
     A file is counted once, by its real path; lines are counted by \\n."""
     seen, counts = set(), {}
 
-    def look(path, text):
+    def look(path, text, part=""):
         if not isinstance(path, str) or not isinstance(text, str) or not path:
             return
         real, rel = file_key(path, root)
-        if real in seen:
+        if (real, part) in seen:
             return
-        seen.add(real)
+        seen.add((real, part))
         line, last = 1, 0   # lines are counted as the scan moves forward, never from the start again
         for i, _ in find(text):
             line += text.count("\n", last, i)
@@ -166,6 +166,9 @@ def scan(target, root):
             if not isinstance(item, dict):
                 continue
             look(item.get("path"), item.get("text"))
+            for extra in item.get("entry_texts") if isinstance(item.get("entry_texts"), list) else []:   # a manifest entry's description and argumentHint: its own texts, named by the entry
+                if isinstance(extra, dict):
+                    look(extra.get("label"), extra.get("text"), str(extra.get("part")))
             for comp in item.get("companion_files") if isinstance(item.get("companion_files"), list) else []:
                 if isinstance(comp, dict):
                     look(comp.get("path"), comp.get("text"))

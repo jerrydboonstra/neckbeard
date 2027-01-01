@@ -225,7 +225,7 @@ def finish(colour, line, states):
 
 
 def cost(t, sec, hooks, hsec):
-    states = [sec("skills")[0], sec("agents")[0], sec("rule_files")[0], hsec[0]]
+    states = [sec("skills")[0], sec("agents")[0], sec("commands")[0], sec("rule_files")[0], hsec[0]]   # a command not read keeps the row off green: its description loads like a skill's
     desc = lambda e: len(str(e.get("description") or "")) if isinstance(e, dict) and not e.get("refused") else 0
     # a skill that sets disable-model-invocation loads only when called by name; a dossier with no model_invocable field counts as invocable
     skills = sum(desc(s) for s in as_list(t.get("skills")) if not (isinstance(s, dict) and s.get("model_invocable") is False))

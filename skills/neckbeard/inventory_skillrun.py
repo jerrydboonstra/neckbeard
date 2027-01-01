@@ -271,6 +271,17 @@ def _items(items):
     return _tools(tokens)
 
 
+def map_tools(values):
+    """The tools of the strings in a manifest's allowedTools, split as a list in a file is: "Read, Bash(*)" is two."""
+    tokens = []
+    for v in values:
+        one = _split(v, quotes=False)
+        if one is None:
+            return "unreadable", "a value with an unclosed bracket or quote"
+        tokens += one
+    return _tools(tokens)
+
+
 def _tools(tokens):
     if tokens is None:
         return "unreadable", "a value with an unclosed bracket or quote"
@@ -306,9 +317,16 @@ def scan(dossier):
             if not isinstance(item, dict) or not isinstance(item.get("path") or item.get("source"), str):
                 continue
             path = item.get("path") or item.get("source")
-            if section == "commands" and not path.endswith(".md"):
+            if section == "commands" and not (path.lower().endswith(".md") or item.get("inline")):
                 continue
             real, rel = file_key(path, root)
+            if section == "commands" and item.get("map_allowed"):   # what plugin.json's allowedTools adds is judged even for a file read already, a listed SKILL.md too
+                state, vals = map_tools(item["map_allowed"])
+                if state == "ok":
+                    tools.append({"file": rel, "values": vals})
+                elif state == "unreadable":
+                    gap(rel, "allowed-tools-unreadable")
+                    notes.append((rel, f"allowedTools could not be read ({vals})"))
             if real in seen:
                 continue
             seen.add(real)
@@ -324,7 +342,7 @@ def scan(dossier):
             if frontmatter_unclosed(text.lstrip(BOM)):
                 gap(rel, "frontmatter-never-closes")
                 notes.append((rel, "the frontmatter's opening --- has no closing ---; its allowed-tools was not read"))
-            written = _as_written(real, text)
+            written = text if item.get("inline") else _as_written(real, text)   # an inline command is its own text, never a file that happens to be named like its label
             state, vals = allowed_tools(written)
             if state == "ok":
                 tools.append({"file": rel, "values": vals})
