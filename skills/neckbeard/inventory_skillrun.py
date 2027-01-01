@@ -22,7 +22,7 @@ import os
 import re
 
 from hidden_text import file_key
-from inventory_core import _Note, frontmatter_unclosed
+from inventory_core import READ_LIMIT, _Note, frontmatter_unclosed, open_regular
 
 BOM = "\ufeff"
 ITEM = re.compile(r"\s*-(?:[ \t]+(.*))?$")   # a list item: "- x", "-<tab>x", or "-" alone
@@ -105,6 +105,8 @@ def frontmatter_gap(text):
         return "more than --- on the opening line" if re.match(rf"---[{WS}]*(#.*)?\Z", head) else None
     if "\n" not in text and "\r" in text:
         return "a file with only CR line ends"
+    if frontmatter_unclosed(text):
+        return None   # a gap of its own, "frontmatter-never-closes"; with no closing line the body would be checked as frontmatter
     end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), len(lines))
     if end < len(lines) and not lines[end].startswith("---"):
         return "an indented closing ---"
@@ -262,6 +264,17 @@ def _tools(tokens):
     return ("ok", vals) if vals else ("none", [])
 
 
+def _as_written(path, text):
+    """The file's text with its line ends as they are on disk, for the frontmatter check: the inventory's read turns a carriage return
+    into a newline. text, the inventory's own, when the file cannot be read again."""
+    try:
+        with open_regular(path, errors="replace") as f:
+            f.reconfigure(newline="")
+            return f.read(READ_LIMIT)
+    except (OSError, ValueError):
+        return text
+
+
 def scan(dossier):
     """Build dossier["skill_run"] and the notes of the "skill_run" section (in dossier["_read_notes"], before add_read_status folds them)."""
     root = dossier.get("path") or ""
@@ -297,7 +310,7 @@ def scan(dossier):
             if frontmatter_unclosed(text.lstrip(BOM)):
                 gap(rel, "frontmatter-never-closes")
                 notes.append((rel, "the frontmatter's opening --- has no closing ---; its allowed-tools was not read"))
-            state, vals = allowed_tools(text)
+            state, vals = allowed_tools(_as_written(real, text))
             if state == "ok":
                 tools.append({"file": rel, "values": vals})
             elif state == "unreadable":
