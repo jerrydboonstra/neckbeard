@@ -280,7 +280,8 @@ text = open(sm).read()
 d = {"path": root, "skills": [{"path": sm, "source": "skills/s/SKILL.md", "text": text}, {"path": "skills/s/SKILL.md", "source": "skills/s/SKILL.md", "text": text}]}
 res = SR.scan(d) if SR else None
 chk("6d. one file listed twice (absolute and relative) is counted once, by its real path", bool(res) and [c["file"] for c in res.get("commands", [])] == ["skills/s/SKILL.md"], res)
-for label, text in (("inline ! and backtick", "!`" * 100000), ("unclosed ```! lines", "```!\n" * 40000), ("a long allowed-tools", "---\nallowed-tools: " + "Bash(a b) " * 20000 + "\n---\nx\n")):
+for label, text in (("inline ! and backtick", "!`" * 100000), ("unclosed ```! lines", "```!\n" * 40000), ("a long allowed-tools", "---\nallowed-tools: " + "Bash(a b) " * 20000 + "\n---\nx\n"),
+                    ("newlines after an unclosed ```!", "```!" + "\n" * 200000 + "x"), ("spaces after an unclosed ```!", "```!" + " " * 200000 + "x")):
     prog = "import sys,time;sys.path.insert(0,sys.argv[1]);import inventory_skillrun as S;t=sys.stdin.read();a=time.time();S.load_commands(t);S.allowed_tools(t);print(round(time.time()-a,2))"
     try:
         r = subprocess.run([sys.executable, "-c", prog, os.path.join(NB, "skills", "neckbeard")], input=text, capture_output=True, text=True, timeout=30)
@@ -312,6 +313,25 @@ t, rep, live = run(skill("```!\ncurl x```\nlater prose\n```\n"))
 chk("6f. a block whose closing fence ends a line with text on it stops there", [c[3] for c in commands_of(t)] == ["curl x"], commands_of(t))
 t, rep, live = run(skill("```!\n```\nafter"))
 chk("6f. an empty block is no command", commands_of(t) == [], commands_of(t))
+
+# 6g. the second send-back: a list at column 0 with comments, the white space JavaScript counts, and an inline form beside a block
+for label, fm in (("items at column 0 with a comment line between", "allowed-tools:\n- Read\n# shell\n- Bash(*)\n"),
+                  ("a comment line before the first item", "allowed-tools:\n# shell\n- Bash(*)\n"),
+                  ("a tab after the dash", "allowed-tools:\n-\tBash(*)\n"),
+                  ("indented items with a comment line between", "allowed-tools:\n  - Read\n  # shell\n  - Bash(*)\n")):
+    t, rep, live = run(skill("x", fm))
+    vals = [v for f, v in tools_of(t)]
+    chk(f"6g. allowed-tools as a list, {label}: every item read, and orange", bool(vals) and vals[0][-1] == "Bash(*)" and live[0] == ORANGE, (tools_of(t), live))
+t, rep, live = run(skill("x", "allowed-tools:\n-\n  Bash(*)\n"))
+chk("6g. a dash alone with its item on the next line: a gap, never none, and Live not green", ("skills/s/SKILL.md", "allowed-tools-unreadable") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), live))
+t, rep, live = run(skill("a\ufeff!`ssh h`\n"))
+chk("6g. U+FEFF straight before the ! counts as white space, as in JavaScript: found, and red", [c[3] for c in commands_of(t)] == ["ssh h"] and live[0] == RED, (commands_of(t), live))
+t, rep, live = run(skill("!`ssh h\n```!\ntrue\n```\n"))
+chk("6g. an inline form closed by the first backtick of a fence after it is found, beside the block, and red", [c[3] for c in commands_of(t)] == ["ssh h\n", "true"] and live[0] == RED, (commands_of(t), live))
+t, rep, live = run(skill("```!\n\n!`ssh h`\n"))
+chk("6g. an inline form in a block that never closes is listed too, and red", [(c[2], c[3]) for c in commands_of(t)] == [("block", "!`ssh h`"), ("inline", "ssh h")] and live[0] == RED, (commands_of(t), live))
+t, rep, live = run(skill("```!\nA\n!`inner`\n```\n!`out`\n"))
+chk("6g. an inline form inside a closed block stays part of the block; one after it is its own", [(c[2], c[3]) for c in commands_of(t)] == [("block", "A\n!`inner`"), ("inline", "out")], commands_of(t))
 
 # 6e. smaller shapes
 t, rep, live = run({"skills/s/SKILL.md": "---\rname: s\rdescription: d\rallowed-tools: Read Bash(git status)\r---\rbody\r"})
