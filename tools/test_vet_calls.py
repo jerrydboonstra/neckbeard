@@ -26,7 +26,7 @@ def bare_calls(text):
             inline = any(f == "-" or f.endswith(("c", "m")) for f in flags) or line[call.end():].lstrip().startswith("<<")
             if inline:
                 bad = bad or "I" not in letters
-            else:
+            elif re.match(r"""[ \t]+["']?[$/]""", line[call.end():]):   # a script given by path; `command -v python3` names none
                 bad = bad or not ("E" in letters and "s" in letters) or "I" in letters
         bad = bad or bool(OWN.search(line))
         if bad:
@@ -146,31 +146,25 @@ try:
 finally:
     shutil.rmtree(tmp)
 
-# 5. judged, the same values. The fake claude runs with -I so it cannot run a marker itself; it logs the PYTHONPATH it was given, which must be the user's own
+# 5. judged, the same values (the plugin's own path is not among them: its folder is made inside run()). The fake claude runs with -I so it cannot run a marker itself; it logs the PYTHONPATH it was given, which must be the user's own
 FAKE = FAKE_CLAUDE.replace("#!/usr/bin/env python3", "#!/usr/bin/env -S python3 -I", 1).replace('"cfg": cfg, "args": args,', '"cfg": cfg, "pythonpath": os.environ.get("PYTHONPATH"), "userbase": os.environ.get("PYTHONUSERBASE"), "args": args,', 1)
 chk("the fake claude takes the form above", ("-S python3 -I" in FAKE, '"pythonpath"' in FAKE), (True, True))
 for label, extra_env in (("PYTHONPATH .", {"PYTHONPATH": "."}),
                          ("an empty entry at the start", {"PYTHONPATH": ":/nonexistent-neckbeard"}),
                          ("an empty entry at the end", {"PYTHONPATH": "/nonexistent-neckbeard:"}),
-                         ("the plugin's own path", {"PYTHONPATH": "@TARGET@"}),
                          ("PYTHONUSERBASE", {"PYTHONUSERBASE": "@USERBASE@"})):
     tmp = tempfile.mkdtemp()
     try:
         mark = os.path.join(tmp, "marks")
-        box = {}
 
         def setup(target):
             plant_markers(target, mark)
-            box["target"] = target
             userbase = os.path.join(tmp, "userbase")
             site = subprocess.run([sys.executable, "-c", "import site; print(site.getusersitepackages())"], env={**os.environ, "PYTHONUSERBASE": userbase}, capture_output=True, text=True).stdout.strip()
             os.makedirs(site)
             open(os.path.join(site, "usercustomize.py"), "w").write("open(%r, 'a').write('usercustomize\\n')\n" % mark)
-        # the plugin's own path is known only inside run(); the tmp folder's name is fixed here, so the value is built from what setup saw
         want_env = {k: v.replace("@USERBASE@", os.path.join(tmp, "userbase")) for k, v in extra_env.items()}
-        if "@TARGET@" in str(extra_env.values()):
-            want_env = {k: v for k, v in want_env.items()}
-        r = run("judged-" + label, setup=setup, fake_body=FAKE, fake_env={"PYTHONDONTWRITEBYTECODE": "1", **{k: v for k, v in want_env.items() if "@TARGET@" not in v}})
+        r = run("judged-" + label, setup=setup, fake_body=FAKE, fake_env={"PYTHONDONTWRITEBYTECODE": "1", **want_env})
         chk("judged with " + label + ": no marker", marks(mark), [])
         chk("judged with " + label + ": exit code and report", (r["rc"], r["report"]), (0, True))
         chk("judged with " + label + ": the judge was given the user's value", sorted({(c["pythonpath"], c["userbase"]) for c in judge(r)}), [(want_env.get("PYTHONPATH"), want_env.get("PYTHONUSERBASE"))])
