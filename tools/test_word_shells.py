@@ -78,6 +78,10 @@ HARMLESS = [
     ("comment", "echo a # see <<E\necho b"),
     ("ansi", "echo $'don\\'t; ssh h'"),
     ("a case inside $( )", "X=\"$(case x in\nx) echo \"a; ssh b\";;\nesac)\""),
+    ("a case behind then, inside $( )", "X=\"$(if true; then case x in\nx) echo \"a; ssh h\";;\nesac; fi)\""),
+    ("a case behind do, inside $( )", "X=\"$(for i in 1; do case x in\nx) echo \"a; ssh h\";;\nesac; done)\""),
+    ("a case behind !, inside $( )", "X=\"$(! case x in\nx) echo \"a; ssh h\";;\nesac)\""),
+    ("a case behind {, inside $( )", "X=\"$({ case x in\nx) echo \"a; ssh h\";;\nesac; })\""),
     ("a case pattern on its own line", "case $x in\nssh) echo hi\n;;\nesac"),
     ("a case pattern after a |", "case $x in a|ssh) echo hi;; esac"),
     ("a case pattern in brackets", "case $x in\n  (ssh) echo hi;;\nesac"),
@@ -103,6 +107,12 @@ REAL = [
     ("after a ${ }", "echo \"${X:-a}\"\n" + Q3, "ssh"),
     ("after a <<<", "echo <<< 'it'\n" + Q3, "ssh"),
     ("after a << in quotes", "echo 'a <<E'\n" + Q3, "ssh"),
+    ("an argument holding $( ) with an odd quote", "echo 'a\nb'; ssh h \"$(echo \"it's\")\"; echo c", "ssh"),
+    ("an argument holding backticks with an odd quote", "echo 'a\nb'; ssh h `echo \"it's\"`; echo c", "ssh"),
+    ("an argument holding a heredoc in $( )", "echo 'a\nb'; ssh h \"$(cat <<'E'\nit's\nE\n)\"; echo c", "ssh"),
+    ("a value holding $( ) before the command", "echo 'a\nb'; X=$(echo \"it's\") ssh h", "ssh"),
+    ("an escaped > before &", "echo 'a\nb' \\>& ssh h; echo 'c\nd'", "ssh"),
+    ("an escaped > before |", "echo 'a\nb' \\>| ssh h; echo 'c\nd'", "ssh"),
     ("after a case block", "case x in\na) echo 'q\nr';;\nb) echo b;;\nesac\n" + Q3, "ssh"),
     ("after a case inside $( )", "X=\"$(case x in\nx) echo a;;\nesac)\"\n" + Q3, "ssh"),
     ("a NAME=value over lines", "A='x\ny' ssh h", "ssh"),
@@ -134,6 +144,7 @@ for name, command in [(n, c) for n, c, *_ in FOUND + HELD + REAL] + HARMLESS:
     words, before = tool.command_words(command), today(command)
     rest = words[len(before):]
     chk(f"order, {name}: today's words first, then new ones once each", words[:len(before)] == before and len(set(rest)) == len(rest) and not set(rest) & set(before), (words, before))
+chk("a command that is itself a $( ) gains no word", "ssh" not in tool.command_words("echo 'a\nb'; $(ssh h) x; echo 'c\nd'") and not any(part1.FOLLOWED in w for w in tool.command_words("echo 'a\nb'; $(ssh h) x; echo 'c\nd'")), tool.command_words("echo 'a\nb'; $(ssh h) x; echo 'c\nd'"))
 # 5. long input stays fast
 import time
 for unit in ("'", "\"", "$(", "${", "`", "$((", "$'", "\"$(", "<<E\n", "<<E ", "\\\n", "((", ";", "<<E\nE\n"):
@@ -168,6 +179,9 @@ def live_row(command):
 
 for name, command in HARMLESS:
     chk(f"harmless, {name}: the Live surface row is the one it gave before", live_row(command) == ROWS[name], live_row(command))
+for name, command, word in REAL:
+    if name.startswith(("an argument holding", "a value holding", "an escaped")):
+        chk(f"{name}: Live surface is red and names ssh", (live_row(command) or "").startswith("\U0001F7E5") and "ssh" in (live_row(command) or ""), live_row(command))
 chk("row 1: Live surface is red and names ssh", (live_row(Q3) or "").startswith("\U0001F7E5") and "ssh" in (live_row(Q3) or ""), live_row(Q3))
 chk("row 2: Live surface is orange, for the network", (live_row("curl \\\n -s x") or "").startswith("\U0001F7E7"), live_row("curl \\\n -s x"))
 footer = subprocess.run([sys.executable, SUMMARY, FIXTURE], capture_output=True, text=True).stdout
@@ -244,7 +258,7 @@ try:
         # curl is one some shell here runs; and at least 40 of them are commands a shell runs that today's reading misses and the new one finds
         WHOLE = ["echo 'a\nb'", "echo \"a\nb\"", "cat <<E\nx\nE\n", "cat <<'E'\nit's\nE\n", "cat <<-E\n\tit's\n\tE\n", "echo \"$(echo 'x; y')\"", "X=`echo a`", "X=\"`cat <<'E'\nit's\nE\n`\"",
                  "echo ${X:-a}", "echo ${X:-b}", "echo $((1+2))", "echo $'a\\'b'", "echo a # don't\n", "echo a # x \\\n", "echo 'a <<E'", "echo <<< 'it'",
-                 "X=\"$(case x in\nx) echo a;;\nesac)\"", "case x in\nssh) echo hi\n;;\nesac", "(( 1<<2 ))", "echo a \\\n b", "echo 'c\nd'", "true"]
+                 "X=\"$(case x in\nx) echo a;;\nesac)\"", "case x in\nssh) echo hi\n;;\nesac", "X=\"$(if true; then case x in\nx) echo a;;\nesac; fi)\"", "X=\"$(for i in 1; do case x in\nx) echo a;;\nesac; done)\"", "(( 1<<2 ))", "echo a \\\n b", "echo 'c\nd'", "true"]
         BROKEN = ["'", "\"", "$(", "<<E\n", "`", "${", "$'"]
         JOIN = ["; ", "\n", " && ", "; ", "\n"]
         commands = []
@@ -253,7 +267,7 @@ try:
             pieces = [rnd.choice(WHOLE) for _ in range(rnd.randint(2, 6))]
             if rnd.random() < 0.15:
                 pieces.insert(rnd.randrange(len(pieces) + 1), rnd.choice(BROKEN))
-            pieces.insert(rnd.randrange(1, len(pieces) + 1), rnd.choice(["ssh h", "curl u", "ssh h", "echo 'a\nb'; ssh h; echo 'c\nd'"]))
+            pieces.insert(rnd.randrange(1, len(pieces) + 1), rnd.choice(["ssh h", "curl u", "ssh h \"$(echo \"it's\")\"", "ssh h `echo \"it's\"`", "echo 'a\nb'; ssh h; echo 'c\nd'"]))
             command = ""
             for piece in pieces:
                 command += piece if command.endswith("\n") or not command else rnd.choice(JOIN) + piece

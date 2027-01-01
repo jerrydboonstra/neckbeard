@@ -217,7 +217,19 @@ class _Unreadable(Exception):
     """The second reading cannot follow this text."""
 
 
-MAX_NEST = 40   # $( ), backticks and ${ } inside each other: deeper is not followed
+MAX_NEST = 40
+KEYWORDS = frozenset(("then", "do", "else", "elif", "if", "while", "until", "!", "{", "time"))   # after one, the next word is still a command's first
+FOLLOWED = "\x01"   # stands in the text given to words() for what the pass followed to its own close ($( ), backticks, ${ }, (( )), so words() never sees the quotes inside it)
+
+
+def _redirect_before(t, i):
+    """True when the character before I is a < or > that is not escaped."""
+    if t[i - 1:i] not in ("<", ">") or i < 1:
+        return False
+    k, slashes = i - 1, 0
+    while k > 0 and t[k - 1] == "\\":
+        slashes, k = slashes + 1, k - 1
+    return slashes % 2 == 0   # $( ), backticks and ${ } inside each other: deeper is not followed
 
 
 def _ansi_end(t, i):
@@ -233,23 +245,30 @@ def _ansi_end(t, i):
 
 
 def _dq_end(t, i, depth):
-    """Index after the double quote whose text starts at I; $( ), backticks and ${ } inside it are followed to their own close."""
-    n = len(t)
+    """(index after, text) of the double quote whose text starts at I: what is followed inside it ($( ), backticks, ${ }) to its own close, and the quote with a stand-in for each."""
+    n, out = len(t), ['"']
     while i < n:
         c, two = t[i], t[i:i + 2]
         if c == "\\":
+            out.append(t[i:i + 2])
             i += 2
         elif c == '"':
-            return i + 1
+            out.append(c)
+            return i + 1, "".join(out)
         elif t[i:i + 3] == "$((":
             i = _arith_end(t, i + 3)
+            out.append(FOLLOWED)
         elif two == "$(":
             i = _scan(t, i + 2, ")", depth + 1)[1]
+            out.append(FOLLOWED)
         elif c == "`":
             i = _scan(t, i + 1, "`", depth + 1)[1]
+            out.append(FOLLOWED)
         elif two == "${":
             i = _brace_end(t, i + 2, True, depth)
+            out.append(FOLLOWED)
         else:
+            out.append(c)
             i += 1
     raise _Unreadable
 
@@ -291,7 +310,7 @@ def _brace_end(t, i, quoted, depth):
             if i < 0:
                 raise _Unreadable
         elif c == '"':
-            i = _dq_end(t, i + 1, depth + 1) - 1
+            i = _dq_end(t, i + 1, depth + 1)[0] - 1
         elif two == "$(":
             i = _scan(t, i + 2, ")", depth + 1)[1] - 1
         elif c == "`":
@@ -388,7 +407,7 @@ def _scan(t, i, closer, depth):
                 pat, cmd_case = True, False
             elif atcmd and w == "esac":
                 cases, pat = max(0, cases - 1), False
-            atcmd = False
+            atcmd = atcmd and w in KEYWORDS
         word, plain = [], True
 
     def cut():
@@ -422,20 +441,20 @@ def _scan(t, i, closer, depth):
             cur.append(_ansi_plain(t[i + 2:j - 1]))
             i, start, plain = j, False, False
         elif c == '"':
-            j = _dq_end(t, i + 1, depth)
-            cur.append(t[i:j])
+            j, quoted = _dq_end(t, i + 1, depth)
+            cur.append(quoted)
             i, start, plain = j, False, False
         elif t[i:i + 3] == "$((":
             j = _arith_end(t, i + 3)
-            cur.append(t[i:j])
+            cur.append(FOLLOWED)
             i, start, plain = j, False, False
         elif two == "$(":
             j = _scan(t, i + 2, ")", depth + 1)[1]
-            cur.append(t[i:j])
+            cur.append(FOLLOWED)
             i, start, plain = j, False, False
         elif two == "${":
             j = _brace_end(t, i + 2, False, depth)
-            cur.append(t[i:j])
+            cur.append(FOLLOWED)
             i, start, plain = j, False, False
         elif c == "`":
             if closer == "`":
@@ -444,7 +463,7 @@ def _scan(t, i, closer, depth):
                     raise _Unreadable
                 return pieces, i + 1
             j = _scan(t, i + 1, "`", depth + 1)[1]
-            cur.append(t[i:j])
+            cur.append(FOLLOWED)
             i, start, plain = j, False, False
         elif c == "#" and start:
             j = t.find("\n", i)
@@ -469,7 +488,7 @@ def _scan(t, i, closer, depth):
             i, start, plain = j, False, False
         elif two == "((" and atcmd and not "".join(cur).strip():
             j = _arith_end(t, i + 2)
-            cur.append(t[i:j])
+            cur.append(FOLLOWED)
             i, start, plain = j, False, False
         elif pat and c == "|":   # a case pattern goes on
             cur.append(c)
@@ -484,7 +503,7 @@ def _scan(t, i, closer, depth):
             cut()
             i, start = i + (3 if t[i:i + 3] == ";;&" else 2), True
             pat = bool(cases)
-        elif c == ";" or (c == "|" and t[i - 1:i] != ">") or (c == "&" and t[i - 1:i] not in ("<", ">") and t[i + 1:i + 2] != ">"):
+        elif c == ";" or (c == "|" and not _redirect_before(t, i)) or (c == "&" and not _redirect_before(t, i) and t[i + 1:i + 2] != ">"):
             cut()
             i, start = i + 1, True
         elif c == "(":
