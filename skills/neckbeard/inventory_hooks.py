@@ -339,6 +339,7 @@ def _parse_events(sources, plugin_root, notes=None, unread=()):
     unidentifiable = set()
     malformed = []
     not_a_list = False
+    by_file = {"unresolved_hooks": {}, "unidentifiable_hooks": {}}   # the same entries, under the file each came from
     for name, event, entries in [(name, e, v) for name, events in sources for e, v in events.items()]:
         cmds = []
         where = f"{name}: " if several else ""
@@ -386,6 +387,7 @@ def _parse_events(sources, plugin_root, notes=None, unread=()):
                 script = _identify_hook_script(cmd, plugin_root)
                 if script is None:
                     unidentifiable.add(f"{event}: {cmd.strip()[:90]}")
+                    by_file["unidentifiable_hooks"].setdefault(name, set()).add(f"{event}: {cmd.strip()[:90]}")
                 else:
                     inj = resolve_injected_text(script, plugin_root, notes=notes)
                     if inj:
@@ -400,7 +402,9 @@ def _parse_events(sources, plugin_root, notes=None, unread=()):
                                 built["events"].append(event)
                             resolved_scripts.add(os.path.basename(script))
                         else:
-                            unresolved_scripts.add(f"{event}: {rel_script}" + (f" ({detail})" if detail else ""))
+                            entry = f"{event}: {rel_script}" + (f" ({detail})" if detail else "")
+                            unresolved_scripts.add(entry)
+                            by_file["unresolved_hooks"].setdefault(name, set()).add(entry)
         if event in SUBAGENT_EVENTS or event in SUBAGENT_TOOL_EVENTS:
             reaches_subagents = True
         if event in SUBAGENT_TOOL_EVENTS_LIKELY:
@@ -408,6 +412,7 @@ def _parse_events(sources, plugin_root, notes=None, unread=()):
         result["events"].setdefault(event, []).extend(cmds)
     if several:
         result["hook_files"] = [name for name, _ in sources] + [e["file"] for e in unread]
+        result["unread_by_file"] = {key: {f: sorted(v) for f, v in files.items()} for key, files in by_file.items()}
     result["hooks_reach_subagents"] = reaches_subagents
     result["hooks_reach_subagents_basis"] = (
         "documented: a Subagent* event, or PreToolUse/PostToolUse which the docs "

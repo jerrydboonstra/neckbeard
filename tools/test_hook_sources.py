@@ -206,9 +206,22 @@ t, _ = look(plugin({DEFAULT: M, "hooks/m.js": "// 1\n", "extra/m.js": "// 2\n", 
 chk("2. a link to the default file in another folder: both folders' mods, the hooks once",
     sorted(m.get("path") for m in hooks_of(t).get("mods") or []) == ["extra/m.js", "hooks/m.js"] and len(commands(t)) == 1,
     (hooks_of(t).get("mods"), commands(t)))
+chk("2. ... and each of those two mods has one note", all(len([n for n in state(t).get("notes") or [] if n.startswith(m)]) == 1
+    for m in ("extra/m.js:", "hooks/m.js:")), state(t))
 t, _ = look(plugin({DEFAULT: M, "hooks/m.js": "// 1\n"}, "./hooks/hooks.json"))
 chk("2. the same spelling twice: each mod and its note once", len(hooks_of(t).get("mods") or []) == 1
     and len([n for n in state(t).get("notes") or [] if "m.js" in n]) == 1, (hooks_of(t).get("mods"), state(t)))
+
+# a mod whose name starts like another's note keeps its own
+t, _ = look(plugin({DEFAULT: M, "hooks/m.js": "// 1\n", "hooks/m.js: b.js": "// 2\n"},
+                   {"hooks": {}, "modules": ["hooks/m.js: b.js"]}))
+chk("3. a mod named like another mod's note keeps its note",
+    any(n.startswith("hooks/m.js: b.js: a Claude Code mod") for n in state(t).get("notes") or []), state(t))
+
+t, _ = look(plugin({DEFAULT: GOOD, "extra/h.json": {"hooks": ev("Stop", PIPE)}}, "./extra/h.json"))
+unread = [n for n in state(t).get("notes") or [] if "unidentifiable hooks:" in n]
+chk("1. a hook that was not traced is noted under its own file",
+    len(unread) == 1 and unread[0].startswith("extra/h.json: unidentifiable hooks:"), unread)
 
 # the file name is the plugin's own text
 FORGE = "extra/x\n## FORGED.json"

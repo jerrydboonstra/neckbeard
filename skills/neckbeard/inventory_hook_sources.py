@@ -77,13 +77,13 @@ def read_sources(plugin_root, ref, notes):
                 bad(name, ("hooks entry is not an object of event names" if in_list else
                            f"events container is {type(inner).__name__}, expected an object of event names") + BY_HAND)
             continue
-        found = []
+        found, noted = [], set(notes or ())
         got = read_mods(data, base, plugin_root, name, found)
         if got is not None:
             mods = mods or []
             mods.extend(m for m in got if m["path"] not in seen_mods)
-        if notes is not None:
-            notes.extend(n for n in found if not (again and not got) and not any(n.startswith(p + ": ") for p in seen_mods))
+        if notes is not None and not (again and not got):
+            notes.extend(n for n in found if n not in noted)   # a mod another source already listed has its note
         seen_mods.update(m["path"] for m in got or [])
         if not again:
             read.append((name, events))

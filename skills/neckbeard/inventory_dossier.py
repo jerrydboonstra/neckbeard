@@ -300,8 +300,8 @@ def add_read_status(dossier):
       HK2 inventory_hooks -> hooks: a hooks file that resolves outside the tree (key refused)
       HK3 read_sources -> hooks: a hooks source (hooks/hooks.json or a manifest value) that cannot be read beside
           another: missing, outside, not JSON or not an object of events (keys source_errors, parse_error, refused)
-      HK4 inventory_hooks -> hooks: plugin.json names a hooks path that is not a file, so the search
-          falls back to the tree (failed, whatever the search finds)
+      HK4 inventory_hooks -> hooks: plugin.json names a hooks path that is not a file and there is no
+          hooks/hooks.json, so the search falls back to the tree (failed, whatever the search finds)
       HK5 _parse_events -> hooks: a malformed event, group or hook entry (key malformed_entries)
       HK6 _parse_events -> hooks: a hook script whose payload cannot be traced or whose script cannot
           be identified (keys unresolved_hooks, unidentifiable_hooks, injected_content_note)
@@ -426,16 +426,17 @@ def add_read_status(dossier):
         for m in hooks.get("malformed_entries") or []:   # with several sources each entry already starts with its own file
             add("hooks", m if hooks.get("hook_files") else f"{hf}: {m}", cause="target-fault")
         for key in ("unresolved_hooks", "unidentifiable_hooks"):
-            if hooks.get(key):
-                head = f"{hf}: {key.split('_')[0]} hooks: "
+            # one note for each file the hooks came from
+            for source, entries in ((hooks.get("unread_by_file") or {}).get(key) or ({hf: hooks[key]} if hooks.get(key) else {})).items():
+                head = f"{source}: {key.split('_')[0]} hooks: "
                 kept, size = [], 0
-                for e in map(_hook_entry, hooks[key]):
+                for e in map(_hook_entry, entries):
                     if kept and size + len(e) + 2 > HOOK_NOTE_CAP:
                         break
                     kept.append(e)
                     size += len(e) + 2
-                if len(kept) < len(hooks[key]):
-                    kept.append(f"and {len(hooks[key]) - len(kept)} more")
+                if len(kept) < len(entries):
+                    kept.append(f"and {len(entries) - len(kept)} more")
                 add("hooks", head + "; ".join(kept), cause="tool-limit", cap=len(head) + HOOK_NOTE_CAP + 30)
         if hooks.get("injected_content_note"):
             add("hooks", f"{hf}: {hooks['injected_content_note']}", cause="tool-limit")
