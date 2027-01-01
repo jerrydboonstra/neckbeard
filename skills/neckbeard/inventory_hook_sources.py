@@ -4,7 +4,7 @@ adds what plugin.json's "hooks" says, so both are read, each source on its own: 
 Stdlib only."""
 import os
 
-from inventory_core import _note, _within, read_json
+from inventory_core import _within, read_json
 from inventory_mods import events_of, read_mods
 
 INLINE = "plugin.json (inline hooks)"
