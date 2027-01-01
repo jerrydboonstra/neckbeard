@@ -333,6 +333,58 @@ chk("6g. an inline form in a block that never closes is listed too, and red", [(
 t, rep, live = run(skill("```!\nA\n!`inner`\n```\n!`out`\n"))
 chk("6g. an inline form inside a closed block stays part of the block; one after it is its own", [(c[2], c[3]) for c in commands_of(t)] == [("block", "A\n!`inner`"), ("inline", "out")], commands_of(t))
 
+# 6h. the planner's ruling: a frontmatter neckbeard cannot follow is a gap, whatever the form, never none
+def raw(fm, ends="\n"):
+    return {"skills/s/SKILL.md": f"---\n{fm}{ends}---\nx\n"}
+
+
+HEAD = "name: s\ndescription: d\n"
+for label, files in (
+        ("a key written with ?", raw(HEAD + "? allowed-tools\n: Bash(*)")),
+        ("the whole frontmatter as one map in braces", raw("{name: s, description: d, allowed-tools: Bash(*)}")),
+        ("an indented frontmatter", raw('  "allowed\\x2dtools": Bash(*)')),
+        ("an escape inside a quoted key", raw(HEAD + '"allowed\\x2dtools": Bash(*)')),
+        ("a tag before the key", raw(HEAD + "!!str allowed-tools: Bash(*)")),
+        ("an anchor before the key", raw(HEAD + "&a allowed-tools: Bash(*)")),
+        ("a lone carriage return before the key", raw("name: s\ndescription: d\rallowed-tools: Bash(*)")),
+        ("a lone carriage return after the opening fence", {"skills/s/SKILL.md": "---\rallowed-tools: Bash(*)\nname: s\n---\nx\n"}),
+        ("a Unicode line separator before the key", raw("name: s\ndescription: d\u2028allowed-tools: Bash(*)")),
+        ("a next-line character before the key", raw("name: s\ndescription: d\x85allowed-tools: Bash(*)")),
+        ("a merge key", raw(HEAD + "x: &d\n  allowed-tools: Read\n<<: *d")),
+        ("a quoted merge key", raw(HEAD + '"<<": *d')),
+        ("an alias as the value", raw(HEAD + "x: &a Bash(*)\nallowed-tools: *a")),
+        ("an anchor before the value", raw(HEAD + "allowed-tools: &a Bash(*)")),
+        ("a tag before the value", raw(HEAD + "allowed-tools: !!str Bash(*)")),
+        ("a double-quoted value with an escape", raw(HEAD + 'allowed-tools: "B\\x61sh(*)"')),
+        ("a list item that is an alias", raw(HEAD + "x: &a Bash(*)\nallowed-tools:\n  - *a")),
+        ("a list item with a tag", raw(HEAD + "allowed-tools:\n- !!str Bash(*)")),
+        ("a double-quoted list item with an escape", raw(HEAD + 'allowed-tools:\n  - "B\\x61sh(*)"')),
+        ("an alias in an inline list", raw(HEAD + "x: &a Bash(*)\nallowed-tools: [Read, *a]")),
+        ("an escape in an inline list", raw(HEAD + 'allowed-tools: [Read, "B\\x61sh(*)"]')),
+        ("a list inside a list item", raw(HEAD + "allowed-tools:\n  - [Bash(*)]"))):
+    t, rep, live = run(files)
+    chk(f"6h. {label}: a gap, never none, and Live not green",
+        gaps_of(t) == [("skills/s/SKILL.md", "allowed-tools-unreadable")] and tools_of(t) == [] and live[0] != GREEN and "not read in full" in live[1], (gaps_of(t), tools_of(t), live))
+t, rep, live = run(skill("x", "allowed-tools: >\n  # Bash(*)\n"))
+chk("6h. a # line inside a block value is part of the value: orange", live[0] == ORANGE, (tools_of(t), live))
+
+# the guard: ordinary frontmatter (the examples of code.claude.com/docs/en/skills, and this repo's own skills) gives no gap
+ORDINARY = (
+    "description: Summarizes uncommitted changes and flags anything risky. Use when the user asks what changed, wants a commit message, or asks to review their diff.",
+    "name: api-conventions\ndescription: API design patterns for this codebase",
+    "name: deploy\ndescription: Deploy the application to production\ncontext: fork\ndisable-model-invocation: true",
+    "name: my-skill\ndescription: What this skill does\ndisable-model-invocation: true\nallowed-tools: Read Grep",
+    'name: render-chart\ndescription: Render a chart from a CSV file\nallowed-tools: Bash("${CLAUDE_SKILL_DIR}/scripts/render.sh" *)',
+    "name: commit\ndescription: Stage and commit the current changes\ndisable-model-invocation: true\nallowed-tools: Bash(git add *) Bash(git commit *) Bash(git status *)",
+    "name: pr-summary\ndescription: Summarize changes in a pull request\ncontext: fork\nagent: Explore\nallowed-tools: Bash(gh *)",
+    "# a comment\nname: s\n\ndescription: >-\n  folded: text, with a colon\n  \"and quotes\\n\"\nargument-hint: [issue-number]\npaths:\n- src/**\n  - 'docs/**'\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: a.sh\n\"when_to_use\": 'a \\ backslash'\nmodel :  inherit",
+    "name: s\r\ndescription: d\r\nallowed-tools: Read\r",
+)
+own = [open(os.path.join(NB, p), encoding="utf-8").read() for p in ("skills/neckbeard/SKILL.md", "examples/reader/skills/release-notes/SKILL.md")]
+for i, text in enumerate([f"---\n{fm}\n---\nx\n" for fm in ORDINARY] + own):
+    state = SR.allowed_tools(text) if SR else ("missing", "")
+    chk(f"6h. ordinary frontmatter {i} is followed: no gap", state[0] in ("none", "ok"), state)
+
 # 6e. smaller shapes
 t, rep, live = run({"skills/s/SKILL.md": "---\rname: s\rdescription: d\rallowed-tools: Read Bash(git status)\r---\rbody\r"})
 chk("6e. a file with CR-only line ends reads like any other", tools_of(t) == [("skills/s/SKILL.md", ["Read", "Bash(git status)"])], (tools_of(t), gaps_of(t)))
