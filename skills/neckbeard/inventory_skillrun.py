@@ -15,6 +15,7 @@ scan(dossier)         the dossier's "skill_run" value, or None when there is not
 Read from the text the dossier holds for each SKILL.md and each commands/*.md file. Companion files, .toml commands, agents and hooks in
 frontmatter are not. Every scan here is one pass over the text.
 """
+import bisect
 import os
 import re
 
@@ -22,8 +23,8 @@ from hidden_text import file_key
 from inventory_core import _Note, frontmatter_unclosed
 
 BOM = "\ufeff"
-INLINE = re.compile(r"(?:(?<=\s)|^)!`([^`\n]+)`")
-KEY = re.compile(r"^allowed-tools[ \t]*:(.*)$")
+KEY = re.compile(r"^[\"']?allowed-tools[\"']?[ \t]*:(.*)$")
+INDENTED_KEY = re.compile(r"^[ \t]+[\"']?allowed-tools[\"']?[ \t]*:")
 PLAIN_SCALAR = re.compile(r"^(?:[-+]?\d[\d_.]*|true|false|null|~|yes|no|on|off)$", re.I)
 
 
@@ -40,26 +41,41 @@ def _body_start(lines, text):
     return next((i + 1 for i in range(1, len(lines)) if lines[i].strip() == "---"), 0)
 
 
+BLOCK = re.compile(r"```!\s*\n?([\s\S]*?)\n?```")   # the two patterns Claude Code applies to a file's text (read from its 2.1.358 binary)
+INLINE = re.compile(r"(?:(?<=\s)|\A)!`([^`]+)`")
+
+
+def _plain(text):
+    text = text.lstrip(BOM).replace("\r\n", "\n")
+    return text if "\n" in text else text.replace("\r", "\n")
+
+
 def load_commands(text):
-    text = (text or "").lstrip(BOM)
+    """Each load-time command, in file order, found the way Claude Code finds it: a ```! block anywhere in the text (its opening fence need not start
+    a line; the command is what follows it, up to the next ``` wherever that stands), and an inline !`cmd` after whitespace or at the start of the
+    body, whose command may run over lines. A block never closed runs to the end. An inline form inside a block is part of that block. Blank commands are
+    dropped. The frontmatter is not searched. Lines are numbered from the file's first line, counting "\n" only. One pass, so it stays linear."""
+    text = _plain(text or "")
     lines = _lines(text)
-    out, i = [], _body_start(lines, text)
-    while i < len(lines):
-        line = lines[i]
-        if line.lstrip().startswith("```!"):
-            j = i + 1
-            while j < len(lines) and not (lines[j].strip().startswith("```") and not lines[j].strip().strip("`")):
-                j += 1
-            body = lines[i + 1:j]
-            while j >= len(lines) and body and not body[-1].strip():   # a block that never closes: the text's last blank lines are not part of it
-                body.pop()
-            out.append((i + 1, "block", "\n".join(body)))
-            i = j + 1
-            continue
-        for m in INLINE.finditer(line):
-            out.append((i + 1, "inline", m.group(1)))
-        i += 1
-    return out
+    start = _body_start(lines, text)
+    offset = sum(len(ln) + 1 for ln in lines[:start])
+    body = text[offset:]
+    found, masked, pos, last = [], [], 0, 0
+    while True:
+        i = body.find("```!", pos)
+        if i < 0:
+            break
+        m = BLOCK.match(body, i)
+        end = m.end() if m else len(body)
+        cmd = m.group(1) if m else body[i + 4:].strip()
+        found.append((offset + i, "block", cmd))
+        masked += [body[last:i], re.sub(r"[^\n]", " ", body[i:end])]
+        last = pos = end
+    masked.append(body[last:])
+    for m in INLINE.finditer("".join(masked)):
+        found.append((offset + m.start(), "inline", m.group(1)))
+    newlines = [i for i, ch in enumerate(text) if ch == "\n"]
+    return [(bisect.bisect_left(newlines, at) + 1, form, cmd) for at, form, cmd in sorted(found) if cmd.strip()]
 
 
 def _split(value):
@@ -100,10 +116,11 @@ def allowed_tools(text):
     if frontmatter_unclosed(text) or not lines or lines[0].strip() != "---":
         return "none", []
     end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), len(lines))
-    for i in range(1, end):
+    keys = [i for i in range(1, end) if KEY.match(lines[i])]
+    if len(keys) > 1 or any(INDENTED_KEY.match(lines[i]) for i in range(1, end)):   # a key in a form this does not read is never "none"
+        return "unreadable", "the key is given twice or indented"
+    for i in keys:
         m = KEY.match(lines[i])
-        if not m:
-            continue
         rest = re.sub(r"(?:^|\s)#.*$", "", m.group(1)).strip()   # a YAML comment after the value
         follow = []
         for ln in lines[i + 1:end]:
@@ -138,7 +155,10 @@ def allowed_tools(text):
                 if _split(it) is None:
                     return "unreadable", "a list item with an unclosed bracket or quote"
                 vals.append(it[1:-1] if len(it) >= 2 and it[0] == it[-1] and it[0] in "\"'" else it)
-        vals = [v for v in vals if v.strip()]   # an empty string ("") names nothing
+        split = [_split(v) for v in vals]   # a quoted string or a list item can hold several tools: "Read, Bash(*)"
+        if any(x is None for x in split):
+            return "unreadable", "a value with an unclosed bracket or quote"
+        vals = [v for one in split for v in one if v.strip()]   # an empty string ("") names nothing
         return ("ok", vals) if vals else ("none", [])
     return "none", []
 
