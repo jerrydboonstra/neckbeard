@@ -220,6 +220,41 @@ for label, dot, src in (("replaced whole", {"mcpServers": {"m": cmd("d.js")}}, "
     d = run(plugin({"m": cmd("m.js")}, dot))
     check(f"6. .mcp.json {label}: the source", block(d).get("source"), src)
 
+# ---- 7. plugin.json itself not read: the MCP row cannot say read in full
+far = tmpdir() / "far.json"
+far.write_text(json.dumps({"name": "far", "mcpServers": {"m": cmd("m.js")}}))
+
+
+def unread(label, second=False, dot=True):
+    t = plugin(None, {"mcpServers": {"d": cmd("d.js")}} if dot else None)
+    mf = t / ".claude-plugin" / "plugin.json"
+    if label in ("not JSON", "not an object"):
+        mf.write_text("{" if label == "not JSON" else "[1]")
+    else:
+        mf.unlink()
+        if label == "a folder":
+            mf.mkdir()
+        else:
+            mf.symlink_to(far if label == "outside the plugin" else t / "gone")
+    if second:
+        (t / "plugin.json").write_text(json.dumps({"name": "second"}))
+    d = run(t)
+    st = (d.get("target") or {}).get("read_status", {}).get("mcp_servers") or {}
+    return names(d), st.get("state"), st.get("causes"), starts(d, "plugin.json")
+
+
+for label, cause in (("not JSON", "target-fault"), ("not an object", "target-fault"), ("outside the plugin", "tool-limit"),
+                     ("a dangling link", "target-fault"), ("a folder", "target-fault")):
+    check(f"7. plugin.json {label}: .mcp.json's servers, partly read, plugin.json named, {cause}",
+          unread(label), (["d"], "partial", [cause], True))
+check("7. a first manifest outside the plugin beside a readable second one: partly read",
+      unread("outside the plugin", second=True), (["d"], "partial", ["tool-limit"], True))
+for label in ("a dangling link", "a folder"):
+    check(f"7. {label} before a readable second manifest: read in full, as before",
+          unread(label, second=True), (["d"], "read", [], False))
+for label in ("not JSON", "outside the plugin"):
+    check(f"7. plugin.json {label} and no .mcp.json: the MCP row is as before", unread(label, dot=False), ([], "read", [], False))
+
 # ---- 5. one place, sound: as before
 for label, t, src in (("the manifest alone", plugin({"m": cmd("m.js")}), "plugin.json"),
                       (".mcp.json alone", plugin(None, {"mcpServers": {"m": cmd("m.js")}}), ".mcp.json")):
