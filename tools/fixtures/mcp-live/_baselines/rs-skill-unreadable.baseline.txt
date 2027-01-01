@@ -66,6 +66,14 @@
     "requested_target": "<ROOT>",
     "resolved_via": "local-path",
     "rule_files": [],
+    "skill_run": {
+      "gaps": [
+        {
+          "file": "skills/b/SKILL.md",
+          "why": "unreadable"
+        }
+      ]
+    },
     "skills": [
       {
         "bytes": 52,
