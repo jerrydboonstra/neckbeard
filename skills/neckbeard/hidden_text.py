@@ -67,14 +67,9 @@ def _has_rtl_letter(line):
     return any(unicodedata.category(c)[0] == "L" for c in RTL_LETTER.findall(line))
 
 
-def _line_of(text, i):
-    a = text.rfind("\n", 0, i) + 1
-    b = text.find("\n", i)
-    return text[a:(len(text) if b < 0 else b)]
-
-
 def find(text):
     out, i, n = [], 0, len(text)
+    line_end, line_rtl = -1, False   # the current line's end, and whether it holds a Hebrew or Arabic letter: asked once per line
     while i < n:
         ch = text[i]
         cp = ord(ch)
@@ -96,7 +91,12 @@ def find(text):
             hidden = not (prev and nxt and _in(ord(prev), THAI_LIKE) and _in(ord(nxt), THAI_LIKE))
         elif cp in MARKS:
             beside = (prev and ord(prev) in MARKS | DIRECTION) or (nxt and ord(nxt) in MARKS | DIRECTION)
-            hidden = bool(beside) or not _has_rtl_letter(_line_of(text, i))
+            if i > line_end:
+                a = text.rfind("\n", 0, i) + 1
+                line_end = text.find("\n", i)
+                line_end = n if line_end < 0 else line_end
+                line_rtl = _has_rtl_letter(text[a:line_end])
+            hidden = bool(beside) or not line_rtl
         elif cp in MONGOLIAN_SELECTORS:
             hidden = not (prev and 0x1800 <= ord(prev) <= 0x18AF and unicodedata.category(prev)[0] == "L")
         elif _is_selector(cp):
@@ -147,8 +147,11 @@ def scan(target, root):
             return
         seen.add(real)
         rel = os.path.relpath(real, os.path.realpath(root)) if os.path.isabs(path) and real.startswith(os.path.realpath(root) + os.sep) else path
+        line, last = 1, 0   # lines are counted as the scan moves forward, never from the start again
         for i, _ in find(text):
-            key = (rel, text.count("\n", 0, i) + 1)
+            line += text.count("\n", last, i)
+            last = i
+            key = (rel, line)
             counts[key] = counts.get(key, 0) + 1
 
     for section in ("skills", "commands", "agents", "rule_files"):

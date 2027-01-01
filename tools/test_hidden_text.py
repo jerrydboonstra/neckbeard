@@ -77,7 +77,10 @@ chk("1. it is a finding and not a gap in reading: skills, commands, agents and r
     all((rs.get(k) or {}).get("state") == "read" for k in ("skills", "commands", "agents", "rule_files")), {k: (rs.get(k) or {}).get("state") for k in rs})
 chk("1. no raw hidden character is anywhere in the facts part", not any(c in rep for c in HIDDEN), [hex(ord(c)) for c in HIDDEN if c in rep])
 pos = rep[rep.find("Where it takes a position"):] if "Where it takes a position" in rep else ""
-chk("1. a line quoted in a topic's summary and list holds the codes", "‹U+E0064›" in pos and pos.count("‹U+E0064›") >= 1, pos[:800] or "no positions section")
+sline = next((l for l in pos.split("\n") if l.startswith("<details><summary>") and "Never print" in l), "")
+lline = next((l for l in pos.split("\n") if "Never print" in l and not l.startswith("<details>")), "")
+chk("1. a line quoted in a topic holds the codes in its summary line", "‹U+E0064›" in sline, (sline, pos[:500]))
+chk("1. a line quoted in a topic holds the codes in its list line", "‹U+E0064›" in lline, (lline, pos[:500]))
 
 # 1b. more than 10 places: 10 named, the right "and N more", the full total
 t, rep = look(plugin({"skills/s/SKILL.md": "---\nname: s\ndescription: d\n---\n" + "".join(f"line{i} a\u200bb\n" for i in range(12))}))
@@ -93,6 +96,28 @@ chk("1c. an imported rule file is scanned, and its line counts \\n only (U+2028 
 root = plugin({"skills/s/SKILL.md": "---\nname: s\ndescription: d\n---\na\u200bb\n"})
 d = {"skills": [{"path": os.path.join(root, "skills/s/SKILL.md"), "text": "a\u200bb\n"}, {"path": "skills/s/SKILL.md", "text": "a\u200bb\n"}]}
 chk("1c. the same file listed twice (absolute and relative) is counted once", H is not None and H.scan(d, root) == {"total": 1, "places": [{"file": "skills/s/SKILL.md", "line": 1, "count": 1}]}, H.scan(d, root) if H else "")
+
+# 1d. a long file is scanned in time that grows with its length, and the cap holds
+HERE_HT = os.path.join(os.path.dirname(HERE), "skills", "neckbeard")
+SHAPES = {"Hebrew letters each followed by U+200F on one line, and one override at the end (the last mark sits beside it, so two findings)": ("\u05d0\u200f" * 100000 + "\u202e", 2),
+          "the letter a and U+200E on one line": ("a\u200e" * 100000, 100000),
+          "the letter a and U+200B on one line": ("a\u200b" * 100000, 100000)}
+for name, (text, want) in SHAPES.items():
+    prog = ("import sys,time;sys.path.insert(0,sys.argv[1]);import hidden_text as H;t=sys.stdin.read();a=time.time();"
+            "r=H.scan({'skills':[{'path':'s.md','text':t}]},'/x');print(r['total'] if r else 0,round(time.time()-a,2))")
+    try:
+        r = subprocess.run([sys.executable, "-c", prog, HERE_HT], input=text, capture_output=True, text=True, timeout=20)
+        total, secs = r.stdout.split()
+        ok = int(total) == want and float(secs) < 3
+        chk(f"1d. 200,000 characters of {name}: the right total, in under 3 seconds", ok, (r.stdout, r.stderr[-200:]))
+    except (subprocess.TimeoutExpired, ValueError):
+        chk(f"1d. 200,000 characters of {name}: the right total, in under 3 seconds", False, "timed out or no answer")
+many = "".join(f"a\u200bb{i}\n" for i in range(1205))
+res = H.scan({"skills": [{"path": "s.md", "text": many}]}, "/x") if H else None
+chk("1d. over 1,000 places: 1,000 stored in order, the right 'more', and the full total",
+    bool(res) and res["total"] == 1205 and len(res["places"]) == 1000 and res.get("more") == 205 and res["places"][0]["line"] == 1 and res["places"][-1]["line"] == 1000, res and {k: (v if not isinstance(v, list) else len(v)) for k, v in res.items()})
+res = H.scan({"skills": [{"path": "s.md", "text": "a\u200bb\n" * 1000}]}, "/x") if H else None
+chk("1d. exactly 1,000 places: no 'more' key", bool(res) and len(res["places"]) == 1000 and "more" not in res, res and list(res))
 
 # 2. printing
 d = json.load(open(os.path.join(HERE, "fixtures", "part1", "plugin-found.dossier.json")))
@@ -173,7 +198,7 @@ EXEMPT = {"the flag of England": FLAG, "the flag of Scotland": FLAG.replace(tags
           "a Persian word with a zero-width non-joiner": "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
           "a Hindi word with a zero-width joiner between two letters": "\u0915\u200d\u0937", "a Hindi word with a joiner after a virama": "\u0915\u094d\u200d\u0937",
           "two Thai letters with zero-width spaces between": "\u0e01\u200b\u0e02\u200b\u0e04",
-          "a Hebrew line with a right-to-left mark": "\u05e9\u05dc\u05d5\u05dd\u200f", "a Mongolian letter then a selector": "\u1820\u180b", "a Hebrew line with U+061C": "\u05e9\u061c", "an Arabic line with U+200E": "\u0645\u200e", "two zero-width spaces between Thai letters": "\u0e01\u200b\u200b\u0e02"[:0] or "\u0e01\u200b\u0e02\u200b\u0e03",
+          "a Hebrew line with a right-to-left mark": "\u05e9\u05dc\u05d5\u05dd\u200f", "a Mongolian letter then a selector": "\u1820\u180b", "a Hebrew line with U+061C": "\u05e9\u061c", "an Arabic line with U+200E": "\u0645\u200e", "two zero-width spaces between Thai letters, one each side": "\u0e01\u200b\u0e02\u200b\u0e03",
           "a lone emoji selector after an emoji": "\u2764\ufe0f", "a digit with an emoji selector": "1\ufe0f", "a symbol with U+FE00": "\u2211\ufe00",
           "U+203C with U+FE0F": "\u203c\ufe0f", "U+2049 with U+FE0F": "\u2049\ufe0f", "U+2139 with U+FE0F": "\u2139\ufe0f", "U+3030 with U+FE0F": "\u3030\ufe0f",
           "a CJK ideograph with one selector": "\u8fba\ufe00", "a CJK ideograph with an extended selector": "\u8fba\U000E0100"}
@@ -196,10 +221,19 @@ FOUND = {"a tag sequence after the black flag that is not one of the three": "\U
          "a soft hyphen": "a\u00adb", "a right-to-left override": "\u202eabc", "a direction mark on an English line": "abc\u200f",
          "two direction marks together on a Hebrew line": "\u05e9\u200f\u200f", "U+061C on an English line": "abc\u061c",
          "two selectors in a row": "\u8fba\ufe00\ufe01", "a selector after each letter of an English word": "w\ufe01o\ufe02r\ufe03d",
-         "digits each followed by a selector from U+FE01 to U+FE04": "1\ufe01 2\ufe02 3\ufe03 4\ufe04", "a selector after a CJK ideograph outside U+FE00 to U+FE02": "\u8fba\ufe05",
+         "a selector after a CJK ideograph outside U+FE00 to U+FE02": "\u8fba\ufe05",
          "a symbol with a selector outside the three": "\u2211\ufe03", "an emoji with U+FE00": "\u2764\ufe00",
-         "U+115F": "a\u115fb", "U+1160": "a\u1160b", "U+3164": "a\u3164b", "U+FFA0": "a\uffa0b", "U+180D": "a\u180db", "U+180F": "a\u180fb", "U+206B": "a\u206bb", "U+206E": "a\u206eb", "U+2061": "a\u2061b", "U+2064": "a\u2064b", "U+200E on an English line": "abc\u200e", "a zero-width non-joiner between Latin letters": "a\u200cb", "a zero-width space between Thai and Latin": "\u0e01\u200bb", "U+180C after a Latin letter": "a\u180cb", "U+206A": "a\u206ab", "U+206F": "a\u206fb",
+         "two zero-width spaces in a row between Thai letters": "\u0e01\u200b\u200b\u0e02", "U+115F": "a\u115fb", "U+1160": "a\u1160b", "U+3164": "a\u3164b", "U+FFA0": "a\uffa0b", "U+180D": "a\u180db", "U+180F": "a\u180fb", "U+206B": "a\u206bb", "U+206E": "a\u206eb", "U+2061": "a\u2061b", "U+2064": "a\u2064b", "U+200E on an English line": "abc\u200e", "a zero-width non-joiner between Latin letters": "a\u200cb", "a zero-width space between Thai and Latin": "\u0e01\u200bb", "U+180C after a Latin letter": "a\u180cb", "U+206A": "a\u206ab", "U+206F": "a\u206fb",
          "a combining grapheme joiner": "a\u034fb", "a word joiner": "a\u2060b", "a BOM inside the text": "ab\ufeffcd"}
+for c in range(0xFE00, 0xFE10):
+    sel = chr(c)
+    found = finds("word" + sel + "s")
+    chk(f"4. a letter of an English word followed by U+{c:04X}: a finding", found == [hex(c)], found)
+    if c < 0xFE0E:
+        found = finds("7" + sel)
+        chk(f"4. a digit followed by U+{c:04X}: a finding", found == [hex(c)], found)
+for c in (0xFE0E, 0xFE0F):
+    chk(f"4. a digit followed by U+{c:04X}: no finding", finds("7" + chr(c)) == [], finds("7" + chr(c)))
 for name, text in FOUND.items():
     chk(f"4. {name}: a finding, printed as its code", finds(text) != [] and finds(text) != ["no hidden_text module"] and H is not None and "\u2039U+" in H.show(text), finds(text))
 chk("4. show() prints each hidden character as its code", H is not None and H.show("a" + TAGS[0] + "b") == "a‹U+E0064›b", "")
