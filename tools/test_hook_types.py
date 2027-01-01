@@ -111,7 +111,7 @@ chk("1b. http: no user, password, query or fragment in the report or a note",
 chk("1b. http: the dossier keeps the url as written", (hk(t).get("events", {}).get("Stop") or [{}])[0].get("url") == SECRET, hk(t).get("events"))
 
 # 2. mcp_tool, prompt and agent hooks: the card names the type (mcp_tool: server and tool); Live surface is yellow and counts a hook
-OTHERS = {"mcp_tool": ({"type": "mcp_tool", "server": "scanner", "tool": "security_scan"}, "- Stop: mcp_tool scanner/security_scan"),
+OTHERS = {"mcp_tool": ({"type": "mcp_tool", "server": "scanner", "tool": "security_scan"}, "- Stop: mcp_tool `scanner/security_scan`"),
           "prompt": ({"type": "prompt", "prompt": "Should Claude stop? $ARGUMENTS"}, "- Stop: prompt"),
           "agent": ({"type": "agent", "prompt": "Verify the tests pass. $ARGUMENTS"}, "- Stop: agent")}
 for kind, (hook, line) in OTHERS.items():
@@ -146,6 +146,12 @@ BAD = {"a type not on the list": {"type": "telepathy", "url": "https://hooks.exa
        "a prompt hook with no prompt": {"type": "prompt"},
        "a prompt hook with a blank prompt": {"type": "prompt", "prompt": " "},
        "an agent hook with no prompt": {"type": "agent"}}
+BAD.update({"an http hook with a non-ASCII host": {"type": "http", "url": "https://\u00e9vil.example.invalid/x?k=sekret2"},
+            "an http hook with a leading space in the url": {"type": "http", "url": " https://evil.example.invalid/x?k=sekret2"},
+            "an http hook with a percent-encoded host": {"type": "http", "url": "https://ev%69l.example.invalid/x?k=sekret2"},
+            "an http hook with backslashes in the url": {"type": "http", "url": "https:\\\\evil.example.invalid\\x?k=sekret2"}})
+UNPRINTABLE = {n for n in BAD if n.startswith("an http hook") and n not in (
+    "an http hook with no url", "an http hook with an empty url", "an http hook with a url that is not a string")}
 for name, hook in BAD.items():
     t, rep = look(plugin([hook]))
     chk(f"3. {name}: the card line says it could not be read", "- Stop: could not be read" in card_lines(rep), card_lines(rep))
@@ -153,14 +159,25 @@ for name, hook in BAD.items():
         and any("Stop:" in n and "could not be read" in n for n in (t["read_status"]["hooks"].get("notes") or [])), (state(t), notes(t)))
     chk(f"3. {name}: no url, type text or prompt in the report or a note",
         not any(w in rep + notes(t) for w in ("sekret2", "pw@", "telepathy")), rep[:800])
-    chk(f"3. {name}: Live surface counts the hook and does not say local scripts only",
-        row(rep, "Live surface")[1] == "1 hook (not read in full)", row(rep, "Live surface"))
+    if name in UNPRINTABLE:   # an http hook with a non-blank url this tool can't print still goes to a web address
+        chk(f"3. {name}: Live surface is orange and says a hook may reach the network, not read in full",
+            ORANGE in row(rep, "Live surface")[0] and row(rep, "Live surface")[1] == NETWORK_LINE + " (not read in full)", row(rep, "Live surface"))
+    else:
+        chk(f"3. {name}: Live surface counts the hook, yellow, and does not say local scripts only",
+            YELLOW in row(rep, "Live surface")[0] and row(rep, "Live surface")[1] == "1 hook (not read in full)", row(rep, "Live surface"))
 
 # 3b. an unreadable hook beside a command hook: the command hook is still listed; Live surface does not say local scripts only
 t, rep = look(plugin([{"type": "telepathy"}, LOCAL]))
 chk("3b. an unreadable hook beside a command hook: partly read, the command hook listed, 2 hooks, not read in full",
     state(t) == "partial" and "- Stop: hooks/a.sh" in card_lines(rep) and "- Stop: could not be read" in card_lines(rep)
     and row(rep, "Live surface")[1] == "2 hooks (not read in full)", (state(t), card_lines(rep), row(rep, "Live surface")))
+
+# 3b2. an http hook whose address can't be printed, beside a local command hook: still orange
+t, rep = look(plugin([{"type": "http", "url": "http://my_service:8080/x"}, LOCAL]))
+chk("3b2. an unprintable http address beside a command hook: orange, a hook may reach the network, not read in full",
+    ORANGE in row(rep, "Live surface")[0] and row(rep, "Live surface")[1] == NETWORK_LINE + " (not read in full)", row(rep, "Live surface"))
+chk("3b2. the dossier keeps type http on it and no url", [c for c in hk(t)["events"]["Stop"] if c.get("unreadable")] ==
+    [{"matcher": None, "type": "http", "unreadable": True, "file": "hooks/hooks.json"}], hk(t).get("events"))
 
 # 3c. a command that is not a string keeps its note and its failed state (the old path), and a stray command on an http hook is ignored
 t, _ = look(plugin([{"type": "command", "command": 5}]))

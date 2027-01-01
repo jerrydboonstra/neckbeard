@@ -287,7 +287,7 @@ def hook_line(c, root):
         return f"http {address}" if address else "could not be read"
     if kind == "mcp_tool":
         server, tool = safe(c.get("server"), cap=80), safe(c.get("tool"), cap=80)
-        return f"mcp_tool {server}/{tool}" if server and tool else "could not be read"
+        return "mcp_tool `" + f"{server}/{tool}".replace("`", "'") + "`" if server and tool else "could not be read"
     if kind in ("prompt", "agent"):
         return kind
     return script_of(c.get("command"), root)

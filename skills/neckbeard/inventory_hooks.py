@@ -408,7 +408,9 @@ def _parse_events(sources, plugin_root, notes=None, unread=()):
                 fields, why = _hook_kind(h)
                 if why:
                     malformed.append(f"{where}{event}: {why}; this hook could not be read")
-                    cmds.append({"matcher": group.get("matcher"), "unreadable": True, "file": name})
+                    # an http hook with an address this tool can't print still goes to a web address: keep its type, never its url
+                    web = {"type": "http"} if h.get("type") == "http" and isinstance(h.get("url"), str) and h["url"].strip() else {}
+                    cmds.append({"matcher": group.get("matcher"), **web, "unreadable": True, "file": name})
                     continue
                 if fields != "command":   # a hook of another type: no script to trace, and what it adds is not known
                     cmds.append({"matcher": group.get("matcher"), **fields, "file": name})
