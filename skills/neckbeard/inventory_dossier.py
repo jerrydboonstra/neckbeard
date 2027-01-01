@@ -16,16 +16,24 @@ from inventory_core import (
 HOOK_REASON_CAP = 160  # one entry's reason, cut with an ellipsis before entries are measured (tools/part1 keeps the same cap)
 HOOK_ENTRY_CAP = 400   # one whole entry, so a long script name cannot fill the note either
 HOOK_NOTE_CAP = 1200   # characters of hook entries in one note; whole entries past it become "and N more" (tools/part1 keeps the same cap)
+from inventory_commands import inventory_commands_agents
 from inventory_hooks import (
     inventory_hooks, persistence_keys,
 )
 from inventory_parts import (
-    _CODE_RE, _IMPORT_RE, inventory_commands_agents, inventory_skills, marketplace_listing, mcp_servers,
+    _CODE_RE, _IMPORT_RE, inventory_skills, marketplace_listing, mcp_servers,
     plugin_skills, target_rule_files, with_imports,
 )
 
 
 # ------------------------------------------------------------------ plugin inventory
+def commands_agents(path, notes, manifest):
+    """The dossier's "commands" and "agents", and "commands_info" (remarks that are no gap: a key that is empty, a default folder not loaded) when there is one."""
+    info = []
+    commands, agents = inventory_commands_agents(path, notes, manifest, info)
+    return {"commands": commands, "agents": agents, **({"commands_info": info} if info else {})}
+
+
 
 
 READ_SECTIONS = ("skills", "agents", "commands", "rule_files", "hooks", "mcp_servers",
@@ -174,7 +182,7 @@ def inventory_target(path, plugin_name=None, _read_root=False):
             "mcp_servers": mcp_servers({}, path, notes["mcp_servers"], unread),
             **persistence_keys(path, notes["persistence_candidates"]),
             "rule_files": target_rule_files(path, notes["rule_files"]),
-            **dict(zip(("commands", "agents"), inventory_commands_agents(path, notes))),
+            **commands_agents(path, notes, None),
             "readme_excerpt": readme,
             **({"manifest_refused": manifest_refused} if manifest_refused else {}),
             "_read_notes": notes,
@@ -198,7 +206,7 @@ def inventory_target(path, plugin_name=None, _read_root=False):
         "hooks": inventory_hooks(path, plugin_json, notes["hooks"]),
         **persistence_keys(path, notes["persistence_candidates"]),
         "rule_files": target_rule_files(path, notes["rule_files"]),
-        **dict(zip(("commands", "agents"), inventory_commands_agents(path, notes))),
+        **commands_agents(path, notes, plugin_json),
         **({"manifest_refused": manifest_refused} if manifest_refused else {}),
         "_read_notes": notes,
     }

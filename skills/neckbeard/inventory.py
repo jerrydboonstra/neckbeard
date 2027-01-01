@@ -43,9 +43,10 @@ from inventory_hooks import (  # noqa: F401  (each name stays reachable as inven
 )
 from inventory_parts import (  # noqa: F401  (each name stays reachable as inventory.<name>)
     marketplace_listing, mcp_servers, contained_skill, COMPANION_LIMIT, skill_companions, inventory_skills,
-    plugin_skills, plugin_skill_files, inventory_commands_agents, IMPORT_MAX_HOPS, _CODE_RE, _IMPORT_RE, claude_md_imports,
+    plugin_skills, plugin_skill_files, IMPORT_MAX_HOPS, _CODE_RE, _IMPORT_RE, claude_md_imports,
     with_imports, target_rule_files,
 )
+from inventory_commands import inventory_commands_agents  # noqa: F401  (stays reachable as inventory.inventory_commands_agents)
 from inventory_dossier import (  # noqa: F401  (each name stays reachable as inventory.<name>)
     READ_SECTIONS, inventory_target, add_read_status,
 )

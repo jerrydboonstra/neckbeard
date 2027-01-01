@@ -357,44 +357,6 @@ def plugin_skills(root, notes=None, manifest=None):
     return out
 
 
-def inventory_commands_agents(root, notes=None):
-    """Slash commands and agent definitions, read in full like skills.
-
-    Both are instructions to a model, so the classification step needs their
-    text, not just their names -- a git-URL target's temp clone is gone by the
-    time anyone reads the dossier. See CASE-STUDIES.md, round 14."""
-    # `notes` here is a dict of section -> list (the target's _read_notes), since the two sections
-    # are read by one call: notes["commands"] and notes["agents"].
-    def read(paths, source):
-        out = []
-        section = notes[source + "s"] if notes is not None else None
-        for p in sorted(paths):
-            if not os.path.isfile(p):
-                n = _note(section, f"{os.path.relpath(p, root)}: not a readable file (a dangling symlink, or a folder)", "entry", cause="target-fault")
-                if n is not None and source == "command" and p.endswith(".md"):   # a command file that is gone from the dossier: skill_run.scan names it
-                    n.gap, n.where = "unreadable", os.path.relpath(p, root)
-                continue
-            if not _within(p, root):
-                out.append({"source": source, "path": os.path.relpath(p, root),
-                            "name": os.path.basename(p), "text": None,
-                            "refused": "resolves outside the target tree; not read"})
-                continue
-            it = rule_item(source, p)
-            if it:
-                note_frontmatter(it)
-                it["path"] = os.path.relpath(p, root)
-                out.append(it)
-            else:
-                n = _note(section, f"{os.path.relpath(p, root)}: not a readable file (a dangling symlink, or a folder)", "entry", cause="target-fault")
-                if n is not None and source == "command" and p.endswith(".md"):
-                    n.gap, n.where = "unreadable", os.path.relpath(p, root)
-        return out
-    commands = read([p for pat in ("*.md", "*.toml")
-                     for p in glob.glob(os.path.join(glob.escape(root), "commands", pat))], "command")
-    agents = read(glob.glob(os.path.join(glob.escape(root), "agents", "*.md")), "agent")
-    return commands, agents
-
-
 # ------------------------------------------------------------------ CLAUDE.md imports
 # Claude Code lets a CLAUDE.md pull in other files with `@path`: relative to the
 # importing file, `~` allowed, up to five hops, never inside code. A global
