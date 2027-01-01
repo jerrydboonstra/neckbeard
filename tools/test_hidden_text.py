@@ -227,8 +227,8 @@ FOUND = {"a tag sequence after the black flag that is not one of the three": "\U
          "a combining grapheme joiner": "a\u034fb", "a word joiner": "a\u2060b", "a BOM inside the text": "ab\ufeffcd"}
 for c in range(0xFE00, 0xFE10):
     sel = chr(c)
-    found = finds("word" + sel + "s")
-    chk(f"4. a letter of an English word followed by U+{c:04X}: a finding", found == [hex(c)], found)
+    missed = [ch for ch in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ" if finds(ch + sel) != [hex(c)]]
+    chk(f"4. every English letter followed by U+{c:04X}: a finding", not missed, missed)
     if c < 0xFE0E:
         found = finds("7" + sel)
         chk(f"4. a digit followed by U+{c:04X}: a finding", found == [hex(c)], found)
