@@ -30,6 +30,7 @@ _spec = importlib.util.spec_from_loader("part1", importlib.machinery.SourceFileL
 _part1 = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_part1)
 safe = _part1.safe
+cut = _part1.HT.cut
 
 USAGE = "usage: positions-layer POSITIONS_JSON [--repo URL] [--commit REF] [--folder DIR]"
 HEADING = "## Where it takes a position"
@@ -48,8 +49,10 @@ def md_escape(text):
 def place(file, line):
     """A place's text and the URL path suffix for its link: ("file:line", "file#Lline")."""
     f = safe(file).replace("`", "'")
+    raw = re.sub(r"[\x00-\x1f\x7f\s]+", " ", str(file if file is not None else "")).strip()   # the link's path is the real name; only its text shows codes
+    raw = _part1.ABS_PATH.sub(lambda m: os.path.basename(m.group(0)), raw).replace("`", "'")
     line = line if isinstance(line, int) and not isinstance(line, bool) else None   # anything else could carry Markdown
-    return (f"{f}:{line}" if line is not None else f), quote(f, safe="/") + (f"#L{line}" if line is not None else "")
+    return (f"{f}:{line}" if line is not None else f), quote(raw, safe="/") + (f"#L{line}" if line is not None else "")
 
 
 def render(data, repo, commit, folder=None):
@@ -72,7 +75,7 @@ def render(data, repo, commit, folder=None):
             also = ", ".join(f"`{safe(a).replace('`', chr(39))}`" for a in also_in if a)
             lines.append(f'- "{md_escape(safe(p.get("quote")))}" {code}' + (f" (also in {also})" if also else ""))
         first = safe(positions[0].get("quote"))
-        first = first if len(first) <= 60 else first[:59] + "…"
+        first = cut(first, 60)
         cards.append(card("", safe(topic.get("name")), f'{len(positions)} · "{first}"', lines))
     if not cards:
         return out + ["No positions found."]

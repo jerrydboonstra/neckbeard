@@ -58,6 +58,8 @@ import json, os, re, shlex, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cards import card
 from urllib.parse import quote, urlsplit
+sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "neckbeard"))   # appended, so it never shadows a module in tools/
+import hidden_text as HT
 
 INTERPRETERS = {"bash", "sh", "zsh", "python", "python3", "node", "uv", "uvx", "npx", "deno"}
 FOOTER = ('Load timing is how Claude Code loads skills, not measured here. Tokens are estimated as bytes / 4; '
@@ -119,11 +121,12 @@ def expand_plugin_root(s, plugin_root):
 def safe(text, root="", cap=200):
     """A string from the dossier as printed: one line, absolute and ~ paths cut to their basenames, cut at CAP characters."""
     text = "" if text is None else str(text)
-    text = re.sub(r"[\x00-\x1f\x7f\s]+", " ", text).strip()
-    if root:
+    if root:   # the target's own folder first: a hidden character in its name would stop it matching after show()
         text = text.replace(root.rstrip("/") + "/", "")
+    text = HT.show(text)   # before the whitespace is collapsed: a direction mark is judged by its line
+    text = re.sub(r"[\x00-\x1f\x7f\s]+", " ", text).strip()
     text = ABS_PATH.sub(lambda m: os.path.basename(m.group(0)), text)
-    return text if len(text) <= cap else text[: cap - 1] + "\u2026"
+    return HT.cut(text, cap)
 
 
 def words(command):
@@ -290,7 +293,7 @@ def hook_line(c, root):
         return "mcp_tool `" + f"{server}/{tool}".replace("`", "'") + "`" if server and tool else "could not be read"
     if kind in ("prompt", "agent"):
         return kind
-    return script_of(c.get("command"), root)
+    return HT.show(script_of(c.get("command"), root))   # a letter-like hidden character gets through the script check
 
 
 def many(count, noun):
