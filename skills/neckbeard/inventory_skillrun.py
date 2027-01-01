@@ -25,7 +25,10 @@ from hidden_text import file_key
 from inventory_core import READ_LIMIT, _Note, frontmatter_unclosed, open_regular
 
 BOM = "\ufeff"
-ITEM = re.compile(r"\s*-(?:[ \t]+(.*))?$")   # a list item: "- x", "-<tab>x", or "-" alone
+# What JavaScript's \s counts, for where Claude Code's own pattern is followed. In YAML, and so in the frontmatter reader, white space
+# is a space or a tab only: Python's bare strip() and \s count more, and are not used there.
+JS_SPACE = "\t\n\v\f\r \u00a0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff" + "".join(map(chr, range(0x2000, 0x200b)))
+ITEM = re.compile(r"[ \t]*-(?:[ \t]+(.*))?$")   # a list item: "- x", "-<tab>x", or "-" alone
 KEY = re.compile(r"^[\"']?allowed-tools[\"']?[ \t]*:(.*)$")
 INDENTED_KEY = re.compile(r"^[ \t]+[\"']?allowed-tools[\"']?[ \t]*:")
 LIST_LINE = re.compile(r"^-([ \t].*)?$")   # a list item at the start of its line
@@ -33,7 +36,7 @@ PLAIN_KEY = re.compile(r"^\w[\w. -]*:([ \t].*)?$")
 QUOTED_KEY = re.compile(r"""^(?!["']<<["'])("[^"\\]*"|'(?:[^'\\]|'')*')[ \t]*:([ \t].*)?$""")
 BREAKS = re.compile("[\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]")   # line breaks to YAML or to Python that this reader does not split on
 BLOCK_HEADER = re.compile(r"^[|>][0-9+\-]*$")
-ALIAS_ANCHOR_TAG = re.compile(r"^(?:[&!]|\*[^\s,\[\]{}])")   # a bare * is a tool pattern; *name is a YAML alias
+ALIAS_ANCHOR_TAG = re.compile(r"^(?:[&!]|\*[^ \t,\[\]{}])")   # a bare * is a tool pattern; *name is a YAML alias
 PLAIN_SCALAR = re.compile(r"^(?:[-+]?\d[\d_.]*|true|false|null|~|yes|no|on|off)$", re.I)
 
 
@@ -45,9 +48,9 @@ def _lines(text):
 
 def _body_start(lines, text):
     """Index of the first line after the frontmatter; 0 when there is none or it never closes."""
-    if frontmatter_unclosed(text) or not lines or lines[0].strip() != "---":
+    if frontmatter_unclosed(text) or not lines or lines[0].strip(JS_SPACE) != "---":
         return 0
-    return next((i + 1 for i in range(1, len(lines)) if lines[i].strip() == "---"), 0)
+    return next((i + 1 for i in range(1, len(lines)) if lines[i].strip(JS_SPACE) == "---"), 0)
 
 
 WS = "\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff"   # JavaScript's \\s, which Python's is not (U+FEFF is white space there)
@@ -100,14 +103,13 @@ def frontmatter_gap(text):
     if not text.startswith("---"):
         return None
     lines = _lines(text)
-    if lines[0].strip() != "---":
-        head = lines[0].splitlines()[0]
-        return "more than --- on the opening line" if re.match(rf"---[{WS}]*(#.*)?\Z", head) else None
+    if lines[0].strip(" \t") != "---":
+        return "more than --- on the opening line"
     if "\n" not in text and "\r" in text:
         return "a file with only CR line ends"
     if frontmatter_unclosed(text):
         return None   # a gap of its own, "frontmatter-never-closes"; with no closing line the body would be checked as frontmatter
-    end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), len(lines))
+    end = next((i for i in range(1, len(lines)) if lines[i].strip(" \t") == "---"), len(lines))
     if end < len(lines) and not lines[end].startswith("---"):
         return "an indented closing ---"
     under_key = False
@@ -187,22 +189,22 @@ def allowed_tools(text):
     if why:
         return "unreadable", why
     lines = _lines(text)
-    if frontmatter_unclosed(text) or not lines or lines[0].strip() != "---":
+    if frontmatter_unclosed(text) or not lines or lines[0].strip(" \t") != "---":
         return "none", []
-    end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), len(lines))
+    end = next((i for i in range(1, len(lines)) if lines[i].strip(" \t") == "---"), len(lines))
     keys = [i for i in range(1, end) if KEY.match(lines[i])]
     if len(keys) > 1 or any(INDENTED_KEY.match(lines[i]) for i in range(1, end)):   # a key in a form this does not read is never "none"
         return "unreadable", "the key is given twice or indented"
     if not keys:
         return "none", []
-    rest = re.sub(r"(?:^|\s)#.*$", "", KEY.match(lines[keys[0]]).group(1)).strip()   # a YAML comment after the value
+    rest = re.sub(r"(?:^|[ \t])#.*$", "", KEY.match(lines[keys[0]]).group(1)).strip(" \t")   # a YAML comment after the value
     block = bool(BLOCK_HEADER.match(rest))
     follow, ended = [], False
     for ln in lines[keys[0] + 1:end]:
-        comment = ln.lstrip().startswith("#")
-        if not ln.strip() or (comment and not block):   # in a block value an indented # line is text
+        comment = ln.lstrip(" \t").startswith("#")
+        if not ln.strip(" \t") or (comment and not block):   # in a block value an indented # line is text
             continue
-        if not ln[0].isspace():
+        if ln[0] not in " \t":
             if block and comment:
                 ended = True   # a comment at column 0 ends a block value
                 continue
@@ -215,7 +217,7 @@ def allowed_tools(text):
         elif not comment:
             return "unreadable", "a line after the end of a block value"
     if block:
-        tokens = _split(" ".join(ln.strip() for ln in follow), quotes=False)
+        tokens = _split(" ".join(ln.strip(" \t") for ln in follow), quotes=False)
     elif rest:
         if follow:
             return "unreadable", "a value with lines under it"
@@ -235,10 +237,10 @@ def allowed_tools(text):
     else:
         items = []
         for ln in follow:
-            im = ITEM.match(re.sub(r"(?:^|\s)#.*$", "", ln).strip())
+            im = ITEM.match(re.sub(r"(?:^|[ \t])#.*$", "", ln).strip(" \t"))
             if not im:
                 return "unreadable", "a mapping, not a list"
-            items.append((im.group(1) or "").strip())
+            items.append((im.group(1) or "").strip(" \t"))
         return _items(items)
     return _tools(tokens)
 
@@ -260,7 +262,7 @@ def _items(items):
 def _tools(tokens):
     if tokens is None:
         return "unreadable", "a value with an unclosed bracket or quote"
-    vals = [v for v in (_unquote(t) for t in tokens) if v.strip()]   # an empty string ("") names nothing
+    vals = [v for v in (_unquote(t) for t in tokens) if v.strip(" \t")]   # an empty string ("") names nothing
     return ("ok", vals) if vals else ("none", [])
 
 
