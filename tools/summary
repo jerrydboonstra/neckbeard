@@ -144,7 +144,8 @@ def run_parts(t):
     sr = t.get("skill_run")
     if sr is None:
         return [], [], False
-    if not isinstance(sr, dict) or any(not isinstance(sr.get(k, []), list) for k in ("commands", "allowed_tools", "gaps")):
+    if not isinstance(sr, dict) or any(not isinstance(sr.get(k, []), list) for k in ("commands", "allowed_tools", "gaps", "hooks")) \
+            or not all(isinstance(h, dict) for h in sr.get("hooks", [])):
         return [], [], True
     cmds = [c["command"] for c in sr.get("commands", []) if isinstance(c, dict) and isinstance(c.get("command"), str)]
     tools = [a for a in sr.get("allowed_tools", []) if isinstance(a, dict) and isinstance(a.get("values"), list)]
@@ -316,13 +317,19 @@ def live(t, sec, hooks):
             or "mods" in hooks and not isinstance(hooks["mods"], list):
         states.append("failed")
     servers = [s for s in as_list(mcp.get("servers")) if isinstance(s, dict)] if isinstance(mcp, dict) else []
+    own = {"events": {"": [] if bad else sr.get("hooks", [])}}   # the hooks a skill or command file brings, judged as the plugin's own are
+    own_cmds, own_kinds = hook_commands(own), hook_kinds(own)
+    own_words = {w for c in own_cmds if not too_long(c) for w in command_words(c)}
+    own_long = any(too_long(c) for c in own_cmds)
+    own_net = "http" in own_kinds or "unread-http" in own_kinds or bool(own_words & set(RULES["network"])) or any(URL.search(c) for c in own_cmds) or own_long
+    brings = [many(len(own_kinds), "hook") + " a skill or command file brings"] if own_kinds else []
     long_cmd = any(too_long(c) for c in cmds)
     hook_words = {w for c in cmds if not too_long(c) for w in command_words(c)}
     run_words = {w for c in runs if not too_long(c) for w in command_words(c)}
     run_net = bool(run_words & set(RULES["network"])) or any(URL.search(c) or too_long(c) for c in runs)
     kinds_allowed = [k for k in map(allow_kind, allowed) if k]
     allow_orange = any(k != "pattern" for k in kinds_allowed)
-    words = set(hook_words) | run_words
+    words = set(hook_words) | run_words | own_words
     for s in servers:
         args = s.get("args")
         if args is not None and not isinstance(args, list):
@@ -334,15 +341,21 @@ def live(t, sec, hooks):
     net = bool(hook_words & set(RULES["network"])) or any(URL.search(c) for c in cmds) or long_cmd
     if words & set(RULES["remote_shell"]):
         colour, line = R, "runs " + ", ".join(sorted(words & set(RULES["remote_shell"]))) + " (a remote shell)"
-    elif servers or mods or net or web or run_net or allow_orange:
+        if own_words & set(RULES["remote_shell"]):
+            line += ", in a hook a skill or command file brings"
+    elif servers or mods or net or web or run_net or allow_orange or own_net:
         what = [many(len(servers), "MCP server")] if servers else []
         what += [many(len(mods), "Claude Code mod")] if mods else []
         what += [("a hook may reach the network" if web else "hook commands that may reach the network") + (" (one too long to read)" if long_cmd else "")] if net or web else []
+        what += ["a hook a skill or command file brings may reach the network" + (" (one too long to read)" if own_long else "")] if own_net else brings
         what += run_phrases(runs, kinds_allowed, run_net)
         colour, line = O, ", ".join(what)
     elif runs or kinds_allowed:
         hook = [many(len(cmds), "hook command")] if kinds and set(kinds) == {"command"} else [many(len(kinds), "hook")] if kinds else []
-        colour, line = Y, ", ".join(hook + run_phrases(runs, kinds_allowed))
+        colour, line = Y, ", ".join(hook + brings + run_phrases(runs, kinds_allowed))
+    elif own_kinds:
+        hook = [many(len(cmds), "hook command")] if kinds and set(kinds) == {"command"} else [many(len(kinds), "hook")] if kinds else []
+        colour, line = Y, ", ".join(hook + brings)
     elif kinds and set(kinds) == {"command"}:
         colour, line = Y, f"{many(len(cmds), 'hook command')}, local scripts only"
     elif kinds:
@@ -374,9 +387,10 @@ def footer():
         "A command word is the first word of each piece, cut at newlines and at | && || ; & outside quotes, after NAME=value words, by basename; an MCP server's command is compared by its first word and each of its args whole, by basename. "
         "The scan does not search inline code (bash -c, node -e), hook script bodies, or commands behind a wrapper (sudo, timeout, command, nohup, exec, xargs, ( ), { }, !, $( ) or backticks).",
         "A command a skill or command file runs as it loads (an inline !`...` or a ```! block in its Markdown) is judged as a hook command is. "
+        "A hook in a skill's or command file's frontmatter is judged as a hook in hooks/hooks.json is, and said to be one a skill or command file brings. "
         "allowed-tools is 🟧 when it lets every Bash or PowerShell command run (the bare tool, (*), (:*), a pattern starting with *), when a pattern's first word is a network program or a remote shell, "
         "or when a pattern can't be read, and 🟨 for any other Bash or PowerShell pattern; another tool changes no colour; allowed-tools is never 🟥. "
-        "A SKILL.md or command file that was refused, could not be read, was cut, has frontmatter that never closes or an allowed-tools that can't be read, or a folder searched for skills that was not searched, keeps this row from 🟩.",
+        "A SKILL.md or command file that was refused, could not be read, was cut, has frontmatter that never closes or an allowed-tools or hooks value that can't be read, or a folder searched for skills that was not searched, keeps this row from 🟩.",
         "- Read completeness: 🟩 read in full; 🟨 partly read; 🟥 something unread.",
     ]
 

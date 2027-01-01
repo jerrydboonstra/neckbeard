@@ -258,9 +258,10 @@ def add_read_status(dossier):
     is as it was; this only adds.
 
     One more section, only when there is a file to name: skill_run (skills/neckbeard/inventory_skillrun.py), notes only, for a SKILL.md or
-    command file whose frontmatter never closes or whose allowed-tools could not be read (target-fault). It is absent for a plugin with
+    command file whose frontmatter never closes or whose allowed-tools or hooks could not be read (target-fault). It is absent for a plugin with
     none, so the dossier is as it was; it is not in READ_SECTIONS, and the skills and commands sections do not change for it. And the key
     skill_run (after this, in inventory.py): {"commands": [{"file", "line", "form", "command"}], "allowed_tools": [{"file", "values"}],
+    "hooks": [{"file", "source", "event", "matcher", and "command", "type" with its fields, or "unreadable"}],
     "gaps": [{"file", "why"}]}, each part absent when empty, the whole key absent when nothing is found; why is one of refused, unreadable,
     cut, frontmatter-never-closes, allowed-tools-unreadable or search-gap (a folder a search for SKILL.md did not look in). The
     marks behind the last: a note's hides_files (find_files for SKILL.md, a skills path that leaves the plugin) and gap (a SKILL.md or
