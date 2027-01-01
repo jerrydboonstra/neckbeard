@@ -288,6 +288,29 @@ chk("9.4 a dossier with no model_invocable field counts every description, as be
 chk("9.4 the green fixture's Cost row is unchanged: 100 characters of skill descriptions",
     "adds 100 characters to every session, ~25 tokens (100 characters of skill descriptions, 0 agent descriptions, 0 rule files, 0 hook text)" in run(fx("green"))[1])
 
+# word-rule-mid-hash: a # starts a comment only at the start of a word, as in a shell
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+
+
+def live_of(command):
+    def f(t):
+        next(iter(t["hooks"]["events"].values()))[0]["command"] = command
+    return colours(edit("hook-local", f))["Live surface"]
+
+
+for command in ("echo x#y; ssh h", "echo $#; ssh h", "echo ${#a}; ssh h", "echo a\\ #b; ssh h", "echo ${x:- #}; ssh h", 'echo ${x:-"a" #b}; ssh h',
+                "echo $((16#ff)); ssh h", 'echo "a b"#c; ssh h', "echo `echo a #b`; ssh h", "echo $((1)); ssh h", "(a); ssh h", "echo $'a\\' #'; ssh h",
+                'echo "$(echo " #")"; ssh h'):
+    chk(f"mid-hash 1. {command!r}: the command after the ; is judged, and red", "ssh" in tool.command_words(command) and live_of(command) == R, (tool.command_words(command), live_of(command)))
+for command, want in (("node x#y.js --a; z", ["node", "x#y.js", "--a"]), ("python3 a#b/c.py ${#a} last", ["python3", "a#b/c.py", "${#a}", "last"])):
+    chk(f"mid-hash 2. words({command!r}) keeps the word with a # and what follows", tool.part1.words(command) == want, tool.part1.words(command))
+for command, want in (("echo x # y; ssh h", ["echo"]), ("echo x # don't; ssh h", ["echo"]), ("echo x;# ssh h", ["echo"]), ("# ssh h", []), ("echo `true` # ssh h", ["echo"]),
+                      ('echo "x #y"; ssh h', ["echo", "ssh"]), ("echo 'a #b'; ssh h", ["echo", "ssh"]), ("echo \\#; ssh h", ["echo", "ssh"]), ("echo a # x\nssh h", ["echo", "ssh"]),
+                      ("echo x 2>&1 >|f", ["echo"])):
+    chk(f"mid-hash 3. command_words({command!r}) is {want}", tool.command_words(command) == want, tool.command_words(command))
+chk("mid-hash 3. a comment with a quote on an earlier line still parses", tool.part1.words("true # don't\nx y") == ["true", "x", "y"], tool.part1.words("true # don't\nx y"))
+
 for f in TEMPS:
     os.unlink(f)
 print(f"{checks - fail}/{checks} checks passed")
