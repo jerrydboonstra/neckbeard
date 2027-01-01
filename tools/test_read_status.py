@@ -103,6 +103,8 @@ for base in sorted((FX / "_baselines").glob("*.baseline.json")):
         continue
     target = d["target"]
     rs = target.pop("read_status", None)
+    if (target.get("plugin_parts") or {}).get("parts") == []:   # newer than the baselines; a fixture that names a part still differs
+        del target["plugin_parts"]
     if not isinstance(rs, dict) or set(rs) != set(SECTIONS):
         bad.append(f"{name}: read_status sections {sorted(rs) if isinstance(rs, dict) else rs!r}")
     if "_read_notes" in target:

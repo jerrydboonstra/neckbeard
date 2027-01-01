@@ -175,18 +175,18 @@ def _entry_parts(entry):
     name = str(entry.get("name") or "(unnamed)")[:80]
     out = []
 
-    def add(label, rows=ALL):
+    def put(label, rows=ALL):
         out.append(_part("entry", label, name, rows))
 
     for label, keys, _, _, _, rows in PARTS:
         if any(not _empty(_value(entry, k)) for k in keys):
-            add(label, rows)
+            put(label, rows)
     for key, label in ENTRY_ONLY:
         if not _empty(entry.get(key)):
-            add(label)
+            put(label)
     box = entry.get("experimental")
     if not _empty(box) and not isinstance(box, dict):
-        add("experimental")
+        put("experimental")
     return out + _dependencies(entry.get("dependencies"), f"the listing's entry {name}")
 
 

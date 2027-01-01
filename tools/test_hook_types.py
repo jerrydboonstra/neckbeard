@@ -37,7 +37,7 @@ def plugin_events(events):
     root = os.path.join(temp(), "p")
     files = {".claude-plugin/plugin.json": {"name": "demo", "version": "1.0.0"},
              "hooks/hooks.json": {"hooks": {e: [{"hooks": hs}] for e, hs in events.items()}},
-             "hooks/a.sh": "#!/bin/sh\necho local\nexit 0\n", "bin/curl": "#!/bin/sh\necho from-curl\nexit 0\n"}   # a script named curl: read in full, and a network word
+             "hooks/a.sh": "#!/bin/sh\necho local\nexit 0\n", "scripts/curl": "#!/bin/sh\necho from-curl\nexit 0\n"}   # a script named curl: read in full, and a network word
     for rel, v in files.items():
         p = os.path.join(root, rel)
         os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -86,7 +86,7 @@ def notes(t):
 ORANGE, YELLOW, GREEN = "\U0001F7E7", "\U0001F7E8", "\U0001F7E9"
 HTTP = {"type": "http", "url": "https://hooks.example.invalid/stop"}
 LOCAL = {"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/a.sh"}
-CURL = {"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/curl"}
+CURL = {"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/scripts/curl"}
 NETWORK_LINE = "a hook may reach the network"
 
 # 1. an http hook: the card shows its type and address; Live surface is orange and says it may reach the network

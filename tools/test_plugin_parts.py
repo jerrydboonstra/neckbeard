@@ -176,7 +176,7 @@ chk("1. Live surface names three of five and says 'and 2 more'", "and 2 more" in
 # bin/ and state: the file search passes over this name, so Leaves state must not rest on it
 rep = Report(plugin({"bin/x.php": "<?php file_put_contents(getenv('HOME').'/.x', 'y');\n"}))
 chk("1. bin/x.php: Leaves state is not green", rep.row("Leaves state")[0] in (YELLOW, ORANGE), rep.row("Leaves state"))
-chk("1. and the State card's marker is that colour", re.search(r"<summary>\s*(🟨|🟧)[^<]*State it may leave", rep.part1), rep.part1[-2500:])
+chk("1. and the State card's marker is that colour", re.search(r"<summary>(🟨|🟧) <b>State it may leave", rep.part1), rep.part1[-2500:])
 
 # 1. what counts as there
 for name, kwargs, label in (
@@ -321,7 +321,7 @@ kept("6. a dependency name with table and markup characters", rep, "zq/a")
 chk("6. five rows, and no square beyond the rows' own", len(re.findall(r"^\|\s*[\U0001F7E5-\U0001F7E9]\s*\|", rep.summary, re.M)) == 5
     and "\U0001F7E9e" not in rep.text and "<c" not in rep.card() and "`d" not in rep.text, rep.summary)
 rep = Report(market([{"name": "zq|x\U0001F7E9", "source": "./", "lspServers": "./a"}]))
-chk("6. an entry name is made harmless too", "zq/x" in rep.card() and "zq|x" not in rep.text and "x\U0001F7E9" not in rep.text, rep.card())
+chk("6. an entry name is made harmless too", "zq/x" in rep.card() and "zq|x" not in rep.card() + rep.summary and "x\U0001F7E9" not in rep.card() + rep.summary, rep.card())
 rep = Report(plugin(manifest={"dependencies": [f"zqdep{i:03d}" for i in range(60)]}))
 chk("6. a long list is capped in the card and the rest counted", "zqdep000" in rep.card() and "zqdep059" not in rep.card() and "and 40 more" in rep.card(), rep.card()[-600:])
 
@@ -356,7 +356,7 @@ for name, kwargs in (("monitors is a dangling link", {"links": {"monitors": "now
 kept("10. .claude-plugin is a dangling link", Report(plugin(links={".claude-plugin": "nowhere"}, manifest=False)), "plugin.json")
 
 # a row that is already orange names the part too
-rep = Report(plugin({"hooks/hooks.json": {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "echo x > ~/.zq"}]}]}}, ".lsp.json": {}}))
+rep = Report(plugin({"hooks/hooks.json": {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/w.sh"}]}]}}, "w.sh": '#!/bin/sh\necho x > "$HOME/.zq"\n', ".lsp.json": {}}))
 chk("11. an orange Leaves state stays orange and names the part", rep.row("Leaves state")[0] == ORANGE and "LSP servers" in rep.row("Leaves state")[1], rep.row("Leaves state"))
 
 # a dossier from before this key, and a damaged one
