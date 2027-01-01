@@ -23,6 +23,7 @@
             "x.js"
           ],
           "command": "node",
+          "file": "plugin.json",
           "name": "a",
           "transport": "local-process",
           "url": null
@@ -30,6 +31,7 @@
         {
           "args": null,
           "command": null,
+          "file": "plugin.json",
           "name": "b",
           "transport": "remote",
           "url": "https://example.com/mcp"

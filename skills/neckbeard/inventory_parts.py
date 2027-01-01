@@ -62,61 +62,110 @@ def marketplace_listing(path, notes=None):
     return {"name": data.get("name"), "plugins": plugins}
 
 
-def mcp_servers(plugin_json, plugin_root=None, notes=None):
+_AMBIGUITY = ("servers found at the top level of .mcp.json, not under "
+              "an 'mcpServers' key. First-party examples use this shape "
+              "and the docs describe the wrapped one; treat the list as "
+              "best-effort and open the file")
+
+
+def _names_dot_file(ref, root):
+    """True when a manifest path is just another spelling of the .mcp.json that is there."""
+    dot = os.path.join(root, ".mcp.json")
+    try:
+        return os.path.lexists(dot) and os.path.realpath(
+            os.path.join(root, ref.replace("${CLAUDE_PLUGIN_ROOT}", root))) == os.path.realpath(dot)
+    except ValueError:
+        return False
+
+
+def mcp_declarations(plugin_json, plugin_root=None):
+    """The one list of a plugin's MCP servers, which the report and --live-mcp both use. Claude Code loads
+    .mcp.json, then the manifest's servers, and a later one replaces an earlier one of the same name.
+
+    Returns {"servers": {name: (whole entry, env included; the file it came from)}, "problems": [(file, text, cause)],
+    "sources": the files that declared at least one server, "refused": bool, "ambiguity": text or None,
+    "unsure": True when .mcp.json has the top-level shape, which the read notes}."""
+    problems, sources, ambiguity, refused, unsure = [], [], None, False, False
+    own = plugin_json.get("mcpServers")
+    if own is None or own == {}:
+        own = plugin_json.get("mcp_servers")
+    own = {} if own is None else own   # 0, false and [] are not objects either, so they are said
+    if not isinstance(own, dict):
+        if isinstance(own, str):
+            if not (plugin_root and _names_dot_file(own, plugin_root)):
+                problems.append(("plugin.json", f"mcpServers given as a path ({own}), not followed", "tool-limit"))
+        elif isinstance(own, list):
+            problems.append(("plugin.json", "mcpServers is a list, not followed", "tool-limit"))
+        else:
+            problems.append(("plugin.json", f"mcpServers is a {type(own).__name__}, expected an object", "target-fault"))
+        own = {}
+
+    servers = {}
+    # Reading only the manifest key misses this file entirely -- including Anthropic's own example-plugin, which
+    # ships exactly this shape. See CASE-STUDIES.md, round 9.
+    if plugin_root:
+        dot = os.path.join(plugin_root, ".mcp.json")
+        raw, found = None, {}
+        if os.path.lexists(dot) and not _within(dot, plugin_root):
+            refused = True
+            problems.append((".mcp.json", "resolves outside the target tree; not read", "tool-limit"))
+        elif os.path.lexists(dot):
+            raw = read_json(dot)
+            if raw is None:
+                problems.append((".mcp.json", "not valid JSON; read it by hand", "target-fault"))
+            elif not isinstance(raw, dict):
+                problems.append((".mcp.json", f"is a {type(raw).__name__}, expected an object", "target-fault"))
+            elif "mcpServers" in raw and not isinstance(raw["mcpServers"], dict):
+                problems.append((".mcp.json", f"mcpServers is a {type(raw['mcpServers']).__name__}, expected an object",
+                                 "target-fault"))
+        if isinstance(raw, dict) and raw:
+            if isinstance(raw.get("mcpServers"), dict):
+                found = raw["mcpServers"]
+            # Anthropic's own example-plugin puts servers at the top level while the docs describe the wrapped form.
+            # First-party code and documentation disagree, so report both readings rather than silently picking one.
+            elif "mcpServers" not in raw:
+                found, ambiguity, unsure = raw, _AMBIGUITY, True
+            # a wrong-typed mcpServers is noted above: alone, its keys are still listed; beside the manifest's, not
+            elif not own:
+                found, ambiguity = raw, _AMBIGUITY
+        if found:
+            sources.append(".mcp.json")
+            servers = {name: (cfg, ".mcp.json") for name, cfg in found.items()}
+    if own:
+        sources.append("plugin.json")
+        servers.update((name, (cfg, "plugin.json")) for name, cfg in own.items())
+    return {"servers": servers, "problems": problems, "sources": sources, "refused": refused, "ambiguity": ambiguity,
+            "unsure": unsure}
+
+
+def mcp_servers(plugin_json, plugin_root=None, notes=None, unread=None):
     """MCP servers a plugin bundles. Reported because an MCP server is a live
     tool surface with network reach and real side effects, which makes it the
     single highest-consequence thing a plugin can ship.
 
     This tool inspects the declaration only. What the server actually exposes
-    is knowable only by speaking MCP to it, which is out of scope here."""
-    servers = plugin_json.get("mcpServers") or plugin_json.get("mcp_servers") or {}
-    source = "plugin.json"
-    ambiguity = None
-    if servers and not isinstance(servers, dict):
-        if isinstance(servers, str):
-            _note(notes, f"plugin.json: mcpServers given as a path ({servers}), not followed", "failed", cause="tool-limit")
-        else:
-            _note(notes, f"plugin.json: mcpServers is a {type(servers).__name__}, expected an object", "failed", cause="target-fault")
+    is knowable only by speaking MCP to it, which is out of scope here.
 
-    # A plugin may instead ship .mcp.json at its root, which Claude Code loads.
-    # Reading only the inline manifest key misses this path entirely --
-    # including Anthropic's own example-plugin, which ships exactly this
-    # shape. See CASE-STUDIES.md, round 9.
-    if not servers and plugin_root:
-        dot = os.path.join(plugin_root, ".mcp.json")
-        if os.path.lexists(dot) and not _within(dot, plugin_root):
-            _note(notes, ".mcp.json: resolves outside the target tree; not read", "failed", cause="tool-limit")
+    `unread` is (why, cause) for a plugin.json that is there but was not read."""
+    found = mcp_declarations(plugin_json, plugin_root)
+    servers, ambiguity = found["servers"], found["ambiguity"]
+    for place, text, cause in found["problems"]:
+        # partly read when another place still gave servers; failed when this was all there was
+        _note(notes, f"{place}: {text}", "partial" if any(f != place for _, f in servers.values()) else "failed",
+              cause="tool-limit" if cause == "tool-limit" else "target-fault")
+    # its servers are unknown, so a list from .mcp.json alone is not the whole of it
+    if unread and ".mcp.json" in found["sources"]:
+        _note(notes, f"plugin.json: {unread[0]}, so its servers were not read", "partial",
+              cause="tool-limit" if unread[1] == "tool-limit" else "target-fault")
+    if found["unsure"]:
+        _note(notes, f".mcp.json: {ambiguity}", cause="tool-limit")
+    if not servers:
+        if found["refused"]:
             return {"source": ".mcp.json", "servers": None,
                     "refused": ".mcp.json resolves outside the target tree; not read"}
-        raw = read_json(dot)
-        if os.path.lexists(dot):
-            if raw is None:
-                _note(notes, ".mcp.json: not valid JSON; read it by hand", "failed", cause="target-fault")
-            elif not isinstance(raw, dict):
-                _note(notes, f".mcp.json: is a {type(raw).__name__}, expected an object", "failed", cause="target-fault")
-            elif "mcpServers" in raw and not isinstance(raw["mcpServers"], dict):
-                _note(notes, f".mcp.json: mcpServers is a {type(raw['mcpServers']).__name__}, "
-                             "expected an object", "failed", cause="target-fault")
-        if isinstance(raw, dict) and raw:
-            source = ".mcp.json"
-            if isinstance(raw.get("mcpServers"), dict):
-                servers = raw["mcpServers"]
-            else:
-                # Anthropic's own example-plugin puts servers at the top level
-                # while the docs describe the wrapped form. First-party code and
-                # documentation disagree, so report both readings rather than
-                # silently picking one.
-                servers = raw
-                ambiguity = ("servers found at the top level of .mcp.json, not under "
-                             "an 'mcpServers' key. First-party examples use this shape "
-                             "and the docs describe the wrapped one; treat the list as "
-                             "best-effort and open the file")
-                if "mcpServers" not in raw:   # a wrong-typed mcpServers is noted above, and is not a top-level shape
-                    _note(notes, f".mcp.json: {ambiguity}", cause="tool-limit")
-    if not isinstance(servers, dict) or not servers:
         return None
     out = []
-    for name, cfg in servers.items():
+    for name, (cfg, source) in servers.items():
         if not isinstance(cfg, dict):
             _note(notes, f"{source}: server {name!r} is not an object, so its command and url were not read", cause="target-fault")
         cfg = cfg if isinstance(cfg, dict) else {}
@@ -126,10 +175,11 @@ def mcp_servers(plugin_json, plugin_root=None, notes=None):
             "args": cfg.get("args"),
             "url": cfg.get("url"),
             "transport": "remote" if cfg.get("url") else "local-process",
+            "file": source,
         })
     block = {
         "count": len(out),
-        "source": source,
+        "source": ", ".join(found["sources"]),
         "servers": out,
         "note": ("this reports the declaration, not the tool surface. A local-process "
                  "server runs on your machine; what it exposes needs a live MCP call."),

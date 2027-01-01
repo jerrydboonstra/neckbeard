@@ -420,6 +420,8 @@ SITES = {
     "LV2": lambda: site_causes(live_tree("normal", url=True), "mcp_servers", "--live-mcp", "s") == ["tool-limit"] and got(live_tree("normal", url=True), "mcp_servers", "partial", "'s'", "refused: remote MCP transports", extra=("--live-mcp", "s")),
     "LV3": lambda: site_causes(live_tree("bad-json"), "mcp_servers", "--live-mcp", "s") == ["target-fault"] and got(live_tree("bad-json"), "mcp_servers", "partial", "'s'", "malformed JSON", extra=("--live-mcp", "s")),
     "MC8": gen_mcp_list,
+    "MC9": lambda: got(tmp_tree({".claude-plugin/plugin.json": "{ ", ".mcp.json": '{"mcpServers": {"d": {"command": "node"}}}'}),
+                       "mcp_servers", "partial", "plugin.json", "not read"),
     "MC7": lambda: got(fixture("mcp-refused"), "mcp_servers", "failed", ".mcp.json"),
     "PS1": lambda: got(fixture("outside-links"), "persistence_candidates", "partial", "sub/run.sh"),
     "PS2": gen_big_plain_file,

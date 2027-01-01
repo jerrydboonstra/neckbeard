@@ -63,6 +63,7 @@
             "x.js"
           ],
           "command": "node",
+          "file": ".mcp.json",
           "name": "s",
           "transport": "local-process",
           "url": null

@@ -128,7 +128,10 @@ def inventory_target(path, plugin_name=None, _read_root=False):
         else:
             _note(notes["plugin_json"], f"{dangling}: not a readable file (a dangling symlink, or a folder); not read, "
                                         "so this was inventoried as a plain pack", "failed", cause="target-fault")
+    # why a plugin.json that is there was not read, for the MCP row, which takes its servers from it too
+    unread = ("resolves outside the target tree", "tool-limit") if manifest_refused else None
     if not plugin_json_path:
+        unread = unread or (("not a readable file", "target-fault") if dangling else None)
         # Generic pack: no plugin manifest, so no canonical layout. Search
         # broadly for skills.
         #
@@ -168,7 +171,7 @@ def inventory_target(path, plugin_name=None, _read_root=False):
                                 # says so, rather than reading as one that lists nothing
                                 **{k: market[k] for k in ("parse_error", "refused") if k in market}}}
                if market else {}),
-            "mcp_servers": mcp_servers({}, path, notes["mcp_servers"]),
+            "mcp_servers": mcp_servers({}, path, notes["mcp_servers"], unread),
             **persistence_keys(path, notes["persistence_candidates"]),
             "rule_files": target_rule_files(path, notes["rule_files"]),
             **dict(zip(("commands", "agents"), inventory_commands_agents(path, notes))),
@@ -181,6 +184,7 @@ def inventory_target(path, plugin_name=None, _read_root=False):
         why = "is not valid JSON" if plugin_json is None else f"is a {type(plugin_json).__name__}, expected an object"
         _note(notes["plugin_json"], f"{os.path.relpath(plugin_json_path, path)}: {why}", "failed", cause="target-fault")
         plugin_json = {}
+        unread = unread or (why, "target-fault")
     skills = plugin_skills(path, notes["skills"], plugin_json)
     return {
         "kind": "plugin",
@@ -189,7 +193,7 @@ def inventory_target(path, plugin_name=None, _read_root=False):
         "plugin_json": {k: plugin_json.get(k) for k in ("name", "version", "description", "license")},
         "declares_hooks_in_manifest": "hooks" in plugin_json,
         "declares_agents_in_manifest": "agents" in plugin_json,
-        "mcp_servers": mcp_servers(plugin_json, path, notes["mcp_servers"]),
+        "mcp_servers": mcp_servers(plugin_json, path, notes["mcp_servers"], unread),
         "skills": skills,
         "hooks": inventory_hooks(path, plugin_json, notes["hooks"]),
         **persistence_keys(path, notes["persistence_candidates"]),
@@ -324,11 +328,13 @@ def add_read_status(dossier):
       MC1 mcp_servers -> mcp_servers: .mcp.json exists and does not parse (absent is read, no entries)
       MC2 mcp_servers -> mcp_servers: .mcp.json parses to something that is not an object
       MC3 mcp_servers -> mcp_servers: mcpServers is not an object
-      MC4 mcp_servers -> mcp_servers: plugin.json's mcpServers is a path, which is not followed
-      MC8 mcp_servers -> mcp_servers: plugin.json's mcpServers is neither a path nor an object
+      MC4 mcp_servers -> mcp_servers: plugin.json's mcpServers is a path or a list, which is not followed
+      MC8 mcp_servers -> mcp_servers: plugin.json's mcpServers is a list (see MC4), or is none of a path, a list or an object
       MC5 mcp_servers -> mcp_servers: a server entry that is not an object has no command or url
       MC6 mcp_servers -> mcp_servers: servers at the top of .mcp.json are a guess (ambiguity)
       MC7 mcp_servers -> mcp_servers: .mcp.json resolves outside the tree (refused)
+      MC9 mcp_servers -> mcp_servers: plugin.json is there and was not read, while .mcp.json declares servers
+          (tool-limit when it resolves outside the tree, else target-fault)
       PS1 inventory_persistence -> persistence_candidates: a file that resolves outside the tree
       PS2 inventory_persistence -> persistence_candidates: an extension-less file over 200000 bytes, or
           one whose size cannot be read
@@ -357,7 +363,7 @@ def add_read_status(dossier):
       LV1 add_live_mcp -> mcp_servers: --live-mcp names a server the target does not declare, or its
           declaration cannot be read (cause: target-fault when the target does not declare it or declares
           it wrongly, since the manifest lacks what was asked for; tool-limit when its manifest or .mcp.json
-          resolves outside the tree)
+          resolves outside the tree, or when the manifest's mcpServers is a path or a list, which is not followed)
       LV2 add_live_mcp -> mcp_servers: the live read was refused (a remote transport, a shell, eval or
           module command, an entrypoint or argument outside the tree, an unsafe environment name: tool-limit,
           neckbeard declined to run it; a declaration with no command, args that are not a list or an env that is

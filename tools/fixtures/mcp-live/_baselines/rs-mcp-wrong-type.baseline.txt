@@ -22,6 +22,7 @@
         {
           "args": null,
           "command": null,
+          "file": ".mcp.json",
           "name": "mcpServers",
           "transport": "local-process",
           "url": null
