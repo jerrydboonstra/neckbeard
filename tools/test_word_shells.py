@@ -217,8 +217,10 @@ def bash_major(path):
 # a bash older than 4 (the Mac's /bin/sh) reads a ) in a case inside $( ) as the end of the $( ), and runs what follows: the shape is left out for it
 OLD_BASH = {name for name, path in SHELLS.items() if path and bash_major(path) < 4}
 for name in sorted(OLD_BASH):
-    print(f"shell {name} is a bash older than 4: left out for the case inside $( ), which it runs")
-CASE_IN_SUBST = "a case inside $( )"
+    print(f"shell {name} is a bash older than 4: left out for a case inside $( ), which it runs")
+# every harmless row with a case inside $( ): a new row of that shape is added here too
+CASE_IN_SUBST = {"a case inside $( )", "a case behind then, inside $( )", "a case behind do, inside $( )", "a case behind !, inside $( )",
+                 "a case behind {, inside $( )"}
 COUNTER = iter(range(10**9))
 
 
@@ -250,7 +252,7 @@ def ran(command, leave_out=()):
 from concurrent.futures import ThreadPoolExecutor
 try:
     with ThreadPoolExecutor(4) as pool:
-        for (name, command), got in zip(HARMLESS, pool.map(lambda nc: ran(nc[1], OLD_BASH if nc[0] == CASE_IN_SUBST else ()), HARMLESS)):
+        for (name, command), got in zip(HARMLESS, pool.map(lambda nc: ran(nc[1], OLD_BASH if nc[0] in CASE_IN_SUBST else ()), HARMLESS)):
             chk(f"harmless, {name}: no shell here runs ssh or curl", not got, got)
         for (number, command, want), got in zip(FOUND, pool.map(ran, [c for n, c, w in FOUND])):
             chk(f"row {number}: a shell here runs {want}", all(w in got for w in want), got)
