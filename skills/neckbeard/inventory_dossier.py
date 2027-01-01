@@ -257,6 +257,15 @@ def add_read_status(dossier):
     required keyword, and tools/test_read_status.py scans the source so a site without one fails. Every other key of the dossier
     is as it was; this only adds.
 
+    One more section, only when there is a file to name: skill_run (skills/neckbeard/inventory_skillrun.py), notes only, for a SKILL.md or
+    command file whose frontmatter never closes or whose allowed-tools could not be read (target-fault). It is absent for a plugin with
+    none, so the dossier is as it was; it is not in READ_SECTIONS, and the skills and commands sections do not change for it. And the key
+    skill_run (after this, in inventory.py): {"commands": [{"file", "line", "form", "command"}], "allowed_tools": [{"file", "values"}],
+    "gaps": [{"file", "why"}]}, each part absent when empty, the whole key absent when nothing is found; why is one of refused, unreadable,
+    cut, frontmatter-never-closes, allowed-tools-unreadable or search-gap (a folder a search for SKILL.md did not look in). The
+    marks behind the last: a note's hides_files (find_files for SKILL.md, a skills path that leaves the plugin) and gap (a SKILL.md or
+    .md command file dropped because it could not be read).
+
     One more key, not a read note: hidden_text (skills/neckbeard/hidden_text.py, added by inventory.py after this), {"total": every
     character, "places": [{"file", "line", "count"}] in file then line order, at most 1,000, "more": the places left out when there
     are any}, for characters a person can't see in the text read for skills, companion files, commands, agents and rule files. Absent
@@ -404,6 +413,8 @@ def add_read_status(dossier):
     if kind == "rule-file":
         base = os.path.dirname(base)   # an import is named from the folder the rule file sits in
     notes = {s: list(private.get(s) or []) for s in READ_SECTIONS}
+    if private.get("skill_run"):   # a section of its own, present only when a skill or command file has a frontmatter or allowed-tools that could not be read
+        notes["skill_run"] = list(private["skill_run"])
 
     def add(section, text, level="partial", *, cause, cap=400):
         n = _Note(text, cap)
@@ -498,7 +509,7 @@ def add_read_status(dossier):
         if not (dossier.get("marketplace") or notes["marketplace"] or private.get("_marketplace_seen")):
             na.add("marketplace")
     status = {}
-    for section in READ_SECTIONS:
+    for section in [*READ_SECTIONS, *(["skill_run"] if "skill_run" in notes else [])]:
         ns = notes[section]
         if section in na:
             state = "not-applicable"

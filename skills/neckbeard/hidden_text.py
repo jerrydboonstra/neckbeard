@@ -132,6 +132,14 @@ def cut(text, n):
     return text[:end] + "\u2026"
 
 
+def file_key(path, root):
+    """(the file's real path, its name as the report gives it): a path under the target is named relative to it, any other as written.
+    The real path is what says two listings are the one file."""
+    full = path if os.path.isabs(path) else os.path.join(root, path)
+    real, top = os.path.realpath(full), os.path.realpath(root)
+    return real, (os.path.relpath(real, top) if os.path.isabs(path) and real.startswith(top + os.sep) else path)
+
+
 def scan(target, root):
     """The dossier's hidden_text: {"total": N, "places": [{"file", "line", "count"}], "more": K} (more only when places were left out)
     for the text the dossier holds (each skill, its companion files, each command, agent and rule file), or None when nothing is found.
@@ -141,12 +149,10 @@ def scan(target, root):
     def look(path, text):
         if not isinstance(path, str) or not isinstance(text, str) or not path:
             return
-        full = path if os.path.isabs(path) else os.path.join(root, path)
-        real = os.path.realpath(full)
+        real, rel = file_key(path, root)
         if real in seen:
             return
         seen.add(real)
-        rel = os.path.relpath(real, os.path.realpath(root)) if os.path.isabs(path) and real.startswith(os.path.realpath(root) + os.sep) else path
         line, last = 1, 0   # lines are counted as the scan moves forward, never from the start again
         for i, _ in find(text):
             line += text.count("\n", last, i)

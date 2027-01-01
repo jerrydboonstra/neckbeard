@@ -56,7 +56,7 @@ basenames, so a target cannot forge a heading, a verdict line or a table row, or
 import json, os, re, shlex, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from cards import card
+from cards import card, Raw
 from urllib.parse import quote, urlsplit
 sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "neckbeard"))   # appended, so it never shadows a module in tools/
 import hidden_text as HT
@@ -380,6 +380,46 @@ def block(label, section, entries, root, tail=(), cap=None):
     return [f"- {label}:"] + [f"  - {e}" for e in entries] + [f"  - {t}" for t in tail]
 
 
+RUN_SHOWN = 200   # characters of a load-time command or an allowed-tools value printed; the rest is cut, with its full length
+
+
+def code_span(text):
+    """TEXT as a Markdown code span that nothing in it can close: the fence is one backtick longer than any run of backticks inside, and a space
+    on each side keeps a leading or trailing backtick out of the fence."""
+    longest = max((len(m) for m in re.findall(r"`+", text)), default=0)
+    fence = "`" * (longest + 1)
+    return f"{fence} {text} {fence}"
+
+
+def shown(text):
+    """(the text as the report prints it, whether it was cut): the command's own characters, hidden characters as their codes (show() runs on
+    the text with its newlines: a direction mark is judged by its line), every run of whitespace one space, cut at RUN_SHOWN without splitting a code."""
+    s = re.sub(r"[\x00-\x1f\x7f\s]+", " ", HT.show(str(text))).strip()
+    cut = HT.cut(s, RUN_SHOWN)
+    return cut, cut != s
+
+
+def run_lines(t, root=""):
+    """The Hooks card's lines for the commands a skill or command file runs as it loads and the tools its allowed-tools lets run unasked, each with
+    its file; none when there is nothing. Printed apart from the hooks: they change no count, no Reach, no Cost. A line is a Raw one: its `<` sits
+    in a code span, and the file name before it has its backticks turned to ' and its `<` escaped."""
+    sr = t.get("skill_run")
+    if not isinstance(sr, dict):
+        return []
+    where = lambda f: safe(f, root).replace("`", "'").replace("<", "&lt;")
+    out = []
+    for c in as_list(sr.get("commands")):
+        if isinstance(c, dict) and isinstance(c.get("command"), str) and isinstance(c.get("file"), str):
+            text, cut = shown(c["command"])
+            at = f" line {c['line']}" if isinstance(c.get("line"), int) and not isinstance(c.get("line"), bool) else ""
+            out.append(Raw(f"- **Runs as it loads** ({where(c['file'])}{at}): {code_span(text)}" + (f" ({len(c['command'])} characters)" if cut else "")))
+    for a in as_list(sr.get("allowed_tools")):
+        if isinstance(a, dict) and isinstance(a.get("file"), str) and isinstance(a.get("values"), list):
+            text, cut = shown(", ".join(str(v) for v in a["values"]))
+            out.append(Raw(f"- **Lets run unasked** ({where(a['file'])}): {code_span(text)}" + (" (cut)" if cut else "")))
+    return out
+
+
 MARKETPLACE_SKILLS_LINE = "Skill folders named only in a marketplace's listing were not checked."
 PERSIST_SHOWN = 10   # persistence candidates printed in full; the rest become one "and N more" line
 NOTES_SHOWN = 5      # a persistence card's "not read" notes printed in full
@@ -497,7 +537,7 @@ def first_word(command):
 LEGEND = ("\U0001F7E2 read in full \u00b7 \U0001F7E1 partly read \u00b7 \U0001F534 something unread"
           " \u00b7 the State card shows its summary row's colour")
 MARKER = {"read in full": "\U0001F7E2", "partly read": "\U0001F7E1", "something unread": "\U0001F534"}
-CARD_SECTIONS = {"skills", "rule_files", "hooks", "agents", "commands", "persistence_candidates", "mcp_servers", "plugin_json", "marketplace"}
+CARD_SECTIONS = {"skill_run", "skills", "rule_files", "hooks", "agents", "commands", "persistence_candidates", "mcp_servers", "plugin_json", "marketplace"}
 
 
 def read_state(states):
@@ -537,7 +577,8 @@ def card_states(t):
     hooks = t.get("hooks") if isinstance(t.get("hooks"), dict) else {}
     st = lambda *names: [sec(n)[0] for n in names]
     mods = {"Claude Code mods": st("hooks")} if isinstance(hooks.get("mods"), list) else {}   # a seventh card, only when a hooks file lists mods
-    return {"Injects": st("skills", "rule_files") + [hooks_sec(sec, hooks)[0]], "Hooks": st("hooks"), **mods, "Subagents and commands": st("agents", "commands"),
+    run = ["skill_run"] if isinstance(t["read_status"].get("skill_run"), dict) else []   # a section of its own, present only when a file's frontmatter or allowed-tools could not be read
+    return {"Injects": st("skills", "rule_files") + [hooks_sec(sec, hooks)[0]], "Hooks": st("hooks", *run), **mods, "Subagents and commands": st("agents", "commands"),
             "State it may leave": st("persistence_candidates"), "Reaches outside the session": st("mcp_servers"), "Source": st("plugin_json", "marketplace")}
 
 
@@ -690,6 +731,9 @@ def render(d, commit):
     lines["Injects"] += block("Rule files", sec("rule_files"), rules, root)
     lines["Injects"] += block("Hook-injected text", hsec, injected, root, tail=built_note)
     lines["Hooks"] += block("Hooks", sec("hooks"), events, root, tail=[reach_line])
+    lines["Hooks"] += run_lines(t, root)
+    if isinstance(rs.get("skill_run"), dict):
+        lines["Hooks"] += block("Skill and command files", sec("skill_run"), [], root)
     lines["Claude Code mods"] += block("Mods", sec("hooks"), mod_entries, root, tail=[MODS_NOTE])
     lines["Subagents and commands"] += block("Agents", sec("agents"), agents, root) + block("Commands", sec("commands"), commands, root)
     lines["State it may leave"] += state_lines
