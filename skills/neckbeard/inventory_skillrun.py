@@ -319,7 +319,7 @@ def scan(dossier):
             path = item.get("path") or item.get("source")
             if section == "commands" and not (path.lower().endswith(".md") or item.get("inline")):
                 continue
-            real, rel = file_key(path, root)
+            real, rel = (("inline", path), path) if item.get("inline") else file_key(path, root)   # an inline command is its name as written, never a path that "a/../x" would fold into "x"
             if section == "commands" and item.get("map_allowed"):   # what plugin.json's allowedTools adds is judged even for a file read already, a listed SKILL.md too
                 state, vals = map_tools(item["map_allowed"])
                 if state == "ok":

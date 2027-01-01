@@ -225,7 +225,7 @@ class _Reader:
         else:
             where = f"plugin.json {section}"
             self.note(section, f"{where}: a {type(key).__name__} is not a form the docs give; not read", where)
-        if os.path.isdir(default) and not any(_covers(n, default) for n in named) and _holds_md(default):
+        if os.path.isdir(default) and _within(default, self.root) and not any(_covers(n, default) for n in named) and _holds_md(default):
             self.info.append({"section": section, "text": f"the default {section}/ folder holds .md files and plugin.json's {section} key names none of them: they are not loaded"})
 
 

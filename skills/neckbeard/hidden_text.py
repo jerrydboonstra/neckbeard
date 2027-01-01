@@ -136,10 +136,7 @@ def file_key(path, root):
     """(the file's real path, its name as the report gives it): a path under the target is named relative to it, any other as written.
     The real path is what says two listings are the one file."""
     full = path if os.path.isabs(path) else os.path.join(root, path)
-    try:
-        real, top = os.path.realpath(full), os.path.realpath(root)
-    except (ValueError, UnicodeError):   # an inline command's name can hold a NUL or a lone surrogate: it is then named as written
-        return path, path
+    real, top = os.path.realpath(full), os.path.realpath(root)
     return real, (os.path.relpath(real, top) if os.path.isabs(path) and real.startswith(top + os.sep) else path)
 
 
@@ -149,10 +146,10 @@ def scan(target, root):
     A file is counted once, by its real path; lines are counted by \\n."""
     seen, counts = set(), {}
 
-    def look(path, text, part=""):
+    def look(path, text, part="", literal=False):
         if not isinstance(path, str) or not isinstance(text, str) or not path:
             return
-        real, rel = file_key(path, root)
+        real, rel = (("inline", path), path) if literal else file_key(path, root)   # an inline command is its name as written: a path made of it would fold "a/../x" into "x"
         if (real, part) in seen:
             return
         seen.add((real, part))
@@ -168,10 +165,10 @@ def scan(target, root):
         for item in items if isinstance(items, list) else []:
             if not isinstance(item, dict):
                 continue
-            look(item.get("path"), item.get("text"))
+            look(item.get("path"), item.get("text"), literal=bool(item.get("inline")))
             for extra in item.get("entry_texts") if isinstance(item.get("entry_texts"), list) else []:   # a manifest entry's description and argumentHint: its own texts, named by the entry
                 if isinstance(extra, dict):
-                    look(extra.get("label"), extra.get("text"), str(extra.get("part")))
+                    look(extra.get("label"), extra.get("text"), str(extra.get("part")), literal=True)
             for comp in item.get("companion_files") if isinstance(item.get("companion_files"), list) else []:
                 if isinstance(comp, dict):
                     look(comp.get("path"), comp.get("text"))

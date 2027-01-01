@@ -407,5 +407,19 @@ chk("8.2 a command name with a NUL does not stop the run", "_error" not in t and
 t = dossier(plugin({"commands/a.md": md()}, {"commands": "./commands/a.md\u0000"}))
 chk("8.3 a path with a NUL is named as not usable (not as one that leaves the plugin), and nothing is read", any("not a usable path" in n for n in notes_of(t, "commands")) and paths(t, "commands") == [], (notes_of(t, "commands"), paths(t, "commands")))
 
+# 9. the reviewer's round 1
+for first, second in (("a/../x", "b/../x"), ("x//y", "x/y")):
+    root = plugin({}, {"commands": {first: {"content": "hi"}, second: {"content": "!`ssh h`"}}})
+    t, rep = dossier(root), report(root)
+    chk(f"9.1 inline commands named {first!r} and {second!r} are two commands: the second's load-time command is listed, and Live surface is red",
+        [c[1] for c in cmds_of(t)] == ["ssh h"] and row(rep, "Live surface")[0] == RED, (cmds_of(t), row(rep, "Live surface")))
+    t = dossier(plugin({}, {"commands": {first: {"content": "a\u200b"}, second: {"content": "b\u200b"}}}))
+    chk(f"9.1 hidden text in inline commands named {first!r} and {second!r} counts two", (t.get("hidden_text") or {}).get("total") == 2, t.get("hidden_text"))
+    t = dossier(plugin({"x/a.md": md()}, {"commands": {first: {"source": "./x/a.md", "description": "a\u200b"}, second: {"content": "y", "description": "b\u200b"}}}))
+    chk(f"9.1 hidden text in the descriptions of entries named {first!r} and {second!r} counts two", (t.get("hidden_text") or {}).get("total") == 2, t.get("hidden_text"))
+for sec in ("commands", "agents"):
+    t = dossier(plugin({"x/a.md": md()}, {sec: "./x/a.md"}, {sec: OUTSIDE}))
+    chk(f"9.2 {sec}: a default folder that is a link leading outside the plugin is not walked, and no 'not loaded' line names it", not info(t) and not notes_of(t, sec), (info(t), notes_of(t, sec)))
+
 print(f"\n{len(failures)} failed" if failures else "\nall passed")
 sys.exit(1 if failures else 0)
