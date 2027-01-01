@@ -4,8 +4,10 @@
 1. The two commands in skills/neckbeard/SKILL.md, taken from its text and run as written from inside a plugin that holds files of the names Python looks up first,
    run none of them when PYTHONPATH is ".", has an empty entry, or PYTHONUSERBASE names a folder in the plugin, and write what they write with nothing set.
    The same commands with the flags cut off do run them, so "none ran" means something.
-2. A Markdown file under skills/, tools/ or docs/ that starts one of neckbeard's scripts with python3 and no -E -s (or -I) is named by file and line.
-   Reports and examples quote a plugin's text as it was, and are left out.
+2. A Markdown file under skills/, tools/ or docs/, or a shell script under tools/, that starts one of neckbeard's scripts with python3 and no -E -s (or -I) is named
+   by file and line. Reports and examples quote a plugin's text as it was, and are left out.
+3. tools/neckbeard and tools/vet-repeat, run from inside a plugin that holds files of the names Python looks up first, with PYTHONPATH "." or an empty entry or
+   PYTHONUSERBASE in the plugin, run none of them; a copy of each with the flags cut off does (tools/vet-repeat runs a stand-in for vet, never a judged run).
 
     python3 tools/test_skill_python_flags.py
 """
@@ -26,21 +28,35 @@ def chk(name, ok, detail=""):
 
 # --- part 2's guard: the lines of a Markdown text that start a neckbeard script with python3 and no -E -s or -I ---------------------------------------------------
 SCRIPT = re.compile(r"inventory\.py$|rule-units|<tools>/|<skilldir>|(^|/)tools/|skills/neckbeard/")
+SHELL_SCRIPT = re.compile(r"^\$|\$[{A-Za-z]|inventory\.py$|rule-units|vet-stability|skills/neckbeard/|(^|/)tools/")   # a shell script names its neighbours by a variable
 
 
-def unflagged(text):
+def unflagged(text, script=SCRIPT):
     """The 1-based line numbers in TEXT where python3 starts one of neckbeard's scripts without both -E and -s, or -I."""
     found = []
     for n, line in enumerate(text.splitlines(), 1):
         line = line.replace("<this skill's directory>", "<skilldir>")   # its name holds spaces
         for m in re.finditer(r"\bpython3?\b((?:\s+-[A-Za-z]+)*)\s+(\S+)", line):
             letters = set("".join(t[1:] for t in m.group(1).split()))
-            if SCRIPT.search(m.group(2).strip("`'\"")) and not ("I" in letters or {"E", "s"} <= letters):
+            if script.search(m.group(2).strip("`'\"")) and not ("I" in letters or {"E", "s"} <= letters):
                 found.append(n)
     return found
 
 
-EXTRA_FILES = ()   # other files that tell a session or a user to run a script, repo-relative; the two shell scripts under tools/ join here, one line each
+def shell_scripts_under_tools():
+    """The shell scripts under tools/, found by their first line (they have no suffix), fixtures left out."""
+    out = []
+    for dirpath, dirs, files in os.walk(os.path.join(ROOT, "tools")):
+        rel = os.path.relpath(dirpath, ROOT)
+        dirs[:] = [d for d in dirs if os.path.join(rel, d) != os.path.join("tools", "fixtures") and d != "__pycache__"]
+        for f in files:
+            try:
+                first = open(os.path.join(dirpath, f), encoding="utf-8").readline()
+            except (OSError, UnicodeDecodeError):
+                continue
+            if re.match(r"#!.*\b(ba|da|z)?sh\b", first):
+                out.append(os.path.join(rel, f))
+    return sorted(out)
 
 
 def markdown_under_the_three_folders():
@@ -50,7 +66,7 @@ def markdown_under_the_three_folders():
             rel = os.path.relpath(dirpath, ROOT)
             dirs[:] = [d for d in dirs if os.path.join(rel, d) != os.path.join("tools", "fixtures") and d != "examples"]
             out += [os.path.join(rel, f) for f in files if f.endswith(".md") and os.path.join(rel, f) != os.path.join("docs", "neckbeard-report.md")]
-    return sorted(out + list(EXTRA_FILES))
+    return sorted(out)
 
 
 # --- part 1: the commands as SKILL.md gives them ----------------------------------------------------------------------------------------------------------------------
@@ -111,7 +127,7 @@ class Plugin:
             os.remove(self.mark)
         except OSError:
             pass
-        subprocess.run(argv, cwd=self.root, env={**ENV, **extra_env}, capture_output=True, text=True, timeout=120)
+        self.last = subprocess.run(argv, cwd=self.root, env={**ENV, **extra_env}, capture_output=True, text=True, timeout=120)
         return self.marks()
 
 
@@ -165,16 +181,32 @@ for number, (label, env_of) in enumerate(CASES):
 # --- part 2 ---------------------------------------------------------------------------------------------------------------------------------------------------------
 named = []
 files = markdown_under_the_three_folders()
+shells = shell_scripts_under_tools()
 chk("the walk finds Markdown in each of skills/, tools/ and docs/", all(any(f.startswith(top + os.sep) for f in files) for top in ("skills", "tools", "docs")),
     sorted({f.split(os.sep)[0] for f in files}))
 chk("the walk finds SKILL.md", os.path.join("skills", "neckbeard", "SKILL.md") in files)
+chk("the walk finds the shell scripts tools/neckbeard, tools/vet and tools/vet-repeat", {os.path.join("tools", n) for n in ("neckbeard", "vet", "vet-repeat")} <= set(shells), shells)
 for rel in files:
     for n in unflagged(open(os.path.join(ROOT, rel), encoding="utf-8").read()):
         named.append(f"{rel}:{n}")
-chk("no Markdown under skills/, tools/ or docs/ starts neckbeard's scripts with python3 and no -E -s or -I", named == [], named)
-chk("the guard skips the reports and the fixtures", not any(f.startswith(os.path.join("tools", "fixtures")) or f.endswith("neckbeard-report.md") for f in files))
+for rel in shells:
+    for n in unflagged(open(os.path.join(ROOT, rel), encoding="utf-8").read(), SHELL_SCRIPT):
+        named.append(f"{rel}:{n}")
+chk("no Markdown or shell script under skills/, tools/ or docs/ starts neckbeard's scripts with python3 and no -E -s or -I", named == [], named)
+chk("the guard skips the reports and the fixtures", not any(f.startswith(os.path.join("tools", "fixtures")) or f.endswith("neckbeard-report.md") for f in files + shells))
 
 for name, line, want in (
+        ("a shell script: exec with a variable path", 'exec python3 "$HERE/../skills/neckbeard/inventory.py" "$@"', [1]),
+        ("a shell script: the same with the flags", 'exec python3 -E -s "$HERE/../skills/neckbeard/inventory.py" "$@"', []),
+        ("a shell script: a neighbour by $here", 'python3 "$here/vet-stability" "${reports[@]}"; rc=$?', [1]),
+        ("a shell script: a neighbour with the flags", 'python3 -E -s "$here/vet-stability" "${reports[@]}"; rc=$?', []),
+        ("a shell script: a prefix variable", 'CLAUDE_CONFIG_DIR=$r python3 "$nb/skills/neckbeard/inventory.py"', [1]),
+        ("a shell script: a check that python3 exists", 'command -v python3 >/dev/null || die "no python3 on PATH"', []),
+        ("a shell script: python3 -I reading stdin", "python3 -I - <<'EOF'", []),
+    ):
+    chk(f"the guard, {name}", unflagged(line, SHELL_SCRIPT) == want, unflagged(line, SHELL_SCRIPT))
+for name, line, want in (
+
         ("bare, in a fence", "python3 <this skill's directory>/inventory.py <target>", [1]),
         ("bare, in a code span", "- **Units.** `python3 <tools>/rule-units a.json b.json` writes", [1]),
         ("a repo path", "run python3 tools/vet --check R T", [1]),
@@ -191,6 +223,70 @@ for name, line, want in (
         ("a heredoc", "python3 <<EOF", []),
         ("another program's script", "python3 manage.py migrate", [])):
     chk(f"the guard, {name}", unflagged(line) == want, unflagged(line))
+
+# --- part 3: tools/neckbeard and tools/vet-repeat -------------------------------------------------------------------------------------------------------------------
+NB, VR = os.path.join(HERE, "neckbeard"), os.path.join(HERE, "vet-repeat")
+REPORT = os.path.join(TMP, "report.md")   # a report tools/vet-stability reads; the stand-in for vet copies it to where vet would write
+open(REPORT, "w", encoding="utf-8").write("> **\U0001F7E9 KEEP IT** \u00b7 a\n\n| \u2b1b | **conflicts** | **0** |\n| \u2b1b | **already covered** | **0** |\n"
+                                           "| \u2b1b | **new, standing rule** | **0** |\n| \u2b1b | **new, on-demand skill** | **0** |\n| \u2b1b | **dropped** | **0** |\n")
+STAND_IN = os.path.join(TMP, "stand-in-vet")
+open(STAND_IN, "w").write('#!/bin/sh\ncp %s "$2"\n' % shlex.quote(REPORT))
+os.chmod(STAND_IN, 0o755)
+OUTDIR = os.path.join(TMP, "vr-out")
+
+
+def flagless_copy(script, where, with_siblings=()):
+    """A copy of SCRIPT with its -E -s cut off, in WHERE/tools/ beside symlinks to what it finds relative to itself."""
+    tools = os.path.join(where, "tools")
+    os.makedirs(tools)
+    text = open(script, encoding="utf-8").read().replace("python3 -E -s ", "python3 ")
+    dest = os.path.join(tools, os.path.basename(script))
+    open(dest, "w", encoding="utf-8").write(text)
+    os.chmod(dest, 0o755)
+    os.symlink(os.path.join(ROOT, "skills"), os.path.join(where, "skills"))
+    for sibling in with_siblings:
+        shutil.copy(os.path.join(HERE, sibling), os.path.join(tools, sibling))
+    return dest
+
+
+def neckbeard_argv(script, target, dossier):
+    return [script, target, "--out", dossier]
+
+
+def repeat_argv(script, target):
+    shutil.rmtree(OUTDIR, ignore_errors=True)
+    return [script, target, OUTDIR, "2"]
+
+
+REPEAT_ENV = {"VET_SCRIPT": STAND_IN}
+nb_clean_dossier = os.path.join(TMP, "nb-clean.dossier.json")
+SUBJECT.run(neckbeard_argv(NB, target, nb_clean_dossier), {})
+NB0 = read(nb_clean_dossier)
+chk("tools/neckbeard with nothing set runs no marker and writes the dossier", SUBJECT.marks() == [] and bool(NB0), SUBJECT.marks())
+SUBJECT.run(repeat_argv(VR, target), REPEAT_ENV)
+VR0 = (SUBJECT.last.returncode, SUBJECT.last.stdout, SUBJECT.last.stderr)
+chk("tools/vet-repeat with nothing set runs no marker and ends 0 with the stand-in", SUBJECT.marks() == [] and VR0[0] == 0, (SUBJECT.marks(), VR0))
+for number, (label, env_of) in enumerate(CASES):
+    slug = "script%d" % number
+    extra = env_of(SUBJECT)
+    dossier = os.path.join(TMP, slug + ".dossier.json")
+    seen = SUBJECT.run(neckbeard_argv(NB, target, dossier), extra)
+    chk(f"tools/neckbeard, with {label}: no marker runs", seen == [], seen)
+    chk(f"tools/neckbeard, with {label}: the dossier is the one made with nothing set", read(dossier) == NB0)
+    seen = SUBJECT.run(repeat_argv(VR, target), {**extra, **REPEAT_ENV})
+    chk(f"tools/vet-repeat, with {label}: no marker runs", seen == [], seen)
+    chk(f"tools/vet-repeat, with {label}: it ends and prints what it did with nothing set", (SUBJECT.last.returncode, SUBJECT.last.stdout, SUBJECT.last.stderr) == VR0)
+    if label.startswith("PYTHONUSERBASE") and not USER_SITE:
+        print(f"skip the controls for the scripts with {label}: this Python has no user site")
+        continue
+    for which, script, siblings in (("tools/neckbeard", NB, ()), ("tools/vet-repeat", VR, ("vet-stability",))):
+        control = Plugin(f"{slug}-{os.path.basename(script)}")
+        copy = flagless_copy(script, os.path.join(TMP, f"{slug}-{os.path.basename(script)}-copy"), siblings)
+        if script == NB:
+            seen = control.run(neckbeard_argv(copy, control.root, os.path.join(TMP, slug + "-ctl.dossier.json")), env_of(control))
+        else:
+            seen = control.run(repeat_argv(copy, control.root), {**env_of(control), **REPEAT_ENV})
+        chk(f"control: {which} without the flags, with {label}: a marker runs", seen != [], seen)
 
 print("\n%d failed" % len(failures) if failures else "\nall passed")
 sys.exit(1 if failures else 0)
