@@ -325,8 +325,9 @@ for command in ("cat <<E # don't\nE\necho x", "echo <<<a # don't; ssh h\necho x"
     chk(f"mid-hash 3. {command!r}: a comment on the heredoc's own line, or after <<<, is still one", "ssh" not in tool.command_words(command), tool.command_words(command))
 chk("mid-hash 4. where the whole command and the line alone differ on a #, the text is kept", "ssh" in tool.command_words("echo 'a\nb' # c; ssh h"), tool.command_words("echo 'a\nb' # c; ssh h"))
 # where shells differ: dash has no $'...', and some run what stands after a # in arithmetic
-for command in ("echo $'a\\'b' #\\'; ssh h", "((1 #2)); ssh h", "echo $((1)#); ssh h", 'echo "$((1)#)"; ssh h'):
+for command in ("echo $'a\\'b' #\\'; ssh h", "((1 #2)); ssh h", "echo $((1)#); ssh h", 'echo "$((1)#)"; ssh h', "echo $((1))#; ssh h"):
     chk(f"mid-hash 5. {command!r} finds the command after it", "ssh" in tool.command_words(command), tool.command_words(command))
+chk("mid-hash 5. after arithmetic a later comment is still one", tool.command_words("x=$((1+1)); ssh h # don't") == ["ssh"], tool.command_words("x=$((1+1)); ssh h # don't"))
 chk("mid-hash 5. a $'...' with no \\' leaves a later comment a comment", tool.command_words("echo $'a b' # c; ssh h") == ["echo"], tool.command_words("echo $'a b' # c; ssh h"))
 chk("mid-hash 3. a comment with a quote on an earlier line still parses", tool.part1.words("true # don't\nx y") == ["true", "x", "y"], tool.part1.words("true # don't\nx y"))
 
