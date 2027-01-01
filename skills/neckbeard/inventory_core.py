@@ -9,6 +9,8 @@ import os
 import re
 import stat
 
+from repo_top import repo_top
+
 
 # ------------------------------------------------------------------ helpers
 # O_NONBLOCK: a pipe swapped in after the check cannot block the open. O_NOCTTY: a terminal cannot take this process over.
@@ -351,18 +353,8 @@ def find_up(start, filename, home=None):
 
 
 def find_project_root(start):
-    """Find the nearest .git/HEAD or gitdir: marker without following the gitdir path."""
-    d = os.path.abspath(start)
-    while True:
-        marker = os.path.join(d, ".git")
-        if os.path.isfile(os.path.join(marker, "HEAD")):
-            return d
-        if os.path.isfile(marker) and read_text(marker, len("gitdir:")) == "gitdir:":
-            return d
-        parent = os.path.dirname(d)
-        if parent == d:
-            return os.path.abspath(start)
-        d = parent
+    """The repository's top at or above START (repo_top), else START itself."""
+    return repo_top(start) or os.path.abspath(start)
 
 
 def _name_from_path(path):

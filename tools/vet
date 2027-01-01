@@ -456,9 +456,11 @@ fi
 # Submodules are not entered: git would read each one's own config. rev-parse and remote get-url run nothing from a config.
 target_changes() {
   local top gitdir common head f shadow=$work/shadow.git
-  # the folder compared is the one holding .git, found by walking up: the target's core.worktree must not choose it
+  # the folder compared is the one holding .git, found by walking up (repo_top, the shared rule):
+  # the target's core.worktree must not choose it
   top=$(cd "$1" && pwd -P) || return 0
-  while [ ! -e "$top/.git" ]; do [ -n "$top" ] || return 0; top=${top%/*}; done
+  top=$(python3 -I -c 'import os, sys; sys.path.insert(0, sys.argv[1]); from repo_top import repo_top; sys.stdout.buffer.write(os.fsencode(repo_top(sys.argv[2]) or ""))' "$nb/skills/neckbeard" "$top") || return 0
+  [ -n "$top" ] || return 0
   gitdir=$(git -C "$1" rev-parse --absolute-git-dir) || return 0
   common=$(cd "$1" && cd "$(git rev-parse --git-common-dir)" && pwd -P) || return 0
   case $common in *$'\n'*) echo "unreadable objects path"; return 0 ;; esac   # a newline would add lines to the alternates file
@@ -511,22 +513,18 @@ source=$name
 [ -n "$remote" ] && source="[$name]($remote)"
 # where the plugin's folder (the dossier's target.path: a marketplace source is already followed) sits, by real path. `folder` is that
 # folder from the top of the repo, or from the marketplace's root with no git, for the position links. With TARGET and the plugin's folder
-# under different git tops (the nearest folder holding .git, a folder or a file) `linked` is no: a link would name the wrong repo or path.
+# under different git tops (repo_top) `linked` is no: a link would name the wrong repo or path.
 # `plugin_title` is the manifest's name, when plain, if the plugin's folder isn't TARGET's git top (or, with no git, the marketplace's root).
-python3 -I - "$target" "$dossier" >"$work/place" <<'PYEOF' || die "couldn't place the plugin's folder"
+python3 -I - "$target" "$dossier" "$nb/skills/neckbeard" >"$work/place" <<'PYEOF' || die "couldn't place the plugin's folder"
 import json, os, re, sys
 target = os.path.realpath(sys.argv[1])
 meta = json.load(open(sys.argv[2], encoding="utf-8"))["target"]
 plugin = os.path.realpath(meta["path"])
 root = (meta.get("marketplace") or {}).get("root")
 root = os.path.realpath(root) if root else None
-def git_top(d):
-    while not os.path.exists(os.path.join(d, ".git")):
-        if os.path.dirname(d) == d:
-            return None
-        d = os.path.dirname(d)
-    return d
-top, inner = git_top(target), git_top(plugin)
+sys.path.insert(0, sys.argv[3])
+from repo_top import repo_top
+top, inner = repo_top(target), repo_top(plugin)
 base = top or root
 linked, folder, title = top == inner, "", ""
 if linked and base and plugin.startswith(os.path.join(base, "")):
@@ -558,15 +556,15 @@ render_layers() {
 # owner's. The name, URL and version are the target author's text going into a command a stranger pastes, so each is used only when it is
 # plain ASCII of the expected shape: no quote, dollar or backtick can reach the shell line.
 yourown() {
-  python3 -I - "$1" "$2" "$target" "$remote" "$version" <<'PYEOF' || die "couldn't write the report's How it affects you block"
+  python3 -I - "$1" "$2" "$target" "$remote" "$version" "$nb/skills/neckbeard" <<'PYEOF' || die "couldn't write the report's How it affects you block"
 import json, os, re, sys
 dossier, out, target, url, version = sys.argv[1:6]
+sys.path.insert(0, sys.argv[6])
+from repo_top import repo_top
 target = os.path.realpath(target)
-# part of a repo: inside a checkout and not its top (.git is a file at the top of a worktree or submodule)
-top = target
-while not os.path.exists(os.path.join(top, ".git")) and os.path.dirname(top) != top:
-    top = os.path.dirname(top)
-part = top != target and os.path.exists(os.path.join(top, ".git"))
+# part of a repo: inside a checkout and not its top
+top = repo_top(target)
+part = top is not None and top != target
 name = None
 if part:
     meta = (json.load(open(dossier, encoding="utf-8")).get("target") or {}).get("plugin_json") or {}
