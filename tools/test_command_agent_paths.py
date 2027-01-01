@@ -405,7 +405,7 @@ chk("8.1 a file reached as a command is also an agent when it is in the default 
 t = dossier(plugin({}, {"commands": {"y\u0000z": {"content": "q"}, "w": {"content": "r"}}}))
 chk("8.2 a command name with a NUL does not stop the run", "_error" not in t and len(t.get("commands") or []) == 2, t.get("_error"))
 t = dossier(plugin({"commands/a.md": md()}, {"commands": "./commands/a.md\u0000"}))
-chk("8.3 a path with a NUL is named as not usable, and nothing is read", notes_of(t, "commands") and paths(t, "commands") == [], (notes_of(t, "commands"), paths(t, "commands")))
+chk("8.3 a path with a NUL is named as not usable (not as one that leaves the plugin), and nothing is read", any("not a usable path" in n for n in notes_of(t, "commands")) and paths(t, "commands") == [], (notes_of(t, "commands"), paths(t, "commands")))
 
 print(f"\n{len(failures)} failed" if failures else "\nall passed")
 sys.exit(1 if failures else 0)
