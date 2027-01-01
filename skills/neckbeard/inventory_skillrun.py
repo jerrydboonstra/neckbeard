@@ -23,6 +23,7 @@ from hidden_text import file_key
 from inventory_core import _Note, frontmatter_unclosed
 
 BOM = "\ufeff"
+ITEM = re.compile(r"\s*-(?:[ \t]+(.*))?$")   # a list item: "- x", "-<tab>x", or "-" alone
 KEY = re.compile(r"^[\"']?allowed-tools[\"']?[ \t]*:(.*)$")
 INDENTED_KEY = re.compile(r"^[ \t]+[\"']?allowed-tools[\"']?[ \t]*:")
 PLAIN_SCALAR = re.compile(r"^(?:[-+]?\d[\d_.]*|true|false|null|~|yes|no|on|off)$", re.I)
@@ -41,8 +42,9 @@ def _body_start(lines, text):
     return next((i + 1 for i in range(1, len(lines)) if lines[i].strip() == "---"), 0)
 
 
-BLOCK = re.compile(r"```!\s*\n?([\s\S]*?)\n?```")   # the two patterns Claude Code applies to a file's text (read from its 2.1.358 binary)
-INLINE = re.compile(r"(?:(?<=\s)|\A)!`([^`]+)`")
+WS = "\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff"   # JavaScript's \\s, which Python's is not (U+FEFF is white space there)
+BLOCK = re.compile(rf"```![{WS}]*\n?([\s\S]*?)\n?```")   # the two patterns Claude Code applies to a file's text (read from its 2.1.358 binary)
+INLINE = re.compile(rf"(?:(?<=[{WS}])|\A)!`([^`]+)`")
 
 
 def _plain(text):
@@ -60,20 +62,25 @@ def load_commands(text):
     start = _body_start(lines, text)
     offset = sum(len(ln) + 1 for ln in lines[:start])
     body = text[offset:]
-    found, masked, pos, last = [], [], 0, 0
+    found, closed, pos = [], [], 0
     while True:
         i = body.find("```!", pos)
         if i < 0:
             break
+        if body.find("```", i + 4) < 0:   # never closed: it runs to the end (the pattern is not tried: on a long run of white space it is quadratic)
+            found.append((offset + i, "block", body[i + 4:].strip()))
+            break
         m = BLOCK.match(body, i)
-        end = m.end() if m else len(body)
-        cmd = m.group(1) if m else body[i + 4:].strip()
-        found.append((offset + i, "block", cmd))
-        masked += [body[last:i], re.sub(r"[^\n]", " ", body[i:end])]
-        last = pos = end
-    masked.append(body[last:])
-    for m in INLINE.finditer("".join(masked)):
-        found.append((offset + m.start(), "inline", m.group(1)))
+        found.append((offset + i, "block", m.group(1)))
+        closed.append((i, m.end()))
+        pos = m.end()
+    spans = iter(closed)
+    span = next(spans, None)
+    for m in INLINE.finditer(body):   # an inline form that starts inside a closed block is part of it; one inside an unclosed block is listed too
+        while span and span[1] <= m.start():
+            span = next(spans, None)
+        if not (span and span[0] <= m.start() < span[1]):
+            found.append((offset + m.start(), "inline", m.group(1)))
     newlines = [i for i, ch in enumerate(text) if ch == "\n"]
     return [(bisect.bisect_left(newlines, at) + 1, form, cmd) for at, form, cmd in sorted(found) if cmd.strip()]
 
@@ -124,10 +131,11 @@ def allowed_tools(text):
         rest = re.sub(r"(?:^|\s)#.*$", "", m.group(1)).strip()   # a YAML comment after the value
         follow = []
         for ln in lines[i + 1:end]:
-            if ln.strip() and not ln[0].isspace() and not ln.lstrip().startswith("- "):
+            if not ln.strip() or ln.lstrip().startswith("#"):   # blank and comment-only lines, at any indent
+                continue
+            if not ln[0].isspace() and not ITEM.match(ln):
                 break
             follow.append(ln)
-        follow = [ln for ln in follow if ln.strip()]
         if rest in (">", ">-", "|", "|-"):
             rest, follow = " ".join(ln.strip() for ln in follow), []
         if rest:
@@ -147,9 +155,10 @@ def allowed_tools(text):
             items = []
             for ln in follow:
                 s = re.sub(r"(?:^|\s)#.*$", "", ln).strip()
-                if not s.startswith("- "):
+                im = ITEM.match(s)
+                if not im:
                     return "unreadable", "a mapping, not a list"
-                items.append(s[2:].strip())
+                items.append((im.group(1) or "").strip())
             vals = []
             for it in items:
                 if _split(it) is None:
