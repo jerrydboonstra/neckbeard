@@ -11,6 +11,7 @@
         "SessionStart": [
           {
             "command": "node -e \"require(require('path').join(process.env.CLAUDE_PLUGIN_ROOT,'hooks/greet-session.js'))\"",
+            "file": "hooks/hooks.json",
             "matcher": null
           }
         ]

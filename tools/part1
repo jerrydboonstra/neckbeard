@@ -560,10 +560,13 @@ def render(d, commit):
     hsec = hooks_sec(sec, hooks)
     events = []
     ev = hooks.get("events")
+    # which file a hook came from is said only when hooks come from more than one
+    files = {c.get("file") for v in (ev.values() if isinstance(ev, dict) else []) for c in as_list(v) if isinstance(c, dict)}
     for event, cmds in (ev.items() if isinstance(ev, dict) else []):
         for c in as_list(cmds):
             m = c.get("matcher") if isinstance(c, dict) else None
-            events.append(f"{safe(event)}{f' ({safe(m)})' if m else ''}: {script_of(c.get('command') if isinstance(c, dict) else None, root)}")
+            events.append(f"{safe(event)}{f' ({safe(m)})' if m else ''}: {script_of(c.get('command') if isinstance(c, dict) else None, root)}"
+                          + (f" (in {safe(c.get('file'), root)})" if len(files) > 1 and isinstance(c, dict) else ""))
     reach = hooks.get("hooks_reach_subagents")
     basis = hooks.get("hooks_reach_subagents_basis")
     reach_line = "reaches subagents: " + ("unknown" if reach is None else safe(json.dumps(reach)) + (f" ({safe(basis)})" if basis else ""))
