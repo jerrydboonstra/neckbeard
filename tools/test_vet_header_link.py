@@ -121,4 +121,133 @@ chk("OUT inside the target, a --repo that isn't plain: the badge is still writte
 chk("OUT inside the target, a --repo that isn't plain: the badge does not name origin's repo", "%2Fo%2Fplain%2F" in line, False)
 chk("OUT inside the target, a plain --repo with a trailing slash: the badge names it", "%2Fa%2Fb%2F" in badge_line(PLAIN, "https://github.com/a/b/"), True)
 
+# ---------------------------------------------------------------- the version and the folder name are checked before they are printed
+import json, shutil, tempfile
+
+HEADER = r"`\d{4}-\d\d-\d\d` · %s @ `%s` · made by neckbeard %s"
+EVIL = "[x](https://example.invalid/)"
+
+
+def header_of(r):
+    lines = r["text"].split("\n")
+    return lines[2] if len(lines) > 2 else ""
+
+
+def whole(label, r, shown="demo"):
+    """The header is the whole line, with SHOWN where the name and any version go."""
+    chk(f"{label}: the report is written", r["rc"], 0)
+    chk(f"{label}: the header", bool(re.fullmatch(HEADER % (re.escape(shown), r["sha"], re.escape(NBV)), header_of(r))), True)
+
+
+def versioned(version, facts=True, origin=None):
+    def put(target):
+        with open(os.path.join(target, ".claude-plugin", "plugin.json"), "w") as f:
+            json.dump({"name": "demo", "version": version}, f)
+    return run("header-version", commit=True, remote=origin, setup=put, **({"extra": ("--facts",), "fake_body": NO_CLAUDE} if facts else {}))
+
+
+for label, version in (("a Markdown link", EVIL), ("a line break", "1.0\n.0"), ("www.example.com", "www.example.com"),
+                       ("WWW. in capitals", "WWW.example.com"), ("a letter outside ASCII", "1.0\u00e9"), ("a space", "1.0 beta"),
+                       ("an underscore", "1.0_1"), ("null", None)):
+    r = versioned(version)
+    whole(f"--facts, a version with {label}", r)
+    r = versioned(version, facts=False)
+    whole(f"judged, a version with {label}", r)
+    prompts = [c["prompt"] for c in r["calls"] if "Write the prose to" in c["prompt"]]
+    chk(f"judged, a version with {label}: the prose prompt names no version", ["TARGET: demo. " in x for x in prompts], [True])
+for version in ("1.2.3-rc.1+b7", 1.5):
+    for facts in (True, False):
+        whole(f"a plain version {version}, facts={facts}", versioned(version, facts), f"demo {version}")
+whole("a version with a line break at its end is trimmed, as before", versioned("1.0.0\n"), "demo 1.0.0")
+
+# a repo name holding www. is turned into a link by GitHub in the title: the short name gets dashes, the header's own link keeps it
+r = report("https://github.com/o/www.x")
+chk("a repo named www.x: the title", r["title"], "# \U0001F50D www-x")
+chk("a repo named www.x: the header's link keeps the name", "[o/www.x](https://github.com/o/www.x)" in header_of(r), True)
+
+
+def folder(name, version="1.0.0", check=False, manifest="p", in_repo=False):
+    """--facts on a folder called NAME outside any checkout; with CHECK, then --check on the report."""
+    tmp = os.path.realpath(tempfile.mkdtemp())
+    try:
+        target = os.path.join(tmp, *(["repo"] if in_repo else []), name)
+        os.makedirs(os.path.join(target, ".claude-plugin"))
+        with open(os.path.join(target, ".claude-plugin", "plugin.json"), "w") as f:
+            json.dump({"name": manifest, "version": version}, f)
+        if in_repo:   # a plugin below the repo's top takes the title from its manifest's name
+            subprocess.run(["git", "init", "-q"], cwd=os.path.join(tmp, "repo"), check=True)
+        home, out = os.path.join(tmp, "home"), os.path.join(tmp, "out", "r.md")
+        os.makedirs(home)
+        env = dict(os.environ, HOME=home, CLAUDE_CONFIG_DIR=home, GIT_CEILING_DIRECTORIES=tmp)
+        r = subprocess.run([VET, target, out, "--facts"], env=env, capture_output=True, text=True)
+        lines = open(out, encoding="utf-8").read().split("\n") if os.path.exists(out) else ["", "", ""]
+        checked = subprocess.run([VET, "--check", out, target], env=env, capture_output=True, text=True) if check else None
+        return r.returncode, lines[0], lines[2], checked
+    finally:
+        shutil.rmtree(tmp)
+
+
+for name, shown in (("[a](b)", "-a--b-"), ("www.example.com", "www-example.com"), ("a b\u00e9", "a-b-"), ("my_plugin-1.0", "my_plugin-1.0")):
+    rc, title, header, _ = folder(name)
+    chk(f"a folder named {name!r}: the title", (rc, title), (0, f"# \U0001F50D {shown}"))
+    chk(f"a folder named {name!r}: the header", bool(re.fullmatch(r"`\d{4}-\d\d-\d\d` · %s 1\.0\.0 · made by neckbeard %s" % (re.escape(shown), re.escape(NBV)), header)), True)
+for version in (EVIL, "www.example.com"):
+    checked = folder("p", version, check=True)[3]
+    chk(f"--check, version {version!r}: exit 1, and it says the version isn't plain",
+        (checked.returncode, "isn't plain" in checked.stderr), (1, True))
+checked = folder("p", "1.2.3-rc.1+b7", check=True)[3]
+chk("--check, a plain version: current", (checked.returncode, "is current (1.2.3-rc.1+b7)" in checked.stdout), (0, True))
+checked = folder("p", None, check=True)[3]
+chk("--check, a null version: says there is no version", (checked.returncode, "no version" in checked.stderr), (1, True))
+
+# the whole value must match, not its start
+whole("--facts, a version that only starts plain", versioned("1.0](x"))
+# facts has no fit strip, so the judged report
+r = run("header-strip", commit=True, remote="https://github.com/o/www.x")
+chk("a repo named www.x: the fit strip", ("(www-x)" in r["text"], "(www.x)" in r["text"]), (True, False))
+r = run("header-prompt", commit=True, folder="[a](b)")
+chk("a folder named '[a](b)': the prose prompt", ["TARGET: -a--b- 1.0.0. " in c["prompt"] for c in r["calls"] if "Write the prose to" in c["prompt"]], [True])
+rc, title, header, _ = folder("sub", manifest="www.x", in_repo=True)
+chk("a manifest name of www.x in the title", (rc, title), (0, "# \U0001F50D www-x"))
+for name, shown in (("WWW.Example", "WWW-Example"), ("a.www.b", "a.www-b")):
+    rc, title, _, _ = folder(name)
+    chk(f"a folder named {name!r}: the title", (rc, title), (0, f"# \U0001F50D {shown}"))
+
+
+def two_files(first):
+    def put(target):
+        with open(os.path.join(target, ".claude-plugin", "plugin.json"), "w") as f:
+            json.dump({"name": "demo", "version": first}, f)
+        with open(os.path.join(target, "package.json"), "w") as f:
+            json.dump({"version": "1.2.3"}, f)
+    return run("header-files", commit=True, setup=put, extra=("--facts",), fake_body=NO_CLAUDE)
+
+
+whole("a null version falls to package.json", two_files(None), "demo 1.2.3")
+
+def check_two(first, reported):
+    """--check on a target whose plugin.json says FIRST and package.json 1.2.3, against a report that names REPORTED. It needs no
+    inventory, which cannot write a lone surrogate into its dossier."""
+    tmp = os.path.realpath(tempfile.mkdtemp())
+    try:
+        os.makedirs(os.path.join(tmp, "demo", ".claude-plugin"))
+        with open(os.path.join(tmp, "demo", ".claude-plugin", "plugin.json"), "w") as f:
+            json.dump({"name": "demo", "version": first}, f)
+        with open(os.path.join(tmp, "demo", "package.json"), "w") as f:
+            json.dump({"version": "1.2.3"}, f)
+        with open(os.path.join(tmp, "r.md"), "w", encoding="utf-8") as f:
+            f.write(f"`2026-01-01` \u00b7 demo {reported} \u00b7 made by neckbeard {NBV}\n" if reported else "no header line\n")
+        return subprocess.run([VET, "--check", os.path.join(tmp, "r.md"), os.path.join(tmp, "demo")], capture_output=True, text=True)
+    finally:
+        shutil.rmtree(tmp)
+
+
+c = check_two("\ud800", "1.2.3")
+chk("a version that can't be printed does not fall to package.json", (c.returncode, "isn't plain" in c.stderr), (1, True))
+c = check_two("1.0 beta", "")
+chk("--check, a report with no header line: the version is checked first", (c.returncode, "isn't plain" in c.stderr), (1, True))
+checked = folder("p", "1.0\nINJECTED", check=True)[3]
+chk("--check, a version with a line break: its text is in neither stream",
+    (checked.returncode, "isn't plain" in checked.stderr, "INJECTED" in checked.stdout + checked.stderr), (1, True, False))
+
 sys.exit(vet_harness.summary("test_vet_header_link"))

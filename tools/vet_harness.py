@@ -161,13 +161,13 @@ def reader_files():
     return sorted(os.path.relpath(os.path.join(d, f), root) for d, _, fs in os.walk(root) for f in fs)
 
 
-def run(case, login="env", report="good", extra=(), remote=None, units="units-install", finds="none", confirm="no", commit=False, vet=None, fake_body=None, rules_above=False, setup=None, version=None, caller=None, uname=None, fake_env=None, outname="report.md", shell=None, plant=None):
+def run(case, login="env", report="good", extra=(), remote=None, units="units-install", finds="none", confirm="no", commit=False, vet=None, fake_body=None, rules_above=False, setup=None, version=None, caller=None, uname=None, fake_env=None, outname="report.md", shell=None, plant=None, folder="demo"):
     tmp = tempfile.mkdtemp()
     try:
         bindir = os.path.join(tmp, "bin"); os.mkdir(bindir)
         fake = os.path.join(bindir, "claude")
         open(fake, "w").write(fake_body or FAKE_CLAUDE); os.chmod(fake, 0o755)
-        target = os.path.join(tmp, "demo")
+        target = os.path.join(tmp, folder)
         os.makedirs(os.path.join(target, ".claude-plugin"))
         os.makedirs(os.path.join(target, "skills", "demo"))
         json.dump({"name": "demo", "version": "1.0.0"}, open(os.path.join(target, ".claude-plugin", "plugin.json"), "w"))
