@@ -83,7 +83,7 @@ refused = [inventory_core.read_text(sys.argv[1]) for _ in range(2000)]
 print(json.dumps([set(refused) == {None}, inventory_core.read_text(sys.argv[2])]))""", fifo, reg)
 chk("2. a refused open closes what it opened", leak == [True, '{"a": 1}\n'], leak)
 live = child("""import mcp_live
-print(json.dumps(mcp_live._read_json(sys.argv[1])))""", fifo)
+print(json.dumps(mcp_live.read_json(sys.argv[1])))""", fifo)
 chk("2. the live-server reader refuses a pipe too", live is None, live)
 
 # ------------------------------------------------------------ a whole target
