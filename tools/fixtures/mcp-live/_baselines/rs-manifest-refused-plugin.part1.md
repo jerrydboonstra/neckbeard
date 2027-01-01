@@ -17,6 +17,12 @@
 
 </details>
 
+<details><summary>🟡 <b>Other parts</b> · 1 part named, not read</summary>
+
+- an unreadable plugin.json: .claude-plugin/plugin.json can't be read, so it could declare any part
+
+</details>
+
 <details><summary>🟢 <b>Subagents and commands</b> · no agents · 0 commands</summary>
 
 - Agents: none

@@ -25,6 +25,23 @@
       "name": "manifest-refused-plugin",
       "version": "1.0.0"
     },
+    "plugin_parts": {
+      "listed": false,
+      "parts": [
+        {
+          "kind": "unreadable",
+          "label": "an unreadable plugin.json",
+          "loaded": true,
+          "rows": [
+            "cost",
+            "reach",
+            "leaves",
+            "live"
+          ],
+          "where": ".claude-plugin/plugin.json"
+        }
+      ]
+    },
     "read_status": {
       "agents": {
         "notes": [],
@@ -55,6 +72,12 @@
       "plugin_json": {
         "notes": [
           ".claude-plugin/plugin.json resolves outside the target tree; not read, so this was inventoried as a plain pack"
+        ],
+        "state": "partial"
+      },
+      "plugin_parts": {
+        "notes": [
+          ".claude-plugin/plugin.json: an unreadable plugin.json, not read"
         ],
         "state": "partial"
       },

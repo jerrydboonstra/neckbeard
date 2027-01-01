@@ -16,6 +16,23 @@
     "path": "<ROOT>",
     "persistence_candidates": [],
     "persistence_detail": [],
+    "plugin_parts": {
+      "listed": false,
+      "parts": [
+        {
+          "kind": "unreadable",
+          "label": "an unreadable plugin.json",
+          "loaded": true,
+          "rows": [
+            "cost",
+            "reach",
+            "leaves",
+            "live"
+          ],
+          "where": ".claude-plugin/plugin.json"
+        }
+      ]
+    },
     "read_status": {
       "agents": {
         "notes": [],
@@ -46,6 +63,12 @@
           ".claude-plugin/plugin.json: not a readable file (a dangling symlink, or a folder); not read, so this was inventoried as a plain pack"
         ],
         "state": "failed"
+      },
+      "plugin_parts": {
+        "notes": [
+          ".claude-plugin/plugin.json: an unreadable plugin.json, not read"
+        ],
+        "state": "partial"
       },
       "rule_files": {
         "notes": [],

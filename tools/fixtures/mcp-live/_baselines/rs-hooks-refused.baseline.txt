@@ -29,6 +29,23 @@
       "name": "hooks-refused",
       "version": "1.0.0"
     },
+    "plugin_parts": {
+      "listed": false,
+      "parts": [
+        {
+          "kind": "declaration",
+          "label": "hooks declaration",
+          "loaded": true,
+          "rows": [
+            "cost",
+            "reach",
+            "leaves",
+            "live"
+          ],
+          "where": "plugin.json's hooks or a hooks file"
+        }
+      ]
+    },
     "read_status": {
       "agents": {
         "notes": [],
@@ -59,6 +76,12 @@
       "plugin_json": {
         "notes": [],
         "state": "read"
+      },
+      "plugin_parts": {
+        "notes": [
+          "plugin.json's hooks or a hooks file: hooks declaration, not read"
+        ],
+        "state": "partial"
       },
       "rule_files": {
         "notes": [],

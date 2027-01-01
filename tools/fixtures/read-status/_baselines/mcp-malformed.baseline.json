@@ -21,5 +21,22 @@
  "requested_target": "<ROOT>",
  "resolved_via": "local-path",
  "rule_files": [],
- "skills": []
+ "skills": [],
+ "plugin_parts": {
+  "listed": false,
+  "parts": [
+   {
+    "kind": "declaration",
+    "label": "MCP server declaration",
+    "where": ".mcp.json",
+    "rows": [
+     "cost",
+     "reach",
+     "leaves",
+     "live"
+    ],
+    "loaded": true
+   }
+  ]
+ }
 }

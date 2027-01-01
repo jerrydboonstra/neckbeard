@@ -93,6 +93,12 @@ check("4. hooks that cannot be traced: hooks partial, injected_content_note text
       *got(fixture("hooks-untraced"), "hooks", "partial", "have unknown behaviour, which is not the same as none"))
 
 # ---------------------------------------------------------------- Done when 5
+def sections_for(target):
+    """The nine sections, and plugin_parts when the dossier names a part that is not read."""
+    parts = (target.get("plugin_parts") or {}).get("parts") or []
+    return set(SECTIONS) | ({"plugin_parts"} if any(p["loaded"] for p in parts) else set())
+
+
 bad = []
 for base in sorted((FX / "_baselines").glob("*.baseline.json")):
     name = base.name[: -len(".baseline.json")]
@@ -103,7 +109,9 @@ for base in sorted((FX / "_baselines").glob("*.baseline.json")):
         continue
     target = d["target"]
     rs = target.pop("read_status", None)
-    if not isinstance(rs, dict) or set(rs) != set(SECTIONS):
+    if (target.get("plugin_parts") or {}).get("parts") == []:   # newer than the baselines; a fixture that names a part still differs
+        del target["plugin_parts"]
+    if not isinstance(rs, dict) or set(rs) != sections_for(target):
         bad.append(f"{name}: read_status sections {sorted(rs) if isinstance(rs, dict) else rs!r}")
     if "_read_notes" in target:
         bad.append(f"{name}: _read_notes left in the dossier")
@@ -115,7 +123,7 @@ for base in sorted((FX / "_baselines").glob("*.baseline.json")):
         bad.append(f"{name}: a key other than read_status differs from the baseline")
 for crash in ("hooks-nonstring-command", "plugin-json-list"):
     rs = status(fixture(crash))
-    if set(rs) != set(SECTIONS):
+    if set(rs) - {"plugin_parts"} != set(SECTIONS):
         bad.append(f"{crash}: read_status sections {sorted(rs)}")
 check("5. every fixture with a baseline: nine sections, no _read_notes, every other key unchanged", not bad, "; ".join(bad[:4]))
 

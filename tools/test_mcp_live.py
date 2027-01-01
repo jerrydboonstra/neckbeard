@@ -112,6 +112,8 @@ def fixtures():
 def normal(obj, folder, fx):
     """The dossier as text, its real paths as <ROOT> and <FX>, every read_status.*.causes removed."""
     t = (obj.get("target") or {})
+    if (t.get("plugin_parts") or {}).get("parts") == []:   # newer than the baselines; a fixture that names a part still differs
+        del t["plugin_parts"]
     for s in (t.get("read_status") or {}).values():
         if isinstance(s, dict):
             s.pop("causes", None)

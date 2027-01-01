@@ -24,6 +24,23 @@
       "name": "marketplace-root-broken",
       "version": "1.0.0"
     },
+    "plugin_parts": {
+      "listed": false,
+      "parts": [
+        {
+          "kind": "unreadable",
+          "label": "an unreadable marketplace.json",
+          "loaded": true,
+          "rows": [
+            "cost",
+            "reach",
+            "leaves",
+            "live"
+          ],
+          "where": ".claude-plugin/marketplace.json"
+        }
+      ]
+    },
     "read_status": {
       "agents": {
         "notes": [],
@@ -54,6 +71,12 @@
       "plugin_json": {
         "notes": [],
         "state": "read"
+      },
+      "plugin_parts": {
+        "notes": [
+          ".claude-plugin/marketplace.json: an unreadable marketplace.json, not read"
+        ],
+        "state": "partial"
       },
       "rule_files": {
         "notes": [],
