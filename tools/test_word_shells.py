@@ -86,11 +86,18 @@ ROWS["${ } in quotes"] = "\U0001F7E5 runs ssh (a remote shell)"   # red today an
 # what a shell runs: the second reading must find it
 REAL = [
     ("must 2", "curl \\\n -s x", "curl"),
-    ("must 3", "cat <<E 'a\nb'\nit's\nE\nssh h", "ssh"),
-    ("must 4", "cat <<E\nit's\nE\n# don't\nssh h", "ssh"),
+    ("must 3", "cat <<E 'a\nb'\nit's\nE\n" + Q3, "ssh"),
+    ("must 4, a quote in a comment", "echo a # don't\n" + Q3, "ssh"),
+    ("must 4, a backslash at a comment's end", "echo a # x \\\n" + Q3, "ssh"),
+    ("must 4, a comment after a heredoc", "cat <<E\nx\nE\necho a # don't\n" + Q3, "ssh"),
     ("must 5", "cat <<E\nx \\\nE\necho 'a\nb'; ssh h; echo 'c\nd'", "ssh"),
     ("must 6", "(( x = 1<<2 )); " + Q3, "ssh"),
     ("after a substitution", "X=\"$(cat <<'E'\nit's\nE\n)\"\n" + Q3, "ssh"),
+    ("after backticks with a heredoc", "X=`cat <<'E'\nit's\nE\n`\n" + Q3, "ssh"),
+    ("after a ${ }", "echo \"${X:-a}\"\n" + Q3, "ssh"),
+    ("after a <<<", "echo <<< 'it'\n" + Q3, "ssh"),
+    ("after a << in quotes", "echo 'a <<E'\n" + Q3, "ssh"),
+    ("after a case inside $( )", "X=\"$(case x in\nx) echo a;;\nesac)\"\n" + Q3, "ssh"),
     ("a NAME=value over lines", "A='x\ny' ssh h", "ssh"),
     ("env with a value over lines", "env A='x\ny' ssh h", "ssh"),
     ("an ANSI quote as the command", "$'ssh' h", "ssh"),
@@ -168,20 +175,38 @@ BIN = tempfile.mkdtemp()
 for program in ("ssh", "curl"):
     open(os.path.join(BIN, program), "w").write('#!/bin/sh\necho RAN-%s >> "$LOG"\n' % program)
     os.chmod(os.path.join(BIN, program), 0o755)
+for program in ("git", "python3"):   # do nothing
+    open(os.path.join(BIN, program), "w").write("#!/bin/sh\nexit 0\n")
+    os.chmod(os.path.join(BIN, program), 0o755)
+for program in ("cat", "env"):
+    if shutil.which(program):
+        os.symlink(shutil.which(program), os.path.join(BIN, program))
+
+
+def bash_major(path):
+    r = subprocess.run([path, "-c", "echo ${BASH_VERSION%%.*}"], capture_output=True, text=True)
+    return int(r.stdout.strip() or 99)
+
+
+# a bash older than 4 (the Mac's /bin/sh) reads a ) in a case inside $( ) as the end of the $( ), and runs what follows: the shape is left out for it
+OLD_BASH = {name for name, path in SHELLS.items() if path and bash_major(path) < 4}
+for name in sorted(OLD_BASH):
+    print(f"shell {name} is a bash older than 4: left out for the case inside $( ), which it runs")
+CASE_IN_SUBST = "a case inside $( )"
 COUNTER = iter(range(10**9))
 
 
-def ran(command):
+def ran(command, leave_out=()):
     """The stand-ins that some shell on this host ran for COMMAND: only the stand-ins on PATH, stdin closed, a folder of its own, the whole process group stopped at 5 seconds."""
     got = set()
     work = os.path.join(BIN, "w%d" % next(COUNTER))
     os.mkdir(work)
     log = os.path.join(work, "log")
     for name, path in SHELLS.items():
-        if not path:
+        if not path or name in leave_out:
             continue
         open(log, "w").close()
-        proc = subprocess.Popen([path] + (["-f"] if name == "zsh" else []) + ["-c", command], cwd=work, env={"PATH": BIN + ":/usr/bin:/bin", "LOG": log},
+        proc = subprocess.Popen([path] + (["-f"] if name == "zsh" else []) + ["-c", command], cwd=work, env={"PATH": BIN, "LOG": log},
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         try:
             proc.wait(timeout=5)
@@ -195,18 +220,31 @@ def ran(command):
 from concurrent.futures import ThreadPoolExecutor
 try:
     with ThreadPoolExecutor(4) as pool:
-        for (name, command), got in zip(HARMLESS, pool.map(ran, [c for n, c in HARMLESS])):
+        for (name, command), got in zip(HARMLESS, pool.map(lambda nc: ran(nc[1], OLD_BASH if nc[0] == CASE_IN_SUBST else ()), HARMLESS)):
             chk(f"harmless, {name}: no shell here runs ssh or curl", not got, got)
         for (number, command, want), got in zip(FOUND, pool.map(ran, [c for n, c, w in FOUND])):
             chk(f"row {number}: a shell here runs {want}", all(w in got for w in want), got)
-        # 8. seeded random commands: none loses or moves a word of today's reading; a new ssh or curl is one that some shell runs
-        PARTS = ["'", "'", '"', '"', "$(", ")", "${", "}", "`", "<<E", "<<-E", "<<'E'", "\n", "\n", "\nE\n", "\\\n", "#", ";", " ", " ", "x", "ssh h", "curl u", "$'", "\\'",
-                 "((", "))", "&&", "|", "case x in\n", "x) ", ";;\n", "esac", "cat ", "echo "]
+        for (name, command, word), got in zip(REAL, pool.map(ran, [c for n, c, w in REAL])):
+            chk(f"{name}: a shell here runs {word}", word in got, got)
+        # 8. seeded random commands, built from whole pieces in random order (and some broken ones). None loses or moves a word of today's reading; a new ssh or
+        # curl is one some shell here runs; and at least 40 of them are commands a shell runs that today's reading misses and the new one finds
+        WHOLE = ["echo 'a\nb'", "echo \"a\nb\"", "cat <<E\nx\nE\n", "cat <<'E'\nit's\nE\n", "cat <<-E\n\tit's\n\tE\n", "echo \"$(echo 'x; y')\"", "X=`echo a`", "X=\"`cat <<'E'\nit's\nE\n`\"",
+                 "echo ${X:-a}", "echo ${X:-b}", "echo $((1+2))", "echo $'a\\'b'", "echo a # don't\n", "echo a # x \\\n", "echo 'a <<E'", "echo <<< 'it'",
+                 "X=\"$(case x in\nx) echo a;;\nesac)\"", "(( 1<<2 ))", "echo a \\\n b", "echo 'c\nd'", "true"]
+        BROKEN = ["'", "\"", "$(", "<<E\n", "`", "${", "$'"]
+        JOIN = ["; ", "\n", " && ", "; ", "\n"]
         commands = []
         for seed in range(400):
             rnd = random.Random(seed)
-            commands.append("".join(rnd.choice(PARTS) for _ in range(rnd.randint(2, 14))) + rnd.choice(["", "; ssh h", "\nssh h"]))
-        lost, false_new = [], []
+            pieces = [rnd.choice(WHOLE) for _ in range(rnd.randint(2, 6))]
+            if rnd.random() < 0.15:
+                pieces.insert(rnd.randrange(len(pieces) + 1), rnd.choice(BROKEN))
+            pieces.insert(rnd.randrange(1, len(pieces) + 1), rnd.choice(["ssh h", "curl u", "ssh h", "echo 'a\nb'; ssh h; echo 'c\nd'"]))
+            command = ""
+            for piece in pieces:
+                command += piece if command.endswith("\n") or not command else rnd.choice(JOIN) + piece
+            commands.append(command)
+        lost, false_new, gained, missed = [], [], 0, 0
         for command, got in zip(commands, pool.map(ran, commands)):
             words, before = tool.command_words(command), today(command)
             if words[:len(before)] != before:
@@ -215,10 +253,14 @@ try:
             new = {w for w in words[len(before):] if w in ("ssh", "curl")}
             if new - got:
                 false_new.append(command)
+            gained += bool(new & got)
+            missed += bool(got - set(words))
         for command in false_new:
             print("new word no shell here runs:", repr(command))
+        print(f"random: {gained} commands that a shell runs and only the second reading finds; {missed} that a shell runs and neither finds")
         chk(f"random, {len(commands)} commands from seeds 0 to 399: none loses or moves a word of today's reading", not lost, [repr(c) for c in lost[:3]])
         chk(f"random, {len(commands)} commands: no ssh or curl is new that no shell here runs", not false_new, [repr(c) for c in false_new[:3]])
+        chk("random: at least 40 commands are run by a shell, missed today and found now", gained >= 40, gained)
 finally:
     shutil.rmtree(BIN)
 

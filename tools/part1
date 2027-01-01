@@ -213,6 +213,296 @@ def _comments(text):
     return found
 
 
+class _Unreadable(Exception):
+    """The second reading cannot follow this text."""
+
+
+MAX_NEST = 40   # $( ), backticks and ${ } inside each other: deeper is not followed
+
+
+def _ansi_end(t, i):
+    """Index after the $'...' whose text starts at I: a backslash escapes the next character."""
+    while i < len(t):
+        if t[i] == "\\":
+            i += 2
+        elif t[i] == "'":
+            return i + 1
+        else:
+            i += 1
+    raise _Unreadable
+
+
+def _dq_end(t, i, depth):
+    """Index after the double quote whose text starts at I; $( ), backticks and ${ } inside it are followed to their own close."""
+    n = len(t)
+    while i < n:
+        c, two = t[i], t[i:i + 2]
+        if c == "\\":
+            i += 2
+        elif c == '"':
+            return i + 1
+        elif t[i:i + 3] == "$((":
+            i = _arith_end(t, i + 3)
+        elif two == "$(":
+            i = _scan(t, i + 2, ")", depth + 1)[1]
+        elif c == "`":
+            i = _scan(t, i + 1, "`", depth + 1)[1]
+        elif two == "${":
+            i = _brace_end(t, i + 2, True, depth)
+        else:
+            i += 1
+    raise _Unreadable
+
+
+def _arith_end(t, i):
+    """Index after the )) that closes the (( or $(( whose text starts at I."""
+    n, level = len(t), 2
+    while i < n:
+        c = t[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == "'":
+            i = t.find("'", i + 1)
+            if i < 0:
+                raise _Unreadable
+        elif c == "(":
+            level += 1
+        elif c == ")":
+            level -= 1
+            if not level:
+                return i + 1
+        i += 1
+    raise _Unreadable
+
+
+def _brace_end(t, i, quoted, depth):
+    """Index after the } that closes the ${ whose text starts at I. Shells read a ' inside a quoted ${ } in different ways: not followed."""
+    n, level = len(t), 1
+    while i < n:
+        c, two = t[i], t[i:i + 2]
+        if c == "\\":
+            i += 2
+            continue
+        if c == "'":
+            if quoted:
+                raise _Unreadable
+            i = t.find("'", i + 1)
+            if i < 0:
+                raise _Unreadable
+        elif c == '"':
+            i = _dq_end(t, i + 1, depth + 1) - 1
+        elif two == "$(":
+            i = _scan(t, i + 2, ")", depth + 1)[1] - 1
+        elif c == "`":
+            i = _scan(t, i + 1, "`", depth + 1)[1] - 1
+        elif two == "${":
+            level += 1
+            i += 1
+        elif c == "}":
+            level -= 1
+            if not level:
+                return i + 1
+        i += 1
+    raise _Unreadable
+
+
+def _heredoc_word(t, i):
+    """(word, tabs stripped, quoted, index after it) of the heredoc whose << ends at I."""
+    n, tabs, quoted, word = len(t), False, False, []
+    if t[i:i + 1] == "-":
+        tabs, i = True, i + 1
+    while i < n and t[i] in " \t":
+        i += 1
+    while i < n and t[i] not in " \t\n;|&<>()":
+        c = t[i]
+        if c in "'\"":
+            j = t.find(c, i + 1)
+            if j < 0:
+                raise _Unreadable
+            word.append(t[i + 1:j])
+            i, quoted = j + 1, True
+        elif c == "\\":
+            word.append(t[i + 1:i + 2])
+            i, quoted = i + 2, True
+        else:
+            word.append(c)
+            i += 1
+    if not word:
+        raise _Unreadable
+    return "".join(word), tabs, quoted, i
+
+
+def _bodies(t, i, pending):
+    """Index after the bodies of the heredocs PENDING, read in order from I (the start of the line after the one that held them)."""
+    n = len(t)
+    for word, tabs, quoted in pending:
+        while True:
+            if i >= n:
+                raise _Unreadable
+            j = t.find("\n", i)
+            j = n if j < 0 else j
+            line = t[i:j]
+            while not quoted and j < n and (len(line) - len(line.rstrip("\\"))) % 2:   # a backslash at the end joins the next line, in a body with an unquoted word
+                k = t.find("\n", j + 1)
+                k = n if k < 0 else k
+                line, j = line[:-1] + t[j + 1:k], k
+            i = j + 1
+            if (line.lstrip("\t") if tabs else line) == word:
+                break
+    return i
+
+
+def _ansi_plain(text):
+    """The text of a $'...' quote as a single-quoted word, so that words() reads what the shell would."""
+    out, i = [], 0
+    while i < len(text):
+        c = text[i]
+        if c == "\\" and i + 1 < len(text):
+            e = text[i + 1]
+            out.append({"n": "\n", "t": "\t"}.get(e, e))
+            i += 2
+        else:
+            out.append(c)
+            i += 1
+    return "'" + "".join(out).replace("'", "'\"'\"'") + "'"
+
+
+def _scan(t, i, closer, depth):
+    """([command texts], index after CLOSER) for the shell text from I. CLOSER is "" at the top, ")" within $( ) and "`" within backticks. The commands are cut
+    as a shell cuts them: a newline in quotes is part of the word, a backslash before a newline joins the lines, a heredoc's body is skipped from the first newline
+    outside quotes, and $( ), backticks, ${ }, (( )) and $'...' are followed to their own close (what stands in them is not returned as a command)."""
+    if depth > MAX_NEST:
+        raise _Unreadable
+    n, pieces, cur, pending = len(t), [], [], []
+    start = atcmd = True   # start: a word may begin here (a # is a comment); atcmd: the next word is a command's first
+    word, plain, cases, parens = [], True, 0, 0
+
+    def end_word():
+        nonlocal word, plain, atcmd, cases
+        if word or not plain:
+            w = "".join(word) if plain else ""
+            if atcmd and w == "case":
+                cases += 1
+            elif atcmd and w == "esac":
+                cases = max(0, cases - 1)
+            atcmd = False
+        word, plain = [], True
+
+    def cut():
+        nonlocal atcmd
+        end_word()
+        text = "".join(cur).strip()
+        if text:
+            pieces.append(text)
+        cur.clear()
+        atcmd = True
+
+    while i < n:
+        c, two = t[i], t[i:i + 2]
+        if c == "\\":
+            if two == "\\\n":
+                i += 2
+                continue
+            cur.append(t[i:i + 2])
+            word.append(t[i + 1:i + 2])
+            i, start = i + 2, False
+        elif c == "'":
+            j = t.find("'", i + 1)
+            if j < 0:
+                raise _Unreadable
+            cur.append(t[i:j + 1])
+            i, start, plain = j + 1, False, False
+        elif two == "$'":
+            j = _ansi_end(t, i + 2)
+            cur.append(_ansi_plain(t[i + 2:j - 1]))
+            i, start, plain = j, False, False
+        elif c == '"':
+            j = _dq_end(t, i + 1, depth)
+            cur.append(t[i:j])
+            i, start, plain = j, False, False
+        elif t[i:i + 3] == "$((":
+            j = _arith_end(t, i + 3)
+            cur.append(t[i:j])
+            i, start, plain = j, False, False
+        elif two == "$(":
+            j = _scan(t, i + 2, ")", depth + 1)[1]
+            cur.append(t[i:j])
+            i, start, plain = j, False, False
+        elif two == "${":
+            j = _brace_end(t, i + 2, False, depth)
+            cur.append(t[i:j])
+            i, start, plain = j, False, False
+        elif c == "`":
+            if closer == "`":
+                cut()
+                if pending:
+                    raise _Unreadable
+                return pieces, i + 1
+            j = _scan(t, i + 1, "`", depth + 1)[1]
+            cur.append(t[i:j])
+            i, start, plain = j, False, False
+        elif c == "#" and start:
+            j = t.find("\n", i)
+            i = n if j < 0 else j
+        elif c in " \t":
+            end_word()
+            cur.append(c)
+            i, start = i + 1, True
+        elif c == "\n":
+            cut()
+            i, start = i + 1, True
+            if pending:
+                i = _bodies(t, i, pending)
+                pending = []
+        elif t[i:i + 3] == "<<<":
+            cur.append("<<<")
+            i, start = i + 3, False
+        elif two == "<<":
+            w, tabs, quoted, j = _heredoc_word(t, i + 2)
+            pending.append((w, tabs, quoted))
+            cur.append(t[i:j])
+            i, start, plain = j, False, False
+        elif two == "((" and atcmd and not "".join(cur).strip():
+            j = _arith_end(t, i + 2)
+            cur.append(t[i:j])
+            i, start, plain = j, False, False
+        elif c == ";" or (c == "|" and t[i - 1:i] != ">") or (c == "&" and t[i - 1:i] not in ("<", ">") and t[i + 1:i + 2] != ">"):
+            cut()
+            i, start = i + 1, True
+        elif c == "(":
+            cut()
+            parens += 1
+            i, start = i + 1, True
+        elif c == ")":
+            cut()
+            i, start = i + 1, True
+            if parens:
+                parens -= 1
+            elif closer == ")" and not cases:
+                if pending:
+                    raise _Unreadable
+                return pieces, i
+        else:
+            cur.append(c)
+            word.append(c)
+            i, start = i + 1, False
+    if closer or pending:
+        raise _Unreadable
+    cut()
+    return pieces, i
+
+
+def shell_pieces(command):
+    """The commands of a shell text as one pass reads them (see _scan), or None when the pass cannot follow the text (a quote, heredoc, $( ), backtick
+    or ${ } that never closes, a ' in a quoted ${ }, nesting deeper than MAX_NEST): then it adds nothing. Not a parser: what it returns is read again
+    by words()."""
+    try:
+        return _scan(command, 0, "", 0)[0] if isinstance(command, str) else None
+    except (_Unreadable, RecursionError):
+        return None
+
+
 def uncommented(command):
     """command without its comments. A # is one only when the whole command and its own line read alone both say so: a quote or ${ left open
     over lines is seen by the first, and a heredoc's text that would open one is not trusted over the second. Where they differ, the text is kept, and
