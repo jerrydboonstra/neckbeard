@@ -72,8 +72,8 @@
 # moved or deleted, and one named like a file vet writes (OUT, <stem>.units.json, <stem>.verdict.json) is refused.
 #
 # vet --check REPORT TARGET: the staleness check for a plugin's CI. Needs only python3, no claude and no login.
-# Exit 0 when REPORT's header names the version in TARGET's plugin.json, 1 when it names another version or
-# has no header to read.
+# Exit 0 when REPORT's header names the version in TARGET's plugin.json, 1 when it names another version, has no
+# header to read, or TARGET's version is missing or isn't plain.
 # Targets bash 3.2, the /bin/bash on a Mac (what `#!/usr/bin/env bash` finds when Homebrew is not on PATH): no bash-4 features,
 # and an array that may be empty is expanded as ${a[@]+"${a[@]}"}, because under set -u bash before 4.4 calls an empty one unbound.
 set -u
@@ -151,10 +151,19 @@ print(m)' "$credtokens" "${reader:-/nonexistent}/.credentials.json")
   fi
   echo "vet: $m" >&2; exit 1
 }
-plugin_version() { python3 -I -c 'import json,sys
+# plugin_version DIR: "=<version>" when the version DIR declares is plain, "!" when it isn't, nothing when it declares none. The first of the
+# three files with a version that isn't null decides. It is checked as a value, never printed unchecked: GitHub reads Markdown and www. words.
+plugin_version() { python3 -I -c 'import json,re,sys
 for f in (".claude-plugin/plugin.json", "plugin.json", "package.json"):
-    try: print(json.load(open(sys.argv[1] + "/" + f))["version"]); break
-    except Exception: pass' "$1"; }
+    try: v = json.load(open(sys.argv[1] + "/" + f))["version"]
+    except Exception: continue
+    if v is None: continue
+    s = str(v).rstrip("\n")
+    if s: print("=" + s if re.fullmatch(r"[A-Za-z0-9.+-]+", s, re.ASCII) and "www." not in s.lower() else "!")
+    break' "$1"; }
+# plain_name NAME: NAME with each character that isn't an ASCII letter, digit, dot, dash or underscore, and the dot after "www", as a dash
+plain_name() { python3 -I -c 'import re,sys
+print(re.sub(r"(www)\.", r"\1-", re.sub(r"[^A-Za-z0-9._-]", "-", sys.argv[1]), flags=re.I | re.ASCII), end="")' "$1"; }
 
 # part1_section DOSSIER COMMIT OUTFILE: tools/part1's "## What it adds" section, written to OUTFILE
 part1_section() {
@@ -172,6 +181,8 @@ if [ "${1:-}" = --check ]; then
   [ -d "$target" ] || die "$target is not a folder"
   want=$(plugin_version "$target")
   [ -n "$want" ] || die "no version in $target's plugin.json"
+  # the version itself is not shown: this goes to a CI log
+  case $want in =*) want=${want#=} ;; *) die "$target's version isn't plain, so it can't be checked" ;; esac
   # the header line tools/vet writes: `DATE` · <name or [name](url)> VERSION[ @ `commit`] · made by neckbeard X, where commit is a sha, "<sha> + uncommitted changes" or a release tag
   # (reports made before 2.0.0 put it as `DATE` · neckbeard X · <name or [name](url)> VERSION[ @ `commit`]; both are read)
   got=$(python3 -I -c 'import re,sys
@@ -468,6 +479,7 @@ target_changes() {
   ${own[@]+"${own[@]}"} git --git-dir="$shadow" --work-tree="$top" status --porcelain --untracked-files=no --ignore-submodules=all
 }
 version=$(plugin_version "$target")
+case $version in =*) version=${version#=} ;; *) version= ;; esac
 commit=$(git -C "$target" rev-parse --short HEAD 2>/dev/null || true)
 # the files read are the working tree's: say so when a tracked file differs from HEAD, and name the tag under --release-tag
 if [ -n "$releasetag" ]; then commit=$releasetag
@@ -493,7 +505,7 @@ remote=$(plain_repo "${remote%$'\n'}")
 [ -n "$repo" ] && remote=$(plain_repo "$repo")
 nbversion=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$nb/.claude-plugin/plugin.json")
 name=$(basename "$target")
-[ -n "$remote" ] && name=${remote#https://github.com/}
+if [ -n "$remote" ]; then name=${remote#https://github.com/}; else name=$(plain_name "$name"); fi
 source=$name
 [ -n "$remote" ] && source="[$name]($remote)"
 # where the plugin's folder (the dossier's target.path: a marketplace source is already followed) sits, by real path. `folder` is that
@@ -524,7 +536,7 @@ if base and plugin != base and isinstance(name, str) and re.fullmatch(r"[A-Za-z0
 sys.stdout.buffer.write(b"".join(os.fsencode(v) + b"\0" for v in ("yes" if linked else "no", folder, title)))
 PYEOF
 { IFS= read -r -d '' linked; IFS= read -r -d '' folder; IFS= read -r -d '' plugin_title; } <"$work/place"
-title_name=${plugin_title:-${name##*/}}   # the title and the fit strip
+title_name=$(plain_name "${plugin_title:-${name##*/}}")   # the title and the fit strip
 # header_lines: the title line, then the header line, for both the judged report and --facts (vet --check reads the second)
 header_lines() {
   echo "# 🔍 $title_name${title_tail:+ · $title_tail}"
