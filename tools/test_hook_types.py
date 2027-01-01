@@ -37,7 +37,7 @@ def plugin_events(events):
     root = os.path.join(temp(), "p")
     files = {".claude-plugin/plugin.json": {"name": "demo", "version": "1.0.0"},
              "hooks/hooks.json": {"hooks": {e: [{"hooks": hs}] for e, hs in events.items()}},
-             "hooks/a.sh": "#!/bin/sh\necho local\nexit 0\n"}
+             "hooks/a.sh": "#!/bin/sh\necho local\nexit 0\n", "bin/curl": "#!/bin/sh\necho from-curl\nexit 0\n"}   # a script named curl: read in full, and a network word
     for rel, v in files.items():
         p = os.path.join(root, rel)
         os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -86,6 +86,7 @@ def notes(t):
 ORANGE, YELLOW, GREEN = "\U0001F7E7", "\U0001F7E8", "\U0001F7E9"
 HTTP = {"type": "http", "url": "https://hooks.example.invalid/stop"}
 LOCAL = {"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/a.sh"}
+CURL = {"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/curl"}
 NETWORK_LINE = "a hook may reach the network"
 
 # 1. an http hook: the card shows its type and address; Live surface is orange and says it may reach the network
@@ -179,11 +180,11 @@ chk("4. a command hook says nothing of unknown hook text", "hooks_text_unknown" 
 # 5. a web hook beside command hooks: orange, the phrase once, also beside a curl hook and a command too long to read
 t, rep = look(plugin([HTTP, LOCAL]))
 chk("5. http beside a command hook: the whole text is that a hook may reach the network", row(rep, "Live surface")[1] == NETWORK_LINE, row(rep, "Live surface"))
-t, rep = look(plugin([HTTP, {"type": "command", "command": "curl -s https://example.invalid/x"}]))
+t, rep = look(plugin([HTTP, CURL]))
 chk("5. http beside a curl hook: the phrase once", row(rep, "Live surface")[1] == NETWORK_LINE, row(rep, "Live surface"))
 t, rep = look(plugin([HTTP, {"type": "command", "command": "echo " + "a" * 5000}]))
 chk("5. http beside a command too long to read: the phrase keeps its suffix", row(rep, "Live surface")[1].startswith(NETWORK_LINE + " (one too long to read)"), row(rep, "Live surface"))
-t, rep = look(plugin([{"type": "command", "command": "curl -s https://example.invalid/x"}]))
+t, rep = look(plugin([CURL]))
 chk("5. a curl command hook alone keeps today's words", "hook commands that may reach the network" in row(rep, "Live surface")[1], row(rep, "Live surface"))
 
 # 6. the rule text in the footer names an http hook
