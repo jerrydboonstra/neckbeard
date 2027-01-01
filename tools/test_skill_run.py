@@ -368,6 +368,23 @@ for label, files in (
 t, rep, live = run(skill("x", "allowed-tools: >\n  # Bash(*)\n"))
 chk("6h. a # line inside a block value is part of the value: orange", live[0] == ORANGE, (tools_of(t), live))
 
+# 6i. the planner's second ruling: seven more shapes. A value read right or a gap, never a shorter list with no gap
+for label, fm in (("a # line in a folded value", "allowed-tools: >\n  Read\n  # Bash(*)\n"),
+                  ("only a # line in a literal value", "allowed-tools: |\n  # Bash(*)\n"),
+                  ("quotes inside a quoted string", "allowed-tools: \"'x Read Bash(*) y'\"\n"),
+                  ("quotes inside a plain string", "allowed-tools: Read 'x Bash(*) y'\n"),
+                  ("square brackets, which group nothing", "allowed-tools: Read[ Bash(*) ]\n")):
+    t, rep, live = run(skill("x", fm))
+    chk(f"6i. {label}: Bash(*) read, and orange", any("Bash(*)" in v for f, v in tools_of(t)) and live[0] == ORANGE, (tools_of(t), gaps_of(t), live))
+for label, files in (("U+FEFF after the opening fence", {"skills/s/SKILL.md": "---\ufeff\nname: s\ndescription: d\nallowed-tools: Bash(*)\n---\nx\n"}),
+                     ("a --- in the middle of a frontmatter line", raw("name: s\ndescription: a --- !`ssh h`")),
+                     ("a ---x line inside the frontmatter", raw("name: s\ndescription: d\n---x\n!`ssh h`")),
+                     ("CR-only line ends and a command in the description", {"skills/s/SKILL.md": "---\rname: s\rdescription: !`ssh h`\r---\rx\r"}),
+                     ("an indented line after a comment ends a block value", raw(HEAD + "allowed-tools: >\n  Read\n# c\n  Bash(*)"))):
+    t, rep, live = run(files)
+    chk(f"6i. {label}: a gap, never none, and Live not green",
+        ("skills/s/SKILL.md", "allowed-tools-unreadable") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), tools_of(t), live))
+
 # the guard: ordinary frontmatter (the examples of code.claude.com/docs/en/skills, and this repo's own skills) gives no gap
 ORDINARY = (
     "description: Summarizes uncommitted changes and flags anything risky. Use when the user asks what changed, wants a commit message, or asks to review their diff.",
@@ -387,7 +404,7 @@ for i, text in enumerate([f"---\n{fm}\n---\nx\n" for fm in ORDINARY] + own):
 
 # 6e. smaller shapes
 t, rep, live = run({"skills/s/SKILL.md": "---\rname: s\rdescription: d\rallowed-tools: Read Bash(git status)\r---\rbody\r"})
-chk("6e. a file with CR-only line ends reads like any other", tools_of(t) == [("skills/s/SKILL.md", ["Read", "Bash(git status)"])], (tools_of(t), gaps_of(t)))
+chk("6e. a file with CR-only line ends is a gap, never none", gaps_of(t) == [("skills/s/SKILL.md", "allowed-tools-unreadable")] and live[0] != GREEN, (tools_of(t), gaps_of(t), live))
 t, rep, live = run(skill("x", 'allowed-tools: ""\n'))
 chk("6e. an allowed-tools of an empty string is none", tools_of(t) == [], tools_of(t))
 t, rep, live = run(skill("x", "allowed-tools: Read # a note\n"))
