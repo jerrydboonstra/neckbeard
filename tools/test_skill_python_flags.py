@@ -165,7 +165,9 @@ for number, (label, env_of) in enumerate(CASES):
 # --- part 2 ---------------------------------------------------------------------------------------------------------------------------------------------------------
 named = []
 files = markdown_under_the_three_folders()
-chk("the walk finds SKILL.md and the docs", os.path.join("skills", "neckbeard", "SKILL.md") in files and len(files) > 3, len(files))
+chk("the walk finds Markdown in each of skills/, tools/ and docs/", all(any(f.startswith(top + os.sep) for f in files) for top in ("skills", "tools", "docs")),
+    sorted({f.split(os.sep)[0] for f in files}))
+chk("the walk finds SKILL.md", os.path.join("skills", "neckbeard", "SKILL.md") in files)
 for rel in files:
     for n in unflagged(open(os.path.join(ROOT, rel), encoding="utf-8").read()):
         named.append(f"{rel}:{n}")
