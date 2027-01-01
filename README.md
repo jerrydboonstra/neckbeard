@@ -2,7 +2,7 @@
 
 # neckbeard
 
-[![release](https://img.shields.io/github/v/release/jerrydboonstra/neckbeard)](https://github.com/jerrydboonstra/neckbeard/releases/latest) [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![CI](https://github.com/jerrydboonstra/neckbeard/actions/workflows/self-check.yml/badge.svg?branch=release/v2.1.0)](https://github.com/jerrydboonstra/neckbeard/actions/workflows/self-check.yml) [![CodeQL](https://github.com/jerrydboonstra/neckbeard/actions/workflows/codeql.yml/badge.svg?branch=release/v2.1.0)](https://github.com/jerrydboonstra/neckbeard/actions/workflows/codeql.yml) [![neckbeard report](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fjerrydboonstra%2Fneckbeard%2FHEAD%2Fdocs%2Fneckbeard-badge.json)](docs/neckbeard-report.md)
+[![release](https://img.shields.io/github/v/release/jerrydboonstra/neckbeard)](https://github.com/jerrydboonstra/neckbeard/releases/latest) [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![CI](https://github.com/jerrydboonstra/neckbeard/actions/workflows/self-check.yml/badge.svg?branch=release/v2.1.1)](https://github.com/jerrydboonstra/neckbeard/actions/workflows/self-check.yml) [![CodeQL](https://github.com/jerrydboonstra/neckbeard/actions/workflows/codeql.yml/badge.svg?branch=release/v2.1.1)](https://github.com/jerrydboonstra/neckbeard/actions/workflows/codeql.yml) [![neckbeard report](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fjerrydboonstra%2Fneckbeard%2FHEAD%2Fdocs%2Fneckbeard-badge.json)](docs/neckbeard-report.md)
 
 **Reads the plugin. Writes the verdict. Edits nothing.**
 
@@ -33,22 +33,22 @@ This is what neckbeard found when it read itself. It adds about 190 tokens to ev
 <!-- report:docs/neckbeard-report -->
 > # 🔍 neckbeard
 >
-> `2026-12-27` · [jerrydboonstra/neckbeard](https://github.com/jerrydboonstra/neckbeard) 2.1.0 @ `v2.1.0` · made by neckbeard 2.1.0
+> `2026-12-31` · [jerrydboonstra/neckbeard](https://github.com/jerrydboonstra/neckbeard) 2.1.1 @ `v2.1.1` · made by neckbeard 2.1.1
 >
 > | | Row | In short |
 > |---|---|---|
 > | 🟩 | Cost | adds 764 characters to every session, ~191 tokens (764 characters of skill descriptions, 0 agent descriptions, 0 rule files, 0 hook text) |
 > | 🟩 | Reach | on demand only |
-> | 🟧 | Leaves state | 62 files write state (to: settings, temp, working folder, other absolute path, device, unknown); 3 more mention a home or config path, no write seen |
+> | 🟧 | Leaves state | 68 files write state (to: settings, temp, working folder, other absolute path, device, unknown); 3 more mention a home or config path, no write seen |
 > | 🟩 | Live surface | no hook commands, MCP servers or mods found |
 > | 🟩 | Read completeness | read in full |
 >
 > - 🟢 **Injects** · 1 skill · ~4471 tokens on demand · ~764 chars of skill descriptions every session · hook text read in full
 > - 🟢 **Hooks** · 0 hooks · read in full
 > - 🟢 **Subagents and commands** · no agents · 0 commands
-> - 🟧 **State it may leave** · 62 files write state; 3 files mention a home or config path · 13 named
+> - 🟧 **State it may leave** · 68 files write state; 3 files mention a home or config path · 13 named
 > - 🟢 **Reaches outside the session** · no MCP servers
-> - 🟢 **Source** · plugin · neckbeard 2.1.0 from plugin.json · commit v2.1.0 · no marketplace
+> - 🟢 **Source** · plugin · neckbeard 2.1.1 from plugin.json · commit v2.1.1 · no marketplace
 <!-- /report -->
 
 That is the top of a facts report: [the full one](docs/neckbeard-report.md). The [gallery](examples/README.md) has seven more, and a fit report.
