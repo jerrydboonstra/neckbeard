@@ -9,8 +9,10 @@ trace_shell_hook(text) -> {"template": [lines], "writes": [items], "at_least": b
 {"stop": (line, why)} on the first that does not. A "…" in a template line stands for text known only at run time.
 """
 import re
+from bisect import bisect_right
 
-BLANK = "…"
+from hook_printf import BLANK, fixed_printf
+
 KEEP_WORDS = {"if", "then", "elif", "else", "while", "until", "do", "!"}
 OPEN_WORDS = {"if", "while", "until", "{", "("}
 CLOSE_WORDS = {"fi", "done", "}", ")"}
@@ -31,16 +33,110 @@ CASE_PATTERN_RE = re.compile(r"""(?:'[^']*'|"[^"$`\\]*"|[^\\$`'"()\[\]|<>&;\s])+
 
 
 class Stop(Exception):
-    def __init__(self, line, why):
+    def __init__(self, line, why, at=None):
+        """at: the position in the text being tokenized, when line counts that text's lines and not the file's."""
         super().__init__(why)
-        self.line, self.why = line, why
+        self.line, self.why, self.at = line, why, at
+
+
+# ---------------------------------------------------------------- joined lines
+
+LOST = "has a joined line the trace cannot follow"
+REFUSED = "has a missing command, a stray keyword or an empty block, which the shell refuses"
+BODY_WORDS, LOOP_FRAMES = ("then", "do", "else", "elif"), ("if", "while", "until")
+
+
+def _join_lines(s):
+    """(s as the shell reads it, the positions in it where a backslash and line break were taken out). The pair goes first,
+    before words, digits, operators or keywords are looked at. It stays where the shell keeps it: in single quotes and $'...',
+    in a comment, and after another backslash. Inside backticks the shell takes it out even from quotes and comments."""
+    out, cuts, i, n = [], [], 0, len(s)
+    stack = [["code", 0, 0]]   # [kind, open ( count in a $( ) or quoted-ness of a ${ }, where a $( ) starts in out]
+    prev, dollar = "", False   # the last character read, and whether it is a $ that can open something
+
+    def lost(at):
+        if s.find("\\\n", at - 1) >= 0:   # with no pair left there is nothing to get wrong
+            raise Stop(1 + s.count("\n", 0, at), LOST)
+
+    def keep(j):
+        """Copy s[i:j] unread."""
+        out.extend(s[i:j])
+        return j
+
+    while i < n:
+        c, frame = s[i], stack[-1]
+        kind = frame[0]
+        if c == "\\" and s[i + 1:i + 2] == "\n":
+            cuts.append(len(out))
+            i += 2
+            continue
+        was_dollar, dollar = dollar, False
+        if c == "\\":
+            i = keep(i + 2)
+            prev = "x"
+            continue
+        if c == "`":
+            i, run = keep(i + 1), 0
+            while i < n and not (s[i] == "`" and not run % 2):
+                if s[i] == "\n" and run == 1:
+                    del out[-1]
+                    cuts.append(len(out))
+                    i, run = i + 1, 0
+                    continue
+                if s[i] == "\n" and run:
+                    lost(i)   # backticks strip one level of backslashes, so whether this pair joins is not plain
+                run = run + 1 if s[i] == "\\" else 0
+                i = keep(i + 1)
+            i, prev = keep(i + 1), "x"
+            continue
+        if c == "$":
+            dollar = not was_dollar
+        elif c == "(" and was_dollar:
+            stack.append(["code", 0, len(out)])
+        elif c == "{" and was_dollar:
+            stack.append(["brace", kind == "dq" or (kind == "brace" and frame[1]), 0])
+        elif c == '"':
+            if kind == "dq":
+                stack.pop()
+                i, prev = keep(i + 1), "x"
+                continue
+            stack.append(["dq", 0, 0])
+        elif kind != "dq":
+            if c == "'":
+                j = i + 1
+                while j < n and s[j] != "'":
+                    j += 2 if was_dollar and s[j] == "\\" else 1
+                # in a quoted ${ } the operator decides whether this quotes; it matters only if what it holds could
+                if kind == "brace" and frame[1] and (j >= n or re.search(r'["`${}]|\\\n', s[i + 1:j])):
+                    lost(i)
+                i, prev = keep(j + 1), "x"
+                continue
+            if kind == "brace":
+                if c == "}":
+                    stack.pop()
+            elif c == "#" and prev in ("", " ", "\t", "\r", "\n", ";", "&", "|", "(", ")"):
+                j = s.find("\n", i)
+                i = keep(n if j < 0 else j)
+                continue
+            elif c == "(":
+                frame[1] += 1
+            elif c == ")" and frame[1]:
+                frame[1] -= 1
+            elif c == ")" and len(stack) > 1:
+                if re.search(r"\bcase\b", "".join(out[frame[2]:])):
+                    lost(i)   # a case pattern's ) does not close the $( )
+                stack.pop()
+                i, prev = keep(i + 1), "x"   # the word goes on, so a # here opens no comment
+                continue
+        i, prev = keep(i + 1), c
+    return "".join(out), cuts
 
 
 # ---------------------------------------------------------------- reading the text into words
 
 def _skip_balanced(s, i, open_c, close_c, line):
     """s[i] is just after an opening bracket; the index after its match, honouring quotes. Returns (index, lines crossed)."""
-    depth, n = 1, 0
+    start, depth, n = i, 1, 0
     while i < len(s):
         c = s[i]
         if c == "\n":
@@ -52,7 +148,7 @@ def _skip_balanced(s, i, open_c, close_c, line):
         elif c == "'":
             j = s.find("'", i + 1)
             if j < 0:
-                raise Stop(line + n, "an unbalanced quote")
+                raise Stop(line + n, "an unbalanced quote", at=i)
             n += s.count("\n", i, j)
             i = j
         elif c == '"':
@@ -62,7 +158,7 @@ def _skip_balanced(s, i, open_c, close_c, line):
         elif c == "`":
             j = s.find("`", i + 1)
             if j < 0:
-                raise Stop(line + n, "an unbalanced quote")
+                raise Stop(line + n, "an unbalanced quote", at=i)
             n += s.count("\n", i, j)
             i = j
         elif c == open_c:
@@ -72,18 +168,20 @@ def _skip_balanced(s, i, open_c, close_c, line):
             if depth == 0:
                 return i + 1, n
         i += 1
-    raise Stop(line, "an unbalanced quote or bracket")
+    raise Stop(line, "an unbalanced quote or bracket", at=start - 1)
 
 
 def _skip_dq(s, i, line):
     """s[i] is just after an opening double quote; the index after the closing one, with the lines crossed."""
-    n = 0
+    start, n = i, 0
     while i < len(s):
         c = s[i]
         if c == "\n":
             n += 1
         elif c == "\\":
             i += 1
+            if s[i:i + 1] == "\n":
+                n += 1
         elif c == '"':
             return i + 1, n
         elif c == "`":
@@ -98,64 +196,72 @@ def _skip_dq(s, i, line):
             n += k
             i = j - 1
         i += 1
-    raise Stop(line, "an unbalanced quote")
+    raise Stop(line, "an unbalanced quote", at=start - 1)
 
 
 def tokens(s):
     """[(kind, text, line)]: kind is word, ; (a statement break: newline, ;, && or ||), |, &, ;;, ( or ). Comments and
     backslash-newlines are gone. A quote, $(...), ${...} or backtick left open raises Stop."""
+    s, cuts = _join_lines(s) if "\\\n" in s else (s, [])
     out, i, line, n = [], 0, 1, len(s)
-    while i < n:
-        c = s[i]
-        if c == "\n":
-            out.append((";", "\n", line))
-            line += 1
-            i += 1
-        elif c in " \t\r":
-            i += 1
-        elif c == "\\" and s[i + 1:i + 2] == "\n":
-            i += 2
-            line += 1
-        elif c == "#":
-            while i < n and s[i] != "\n":
+
+    def here():
+        return line + bisect_right(cuts, i)   # the file's line: each pair taken out before here hid one
+
+    try:
+        while i < n:
+            c = s[i]
+            if c == "\n":
+                out.append((";", "\n", here()))
+                line += 1
                 i += 1
-        elif c == ";":
-            end = CASE_END_RE.match(s, i)
-            if end:
-                out.append((";;", end.group(), line))
-                i = end.end()
+            elif c in " \t\r":
+                i += 1
+            elif c == "#":
+                while i < n and s[i] != "\n":
+                    i += 1
+            elif c == ";":
+                end = CASE_END_RE.match(s, i)
+                if end:
+                    out.append((";;", end.group(), here()))
+                    i = end.end()
+                else:
+                    out.append((";", ";", here()))
+                    i += 1
+            elif c == "&":
+                if s[i + 1:i + 2] == "&":
+                    out.append((";", "&&", here()))
+                    i += 2
+                elif s[i + 1:i + 2] == ">":
+                    at = here()
+                    i, w, k = _word(s, i, line)
+                    out.append(("word", w, at))
+                    line += k
+                else:
+                    out.append(("&", "&", here()))
+                    i += 1
+            elif c == "|":
+                if s[i + 1:i + 2] == "|":
+                    out.append((";", "||", here()))
+                    i += 2
+                else:
+                    out.append(("|", "|", here()))
+                    i += 1
+            elif c == "(":
+                out.append(("(", "(", here()))
+                i += 1
+            elif c == ")":
+                out.append((")", ")", here()))
+                i += 1
             else:
-                out.append((";", ";", line))
-                i += 1
-        elif c == "&":
-            if s[i + 1:i + 2] == "&":
-                out.append((";", "&&", line))
-                i += 2
-            elif s[i + 1:i + 2] == ">":
+                start = here()
                 i, w, k = _word(s, i, line)
-                out.append(("word", w, line))
+                out.append(("word", w, start))
                 line += k
-            else:
-                out.append(("&", "&", line))
-                i += 1
-        elif c == "|":
-            if s[i + 1:i + 2] == "|":
-                out.append((";", "||", line))
-                i += 2
-            else:
-                out.append(("|", "|", line))
-                i += 1
-        elif c == "(":
-            out.append(("(", "(", line))
-            i += 1
-        elif c == ")":
-            out.append((")", ")", line))
-            i += 1
-        else:
-            start = line
-            i, w, k = _word(s, i, line)
-            out.append(("word", w, start))
-            line += k
+    except Stop as e:
+        if e.at is not None:
+            e.line += bisect_right(cuts, e.at)
+        raise
     return out
 
 
@@ -176,21 +282,19 @@ def _word(s, i, line):
                 i += 1
                 continue
             if c == "(" and i > start and s[i - 1] in "<>":
-                raise Stop(line + n, "uses process substitution")
+                raise Stop(line + n, "uses process substitution", at=i)
             if c == "(" and i > start:
-                raise Stop(line + n, "defines a function")
+                raise Stop(line + n, "defines a function", at=i)
             break
         if c == "\\":
             if s[i + 1:i + 2] == "\n":
-                n += 1
-                i += 2
-                continue
+                raise Stop(line + n, LOST, at=i)   # _join_lines and this reader disagree on what is quoted
             i += 2
             continue
         if c == "'":
             j = s.find("'", i + 1)
             if j < 0:
-                raise Stop(line + n, "an unbalanced quote")
+                raise Stop(line + n, "an unbalanced quote", at=i)
             n += s.count("\n", i, j)
             i = j + 1
             continue
@@ -202,7 +306,7 @@ def _word(s, i, line):
         if c == "`":
             j = s.find("`", i + 1)
             if j < 0:
-                raise Stop(line + n, "an unbalanced quote")
+                raise Stop(line + n, "an unbalanced quote", at=i)
             n += s.count("\n", i, j)
             i = j + 1
             continue
@@ -420,9 +524,22 @@ def trace_shell_hook(text):
     try:
         return _trace(text)
     except Stop as s:
-        return {"stop": (s.line, s.why)}
+        return {"stop": (s.line, _own_reason(text, s))}
     except Exception:   # deep nesting (RecursionError) or anything else the reader cannot take apart: an unknown, never a trace
         return {"stop": (1, "could not be read by the trace")}
+
+
+UNREAD = "has a (( or [[ form the trace cannot read, so it is not read in full"
+
+
+def _own_reason(text, stop):
+    """A stop that says the shell refuses the script, on a line holding (( or a [[ that is not a plain closed test: bash reads those forms in ways dash does not, so say only that the trace cannot read it."""
+    lines = text.split("\n")
+    if "which the shell refuses" in stop.why and 0 < stop.line <= len(lines):
+        rest = re.sub(r"\[\[ [^&|;()]* \]\]", "", lines[stop.line - 1])   # a closed plain test is read as usual
+        if "((" in rest or "[[" in rest:
+            return UNREAD
+    return stop.why
 
 
 class _Break(str):
@@ -433,9 +550,9 @@ class _Break(str):
         return b
 
 
-def _statements(toks):
+def _statements(toks, errs):
     """[([token, ...], break before it)] split at statement breaks; a ( or ) is its own token and a case terminator (;; ;& ;;&)
-    is its own statement."""
+    is its own statement. errs gets (line, why) for an operator with no command before it, and for one that ends the text."""
     out, cur, prev = [], [], "\n"   # prev: the break before the statement being read; a newline right after && or || keeps it
     for kind, text, line in toks:
         if kind == ";":
@@ -443,6 +560,7 @@ def _statements(toks):
                 out.append((cur, prev))
                 cur, prev = [], _Break(text, line)
             elif text != "\n":
+                errs.append((prev.line if prev in ("&&", "||") else line, REFUSED))
                 if not (text == ";" and prev in ("&&", "||") and out and [t for _, t, _ in out[-1][0]] == ["esac"]):
                     prev = _Break(text, line)   # `esac && ;` keeps its &&, so the check on what follows esac sees it
         elif kind == ";;":
@@ -455,6 +573,8 @@ def _statements(toks):
             cur.append((kind, text, line))
     if cur:
         out.append((cur, prev))
+    elif prev in ("&&", "||"):
+        errs.append((prev.line, REFUSED))
     return out
 
 
@@ -479,7 +599,10 @@ def _trace(text):
     conds = []           # (keyword, len(frames)) of the if, elif, while and until conditions still being read
     case_line, in_branch, branches, empty = None, False, 0, False   # the top-level case being read
     last = None          # (line, ok) of the latest statement that is not a bare keyword
-    stmts = _statements(tokens(text))
+    errs = []
+    stmts = _statements(tokens(text), errs)
+    err = errs[0] if errs else None
+    pend = None          # (c or b, line) after an if, elif, while or until (c), or a then, do, else, { or ( (b), until a command follows
 
     def bad_case(at, why):
         if not any(st[0][1] == "esac" for st, _ in stmts[n:]):
@@ -488,6 +611,10 @@ def _trace(text):
 
     for n, (stmt, after) in enumerate(stmts):
         line = stmt[0][2]
+        if err and err[0] <= line:
+            raise Stop(*err)
+        if (pend and after != "\n") or (after in ("&&", "||") and stmt[0][1] in BODY_WORDS + ("fi", "done", "esac", ")", "}")):
+            raise Stop(getattr(after, "line", line), REFUSED)
         kinds = {k for k, _, _ in stmt}
         if "|" in kinds:
             if case_line is not None and not in_branch:
@@ -547,7 +674,12 @@ def _trace(text):
             if first in (KEEP_WORDS | OPEN_WORDS | CLOSE_WORDS | {"{", "case"}) or "(" in words or ")" in words:
                 bad_case(line, "has an if, loop, group or another case inside a case branch")
         # leading keywords, opening the frames they open
+        plain = "!" not in words
         while words and words[0] in KEEP_WORDS | {"{", "("}:
+            w = words[0]
+            if (w in BODY_WORDS and not any(f[0] in LOOP_FRAMES for f in frames)) or (pend and (w in ("else", "elif") or (w in ("then", "do") and pend[0] == "c"))):
+                raise Stop(pend[1] if pend else line, REFUSED)
+            pend = None if w == "!" else ("c" if w in LOOP_FRAMES + ("elif",) else "b", line)
             if words[0] in OPEN_WORDS:
                 frames.append((words[0], len(template), line))
             if words[0] in ("if", "elif", "while", "until"):
@@ -557,6 +689,10 @@ def _trace(text):
                     raise Stop(line, "has a then or do that does not match the if, elif, while or until before it, which is a syntax error that prints the line")
                 conds.pop()
             words = words[1:]
+        if words and pend:
+            if words[0] in CLOSE_WORDS:
+                raise Stop(pend[1], REFUSED)
+            pend = None
         for w in words:
             if "$((" in w or re.search(r"\$\{[^}]*\?|\$\{!", w) or re.search(r"(^|[^\\])[<>]\(", w):
                 raise Stop(line, "uses an expansion that can exit 2 or print through another process")
@@ -581,7 +717,7 @@ def _trace(text):
         if head in ("fi", "done") and conds and conds[-1][1] == len(frames):   # the frame this closes still has its condition open
             raise Stop(line, "has an if or a loop with no then or do, which is a syntax error that prints the line")
         if head in CLOSE_WORDS and len(words) == 1:
-            _close_frame(head, frames, redirs, template, writes, line)
+            _close_frame(head, frames, redirs, template, writes, line, plain and raw == words)
             continue
         ok_exit = False
         silent = True
@@ -654,6 +790,8 @@ def _trace(text):
             last = (line, ok_exit and not frames and case_line is None and after not in ("&&", "||"))
         if close_paren:
             _close_frame(")", frames, group_redirs, template, writes, line)
+    if err:
+        raise Stop(*err)
     if case_line is not None:
         raise Stop(case_line, "has a case with no esac")
     if frames:
@@ -727,13 +865,16 @@ def _print_template(head, words, file_vars, line):
         return [], False
     if args[0].startswith("-"):
         raise Stop(line, "uses a printf flag")
+    fixed = fixed_printf(args)
+    if fixed is not None:
+        return _lines(fixed), False
     text, extra = _printf_lines(args[0], len(args) - 1)
     return _lines(text), extra
 
 
-def _close_frame(word, frames, redirs, template, writes, line):
-    if not frames:
-        raise Stop(line, f"has a stray `{word}`")
+def _close_frame(word, frames, redirs, template, writes, line, bare=True):
+    if not frames:   # after a ! or a redirect the shells may read the word as an argument, so only a bare one is called refused
+        raise Stop(line, f"has a stray `{word}`" + (", which the shell refuses" if bare else ""))
     opener, start, _ = frames.pop()
     want = {"fi": "if", "done": ("while", "until"), "}": "{", ")": "("}[word]
     if opener not in (want if isinstance(want, tuple) else (want,)):
