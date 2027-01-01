@@ -139,7 +139,7 @@ BAD = {"not JSON": "{", "events that are a list": {"hooks": []}, "a file that is
        "an event that is not a list": {"hooks": {"Stop": "x"}}}
 
 
-def bad_case(name, t, report, named):
+def bad_case(name, t, report, named, has="partial"):
     h, s = hooks_of(t), state(t)
     got = [e for e, c, _ in commands(t) if c == CURL["command"]]
     chk(f"3. {name}: the good source is listed and coloured",
@@ -147,7 +147,7 @@ def bad_case(name, t, report, named):
     own = [n for n in s.get("notes") or [] if n.startswith(named)]
     good = next((f for _, c, f in commands(t) if c == CURL["command"]), None)
     chk(f"3. {name}: partly read, and a note starts with the bad source's name and does not name the good one",
-        h.get("has_hooks") == "partial" and s.get("state") == "partial" and own and not any(good and good in n for n in own),
+        h.get("has_hooks") == has and s.get("state") == "partial" and own and not any(good and good in n for n in own),
         (h.get("has_hooks"), good, s))
 
 
@@ -174,7 +174,8 @@ bad_case("manifest list holds a number", t, report, "plugin.json")
 t, report = look(plugin({"extra/h.json": GOOD}, [7, "./extra/h.json"]))
 bad_case("list holds a number and a good file", t, report, "plugin.json")
 t, report = look(plugin({DEFAULT: GOOD}, ev("SessionStart", {"type": "command", "command": 5})))
-bad_case("manifest command is not a string", t, report, INLINE)
+# the file was read, so has_hooks stays true: only the one hook in it was not
+bad_case("manifest command is not a string", t, report, INLINE, has=True)
 t, _ = look(plugin({DEFAULT: "{"}, GOOD))
 chk("3. with a source unread, subagent reach is unknown", hooks_of(t).get("hooks_reach_subagents") is None, hooks_of(t))
 t, _ = look(plugin({DEFAULT: "{"}, ev("PreToolUse", CURL)))

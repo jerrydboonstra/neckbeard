@@ -113,7 +113,7 @@ plug = json.dumps({"name": "g", "version": "1.0.0", "hooks": ["./hooks/a.json", 
 h, rs, d = hooks_of(tmp_tree({".claude-plugin/plugin.json": plug, "hooks/a.json": json.dumps({"hooks": {}, "modules": ["./x/one.js"]}),
                               "hooks/x/one.js": "export function register() {}\n", "hooks/b.json": "{not json"}))
 check("MI6. when a later entry of a hooks list fails to parse, the mods gathered from the earlier entries are kept, and that entry adds its own note",
-      [m["path"] for m in h.get("mods") or []] == ["hooks/x/one.js"] and h.get("parse_error") and "hooks/b.json" in notes_of(rs), repr((h.get("mods"), h.get("parse_error"), rs)))
+      [m["path"] for m in h.get("mods") or []] == ["hooks/x/one.js"] and [e["file"] for e in h.get("source_errors") or []] == ["hooks/b.json"] and "hooks/b.json" in notes_of(rs), repr((h.get("mods"), h.get("source_errors"), rs)))
 plug = json.dumps({"name": "g", "version": "1.0.0", "hooks": ["./hooks/a.json", "./hooks/b.json"]})
 h, rs, d = hooks_of(tmp_tree({".claude-plugin/plugin.json": plug, "hooks/a.json": json.dumps({"hooks": {}, "modules": ["./one.js"]}), "hooks/one.js": "x\n",
                               "hooks/b.json": json.dumps({"hooks": {}, "modules": ["./two.js"]}), "hooks/two.js": "x\n"}))

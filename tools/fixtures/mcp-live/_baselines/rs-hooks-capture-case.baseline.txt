@@ -11,6 +11,7 @@
         "SessionStart": [
           {
             "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/where.sh",
+            "file": "hooks/hooks.json",
             "matcher": null
           }
         ]

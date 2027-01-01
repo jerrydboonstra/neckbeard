@@ -421,7 +421,8 @@ def add_read_status(dossier):
         if hooks.get("refused"):
             add("hooks", f"{hf}: {hooks['refused']}", "failed", cause="tool-limit")
         for e in hooks.get("source_errors") or []:
-            add("hooks", f"{e['file']}: {e['reason']}", "failed" if hooks.get("has_hooks") == "unknown" else "partial", cause=e["cause"])
+            add("hooks", f"{e['file']}: {e['reason']}", "failed" if hooks.get("has_hooks") == "unknown" else "partial",
+                cause="tool-limit" if e["key"] == "refused" else "target-fault")
         for m in hooks.get("malformed_entries") or []:   # with several sources each entry already starts with its own file
             add("hooks", m if hooks.get("hook_files") else f"{hf}: {m}", cause="target-fault")
         for key in ("unresolved_hooks", "unidentifiable_hooks"):
