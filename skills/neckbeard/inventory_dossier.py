@@ -93,6 +93,7 @@ def inventory_target(path, plugin_name=None, _read_root=False):
             inventory_core._SKIP_DIRS = set()
         sub["_read_notes"]["marketplace"].extend(notes["marketplace"])
         sub["_read_notes"]["_marketplace_seen"] = True
+        sub.setdefault("_listing_roots", []).append(path)   # every listing passed through, for inventory_plugin_parts
         sub["marketplace"] = {"name": market.get("name"), "root": path,
                               "selected": root_entry["name"],
                               "selected_source": root_entry["source"],
@@ -112,6 +113,7 @@ def inventory_target(path, plugin_name=None, _read_root=False):
     if chosen:
         sub = inventory_target(chosen["dir"])
         sub["_read_notes"]["marketplace"].extend(notes["marketplace"])
+        sub.setdefault("_listing_roots", []).append(path)
         sub["marketplace"] = {"name": market.get("name"), "root": path,
                               "selected": chosen["name"],
                               "selected_source": chosen["source"],
@@ -275,6 +277,9 @@ def add_read_status(dossier):
     marks behind the last: a note's hides_files (find_files for SKILL.md, a skills path that leaves the plugin) and gap (a SKILL.md or
     .md command file dropped because it could not be read).
 
+    Another section only when there is something to name: plugin_parts (skills/neckbeard/inventory_plugin_parts.py), a note for each part that
+    is loaded and not read.
+
     One more key, not a read note: hidden_text (skills/neckbeard/hidden_text.py, added by inventory.py after this), {"total": every
     character, "places": [{"file", "line", "count"}] in file then line order, at most 1,000, "more": the places left out when there
     are any}, for characters a person can't see in the text read for skills, companion files, commands, agents and rule files. Absent
@@ -424,6 +429,8 @@ def add_read_status(dossier):
     notes = {s: list(private.get(s) or []) for s in READ_SECTIONS}
     if private.get("skill_run"):   # a section of its own, present only when a skill or command file has a frontmatter or allowed-tools that could not be read
         notes["skill_run"] = list(private["skill_run"])
+    if private.get("plugin_parts"):   # a section of its own, present only when a part is named and not read (inventory_plugin_parts.py)
+        notes["plugin_parts"] = list(private["plugin_parts"])
 
     def add(section, text, level="partial", *, cause, cap=400):
         n = _Note(text, cap)
@@ -518,7 +525,7 @@ def add_read_status(dossier):
         if not (dossier.get("marketplace") or notes["marketplace"] or private.get("_marketplace_seen")):
             na.add("marketplace")
     status = {}
-    for section in [*READ_SECTIONS, *(["skill_run"] if "skill_run" in notes else [])]:
+    for section in [*READ_SECTIONS, *(s for s in ("skill_run", "plugin_parts") if s in notes)]:
         ns = notes[section]
         if section in na:
             state = "not-applicable"

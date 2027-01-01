@@ -22,6 +22,7 @@ read in full is never 🟩: a 🟩 outcome becomes 🟨. A section that is not-a
                       (a command, mcp_tool, prompt or agent hook, or one that could not be read); 🟩 none. "local scripts only" is said only when every
                       hook is a command hook that was read.
   Read completeness   tools/part1's overall read state, as its colour.
+  A part named in plugin_parts and not read keeps each row in its "rows" off 🟩 (Read completeness through the read_status section).
 
 A command word is the first word of each piece of the command, cut at newlines and at `|`, `&&`, `||`, `;` and `&` outside quotes (comments dropped;
 a # starts one only at the start of a word), with leading NAME=value words skipped (tools/part1's words()), compared by basename; an MCP server's command is compared by its first
@@ -224,6 +225,17 @@ def finish(colour, line, states):
     return (Y if colour == G else colour), f"{line} (not read in full)"
 
 
+def with_parts(t, key, colour, line):
+    """A row after the parts that were named and not read: never green beside one, and the row names up to three."""
+    labels = part1.part_labels(t, key)
+    if part1.unread_parts(t)[2]:
+        return (Y if colour == G else colour), f"{line} (the list of other parts can't be read)"
+    if not labels:
+        return colour, line
+    more = f" and {len(labels) - 3} more" if len(labels) > 3 else ""
+    return (Y if colour == G else colour), f"{line}; not read: {', '.join(labels[:3])}{more}"
+
+
 def cost(t, sec, hooks, hsec):
     states = [sec("skills")[0], sec("agents")[0], sec("commands")[0], sec("rule_files")[0], hsec[0]]   # a command not read keeps the row off green: its description loads like a skill's
     desc = lambda e: len(str(e.get("description") or "")) if isinstance(e, dict) and not e.get("refused") else 0
@@ -283,6 +295,8 @@ def reach(t, sec, hooks):
         colour, line = Y, f"{', '.join(what)} in every main session" + (", subagent reach unknown" if has_hook and r is None else "")
     else:
         colour, line = G, "on demand only"
+        if part1.part_labels(t, "reach") or part1.unread_parts(t)[2]:
+            line = "nothing that was read runs on its own"
     return finish(colour, line, states)
 
 
@@ -378,11 +392,14 @@ def live(t, sec, hooks):
         hook = [many(len(cmds), "hook command")] if kinds and set(kinds) == {"command"} else [many(len(kinds), "hook")] if kinds else []
         colour, line = Y, ", ".join(hook + brings)
     elif kinds and set(kinds) == {"command"}:
-        colour, line = Y, f"{many(len(cmds), 'hook command')}, local scripts only"
+        kept = part1.part_labels(t, "live") or part1.unread_parts(t)[2]
+        colour, line = Y, many(len(cmds), 'hook command') + ("" if kept else ", local scripts only")
     elif kinds:
         colour, line = Y, many(len(kinds), "hook")   # a hook that is not a command, or one not read: not "local scripts only"
     else:
         colour, line = G, "no hook commands, MCP servers or mods found"
+        if part1.part_labels(t, "live") or part1.unread_parts(t)[2]:
+            line = "no hook commands, MCP servers or mods in what was read"
     return finish(colour, line, states)
 
 
@@ -414,6 +431,8 @@ def footer():
         "or when a pattern can't be read, and 🟨 for any other Bash or PowerShell pattern; another tool changes no colour; allowed-tools is never 🟥. "
         "A SKILL.md or command file that was refused, could not be read, was cut, has frontmatter that never closes or an allowed-tools or hooks value that can't be read, or a folder searched for skills that was not searched, keeps this row from 🟩.",
         "- Read completeness: 🟩 read in full; 🟨 partly read; 🟥 something unread.",
+        "- A part the plugin or its marketplace listing declares and this tool does not read is named, and no row it could change is 🟩: "
+        "for a theme, Read completeness; for programs in bin/, Leaves state, Live surface and Read completeness; for any other, all five.",
     ]
 
 
@@ -423,8 +442,11 @@ def render(d):
     hooks = t.get("hooks") if isinstance(t.get("hooks"), dict) else {}
     hsec = part1.hooks_sec(sec, hooks)
     state = part1.overall_read_state(t)
-    result = [("Cost", *cost(t, sec, hooks, hsec)), ("Reach", *reach(t, sec, hooks)), ("Leaves state", *leaves(t, sec)),
-              ("Live surface", *live(t, sec, hooks)), ("Read completeness", READ_COLOUR[state], state)]
+    if part1.unread_parts(t)[2] and state == "read in full":
+        state = "partly read"
+    result = [("Cost", *with_parts(t, "cost", *cost(t, sec, hooks, hsec))), ("Reach", *with_parts(t, "reach", *reach(t, sec, hooks))),
+              ("Leaves state", *with_parts(t, "leaves", *leaves(t, sec))), ("Live surface", *with_parts(t, "live", *live(t, sec, hooks))),
+              ("Read completeness", READ_COLOUR[state], state)]
     out = ["| | Row | In short |", "|---|---|---|"]
     out += [f"| {c} | {name} | {line} |" for name, c, line in result]
     notes = []
@@ -435,6 +457,8 @@ def render(d):
     unread = sorted(k for k, v in t["read_status"].items() if state_of(v) not in ("read", "not-applicable"))
     if unread:
         notes.append(("- **Read completeness**: not read in full: " + ", ".join(f"{safe(k)} ({safe(state_of(t['read_status'][k]))})" for k in unread) + ".").replace("<", "&lt;"))   # a body line of a card is escaped the same way (tools/cards.py)
+    if not part1.unread_parts(t)[1]:
+        notes.append("- **Marketplace listing**: If a marketplace lists this plugin, its listing may add parts. No listing was checked.")
     found = hidden_line(t)
     if found:
         notes.append(found)

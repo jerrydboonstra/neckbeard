@@ -64,8 +64,8 @@ def market(entries, files=None, root_manifest=False):
 
 
 class Report:
-    def __init__(self, root):
-        r = subprocess.run([sys.executable, INVENTORY, root, "--project-dir", EMPTY], env=ENV, capture_output=True, text=True)
+    def __init__(self, root, *extra):
+        r = subprocess.run([sys.executable, INVENTORY, root, "--project-dir", EMPTY, *extra], env=ENV, capture_output=True, text=True)
         self.error = "" if r.returncode == 0 else r.stderr[-500:]
         self.summary = self.part1 = ""
         self.target = {}
@@ -85,6 +85,11 @@ class Report:
     def row(self, name):
         m = re.search(r"^\|\s*(\S+)\s*\|\s*" + re.escape(name) + r"\s*\|\s*(.*?)\s*\|\s*$", self.summary, re.M)
         return (m.group(1), m.group(2)) if m else ("MISSING", "no row " + name)
+
+    def card(self):
+        """The Other parts card's own text, or ""."""
+        m = re.search(r"<details><summary>[^\n]*<b>Other parts</b>.*?</details>", self.part1, re.S)
+        return m.group(0) if m else ""
 
     def colours(self):
         return {r: self.row(r)[0] for r in ROWS}
@@ -201,25 +206,25 @@ DECL = {"lspServers": ("LSP servers", ROWS), "monitors": ("monitors", ROWS), "ou
         "hooks": ("hooks", ROWS), "mcpServers": ("MCP servers", ROWS)}
 for key, (label, off) in DECL.items():
     value = {"monitors": "./m.json"} if key == "experimental" else "./x"
-    rep = Report(market([{"name": "demo", "source": "./sub", key: value}], {"sub/.claude-plugin/plugin.json": {"name": "demo"}}))
+    rep = Report(market([{"name": "zqentry", "source": "./sub", key: value}], {"sub/.claude-plugin/plugin.json": {"name": "demo"}}))
     kept(f"2. an entry declares {key} for a subfolder", rep, label, off)
     chk(f"2. {key}: the card says the listing declared it, and its paths were not followed",
-        "declared in the marketplace's listing" in rep.part1 and "paths were not followed" in rep.part1 and "demo" in rep.part1, rep.part1[-1500:])
+        "declared in the marketplace's listing" in rep.card() and "paths were not followed" in rep.card() and "zqentry" in rep.card(), rep.card())
 for manifest, name in ((True, "with"), (False, "without")):
-    rep = Report(market([{"name": "rootone", "source": "./", "lspServers": {"a": {}}}], root_manifest=manifest))
+    rep = Report(market([{"name": "zqrootone", "source": "./", "lspServers": {"a": {}}}], root_manifest=manifest))
     kept(f"2. an entry for the root itself, {name} a plugin.json", rep, "LSP servers")
-    chk(f"2. root {name} plugin.json: the entry is named, and no fixed line", "rootone" in rep.part1 and FIXED not in rep.text, rep.part1[-1500:])
-rep = Report(market([{"name": "one", "source": "./", "lspServers": "./a"}, {"name": "two", "source": "./", "workflows": "./w"}]))
+    chk(f"2. root {name} plugin.json: the entry is named, and no fixed line", "zqrootone" in rep.card() and FIXED not in rep.text, rep.part1[-1500:])
+rep = Report(market([{"name": "zqfirst", "source": "./", "lspServers": "./a"}, {"name": "zqsecond", "source": "./", "workflows": "./w"}]))
 kept("2. two entries lead to one folder", rep, "LSP servers")
-chk("2. both entries are named", "one" in rep.part1 and "two" in rep.part1 and "workflows" in rep.part1, rep.part1[-1500:])
+chk("2. both entries are named", "zqfirst" in rep.card() and "zqsecond" in rep.card() and "workflows" in rep.card(), rep.card())
 rep = Report(market([{"name": "a", "source": "./a", "lspServers": "./x"}, {"name": "b", "source": "./b"}], {"a/README.md": "a", "b/README.md": "b"}))
 chk("2. several plugins, none chosen: no entry that leads elsewhere is named", "LSP servers" not in rep.text and "Other parts" not in rep.part1, rep.text[-900:])
 
 # dependencies
-rep = Report(plugin(manifest={"dependencies": ["helper", "tools@other", {"name": "third", "marketplace": "mm"}]}))
-kept("2. dependencies in plugin.json", rep, "helper")
+rep = Report(plugin(manifest={"dependencies": ["zqhelper", "zqtools@zqother", {"name": "zqthird", "marketplace": "zqmm"}]}))
+kept("2. dependencies in plugin.json", rep, "zqhelper")
 chk("2. each dependency is named as also installed, with its marketplace",
-    rep.part1.count("also installed, not checked") == 3 and "tools" in rep.part1 and "other" in rep.part1 and "third" in rep.part1 and "mm" in rep.part1, rep.part1[-1500:])
+    rep.card().count("also installed, not checked") == 3 and all(n in rep.card() for n in ("zqtools", "zqother", "zqthird", "zqmm")), rep.card())
 rep = Report(market([{"name": "demo", "source": "./", "dependencies": ["helper"]}]))
 kept("2. dependencies in an entry", rep, "helper")
 chk("2. and it is said to be also installed", "also installed, not checked" in rep.part1, rep.part1[-900:])
@@ -305,6 +310,77 @@ for key, (value, files, says) in FIELDS.items():
     manifest = {"experimental": {key.split(".")[1]: value}} if "." in key else {key: value}
     rep = Report(plugin(files, manifest))
     chk(f"4. key {key} is inventoried or named", not rep.error and says in rep.part1, (rep.error, rep.part1[-900:]))
+
+# a hooks path that names no file, with hooks found elsewhere
+kept("4. a missing hooks path, with hooks found elsewhere",
+     Report(plugin({"other/hooks.json": {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "true"}]}]}}}, {"hooks": "./h.json"})), "hooks declaration")
+
+# names the plugin wrote, in the table and the card
+rep = Report(plugin(manifest={"dependencies": ["zq|a\nb<c`d\U0001F7E9e"]}))
+kept("6. a dependency name with table and markup characters", rep, "zq/a")
+chk("6. five rows, and no square beyond the rows' own", len(re.findall(r"^\|\s*[\U0001F7E5-\U0001F7E9]\s*\|", rep.summary, re.M)) == 5
+    and "\U0001F7E9e" not in rep.text and "<c" not in rep.card() and "`d" not in rep.text, rep.summary)
+rep = Report(market([{"name": "zq|x\U0001F7E9", "source": "./", "lspServers": "./a"}]))
+chk("6. an entry name is made harmless too", "zq/x" in rep.card() and "zq|x" not in rep.text and "x\U0001F7E9" not in rep.text, rep.card())
+rep = Report(plugin(manifest={"dependencies": [f"zqdep{i:03d}" for i in range(60)]}))
+chk("6. a long list is capped in the card and the rest counted", "zqdep000" in rep.card() and "zqdep059" not in rep.card() and "and 40 more" in rep.card(), rep.card()[-600:])
+
+# every listing passed through
+MID = {"sub/.claude-plugin/marketplace.json": {"name": "inner", "plugins": [{"name": "zqdeep", "source": "./deep", "workflows": "./w"}]},
+       "sub/deep/.claude-plugin/plugin.json": {"name": "demo"}}
+rep = Report(market([{"name": "zqouter", "source": "./sub"}], MID))
+kept("7. the middle listing's entry for the final folder", rep, "workflows")
+chk("7. and it is named, with no fixed line", "zqdeep" in rep.card() and FIXED not in rep.text, rep.card())
+rep = Report(market([{"name": "zqouter", "source": "./sub", "lspServers": "./a"}], {"sub/.claude-plugin/marketplace.json": {"name": "inner", "plugins": [{"name": "zqdeep", "source": "./deep"}]}, "sub/deep/x": "x"}))
+chk("7. an outer entry that leads elsewhere than the final folder is not named", "zqouter" not in rep.card() and "LSP servers" not in rep.text, rep.card())
+
+# the other ways in
+TWO = [{"name": "a", "source": "./a", "lspServers": "./x"}, {"name": "b", "source": "./b"}]
+rep = Report(market(TWO, {"a/README.md": "a", "b/README.md": "b"}), "--plugin", "a")
+kept("8. --plugin with several plugins", rep, "LSP servers")
+rep = Report(market([{"name": "zqroot", "source": "./", "workflows": "./w"}, {"name": "n", "source": "./n"}], {"n/README.md": "n"}, root_manifest=True))
+kept("8. a root entry with a nested plugin beside it", rep, "workflows")
+chk("8. and its entry is named", "zqroot" in rep.card(), rep.card())
+rep = Report(market(TWO, {"a/README.md": "a", "b/README.md": "b", "workflows/w.js": "x"}))
+chk("8. several plugins, none chosen: the root's own default places are named", "workflows" in rep.row("Live surface")[1] and "LSP servers" not in rep.text, rep.row("Live surface"))
+
+# pluginRoot goes in front of a bare name only
+base_dir = {"pl/zqbare/README.md": "x", ".claude-plugin/marketplace.json": {"name": "m", "metadata": {"pluginRoot": "./pl"}, "plugins": [
+    {"name": "zqbare", "source": "zqbare", "lspServers": "./a"}]}}
+rep = Report(os.path.join(plugin(base_dir, False), "pl", "zqbare"))
+chk("9. a bare source is matched under pluginRoot when that folder is the one reported", not rep.error, rep.error)
+
+# a parent that is not a folder
+for name, kwargs in (("monitors is a dangling link", {"links": {"monitors": "nowhere"}}), ("monitors is a file", {"files": {"monitors": "x"}})):
+    kept(f"10. {name}", Report(plugin(**kwargs)), "monitors")
+kept("10. .claude-plugin is a dangling link", Report(plugin(links={".claude-plugin": "nowhere"}, manifest=False)), "plugin.json")
+
+# a row that is already orange names the part too
+rep = Report(plugin({"hooks/hooks.json": {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "echo x > ~/.zq"}]}]}}, ".lsp.json": {}}))
+chk("11. an orange Leaves state stays orange and names the part", rep.row("Leaves state")[0] == ORANGE and "LSP servers" in rep.row("Leaves state")[1], rep.row("Leaves state"))
+
+# a dossier from before this key, and a damaged one
+def tool_output(tool, change):
+    r = subprocess.run([sys.executable, INVENTORY, plugin(), "--project-dir", EMPTY], env=ENV, capture_output=True, text=True)
+    d = json.loads(r.stdout)
+    change(d["target"])
+    p = os.path.join(temp(), "d.json")
+    write(os.path.dirname(p), {"d.json": d})
+    return subprocess.run([sys.executable, tool, p], env=ENV, capture_output=True, text=True)
+
+
+def drop(t):
+    t.pop("plugin_parts", None)
+
+
+old = tool_output(SUMMARY, drop)
+chk("12. a dossier without the key says nothing new", old.returncode == 0 and FIXED not in old.stdout and old.stdout.count("\U0001F7E9 |") >= 5, old.stdout[:900] + old.stderr)
+for bad in ("x", {"listed": True, "parts": "x"}, {"listed": True, "parts": [{"label": 1}]}):
+    got = tool_output(SUMMARY, lambda t: t.update(plugin_parts=bad))
+    rows = re.findall(r"^\|\s*(\S+)\s*\|\s*(?:Cost|Reach|Leaves state|Live surface|Read completeness)\s*\|", got.stdout, re.M)
+    chk(f"12. a damaged list {bad!r}: no row is green", got.returncode == 0 and len(rows) == 5 and GREEN not in rows, (rows, got.stderr[-500:]))
+    card = tool_output(PART1, lambda t: t.update(plugin_parts=bad))
+    chk(f"12. a damaged list {bad!r}: part1 renders", card.returncode == 0, card.stderr[-500:])
 
 print(f"\n{len(failures)} failed")
 sys.exit(1 if failures else 0)

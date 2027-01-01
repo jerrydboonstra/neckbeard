@@ -990,7 +990,7 @@ def first_word(command):
 LEGEND = ("\U0001F7E2 read in full \u00b7 \U0001F7E1 partly read \u00b7 \U0001F534 something unread"
           " \u00b7 the State card shows its summary row's colour")
 MARKER = {"read in full": "\U0001F7E2", "partly read": "\U0001F7E1", "something unread": "\U0001F534"}
-CARD_SECTIONS = {"skill_run", "skills", "rule_files", "hooks", "agents", "commands", "persistence_candidates", "mcp_servers", "plugin_json", "marketplace"}
+CARD_SECTIONS = {"plugin_parts", "skill_run", "skills", "rule_files", "hooks", "agents", "commands", "persistence_candidates", "mcp_servers", "plugin_json", "marketplace"}
 
 
 def read_state(states):
@@ -1024,6 +1024,53 @@ def hooks_sec(sec, hooks):
     return hsec
 
 
+PARTS_SHOWN = 20   # lines of the Other parts card printed; the rest become one count
+PART_ROWS = ("cost", "reach", "leaves", "live")
+
+
+def unread_parts(t):
+    """(parts, listed, bad) from the dossier's plugin_parts (skills/neckbeard/inventory_plugin_parts.py). A dossier without the key has
+    no parts and counts as listed, so nothing new is said; one of the wrong shape is bad."""
+    pp = t.get("plugin_parts")
+    if pp is None:
+        return [], True, False
+    ok = isinstance(pp, dict) and isinstance(pp.get("listed"), bool) and isinstance(pp.get("parts"), list) and all(
+        isinstance(p, dict) and all(isinstance(p.get(k), str) for k in ("kind", "label", "where"))
+        and isinstance(p.get("rows"), list) and isinstance(p.get("loaded"), bool) for p in pp["parts"])
+    return (pp["parts"], pp["listed"], False) if ok else ([], True, True)
+
+
+def part_text(text, root=""):
+    """A name the target wrote, made harmless in a table cell and a card line: no cell break, tag, code span or colour mark."""
+    text = safe(text, root, cap=80).replace("|", "/")
+    return re.sub("[`<>\U0001F7E5-\U0001F7EB\U0001F534\U0001F535\U0001F7E0-\U0001F7E4]", "", text)
+
+
+def part_labels(t, row):
+    """The distinct names of the loaded parts that keep the summary row `row` off green, in the dossier's order."""
+    out = []
+    for p in unread_parts(t)[0]:
+        if p["loaded"] and row in p["rows"]:
+            label = part_text(p["label"]) + (" (also installed)" if p["kind"] == "dependency" else "")
+            if label not in out:
+                out.append(label)
+    return out
+
+
+def part_line(p, root):
+    label, where = part_text(p["label"], root), part_text(p["where"], root)
+    if p["kind"] == "dependency":
+        market = p.get("marketplace")
+        return f"- {label}" + (f" (marketplace {part_text(market, root)})" if market else "") + f": also installed, not checked (from {where})"
+    if p["kind"] == "entry":
+        return f"- {label}: declared in the marketplace's listing (entry {where}); its paths were not followed"
+    if p["kind"] == "unloaded":
+        return f"- {label}: {where}"
+    if p["kind"] == "unreadable":
+        return f"- {label}: {where} can't be read, so it could declare any part"
+    return f"- {label}: {where}, not read"
+
+
 def card_states(t):
     """{card name: [the state of each of its lines]}, in the report's card order: the one place a card's states are chosen."""
     sec = sec_of(t["read_status"])
@@ -1031,7 +1078,10 @@ def card_states(t):
     st = lambda *names: [sec(n)[0] for n in names]
     mods = {"Claude Code mods": st("hooks")} if isinstance(hooks.get("mods"), list) else {}   # a seventh card, only when a hooks file lists mods
     run = ["skill_run"] if isinstance(t["read_status"].get("skill_run"), dict) else []   # a section of its own, present only when a file's frontmatter or allowed-tools could not be read
-    return {"Injects": st("skills", "rule_files") + [hooks_sec(sec, hooks)[0]], "Hooks": st("hooks", *run), **mods, "Subagents and commands": st("agents", "commands"),
+    parts, _, bad = unread_parts(t)
+    other = st("plugin_parts") if isinstance(t["read_status"].get("plugin_parts"), dict) else ["partial" if bad else "read"]
+    more = {"Other parts": other} if parts or bad else {}   # a card only when there is a part to name
+    return {"Injects": st("skills", "rule_files") + [hooks_sec(sec, hooks)[0]], "Hooks": st("hooks", *run), **mods, **more, "Subagents and commands": st("agents", "commands"),
             "State it may leave": st("persistence_candidates"), "Reaches outside the session": st("mcp_servers"), "Source": st("plugin_json", "marketplace")}
 
 
@@ -1046,7 +1096,8 @@ def leaves_state(t, sec):
     writes, mentions = (as_list(pc), []) if tiers is None else tiers
     if writes:
         return "\U0001F7E7", state
-    return ("\U0001F7E9" if state == "read in full" and not mentions else "\U0001F7E8"), state
+    unread_part = part_labels(t, "leaves") or unread_parts(t)[2]
+    return ("\U0001F7E9" if state == "read in full" and not mentions and not unread_part else "\U0001F7E8"), state
 
 
 def overall_read_state(t):
@@ -1176,7 +1227,12 @@ def render(d, commit):
         "Source": gist(kind, f"{plain_name}{' ' + plain_version if plain_version else ''}{' from plugin.json' if pj.get('name') or pj.get('version') else ''}",
                        f"commit {safe(commit)[:7]}" if commit else "", marketplace_word),
     }
-    lines = {"Injects": [], "Hooks": [], "Claude Code mods": [], "Subagents and commands": [], "State it may leave": [], "Reaches outside the session": [], "Source": []}
+    lines = {"Other parts": [], "Injects": [], "Hooks": [], "Claude Code mods": [], "Subagents and commands": [], "State it may leave": [], "Reaches outside the session": [], "Source": []}
+    parts, _, bad_parts = unread_parts(t)
+    gists["Other parts"] = "the dossier's list can't be read" if bad_parts else gist(many(len(parts), "part") + " named, not read")
+    lines["Other parts"] += [part_line(p, root) for p in parts[:PARTS_SHOWN]]
+    if len(parts) > PARTS_SHOWN:
+        lines["Other parts"] += [f"- and {len(parts) - PARTS_SHOWN} more, not listed"]
     lines["Injects"] += block("Skills", sec("skills"), skills, root)
     if t.get("is_plugin") is True:
         # Not a read note: it changes no section's state, mark or count, and it prints even when the skills section is empty or failed.
