@@ -309,6 +309,18 @@ for command, want in (("echo x # y; ssh h", ["echo"]), ("echo x # don't; ssh h",
                       ('echo "x #y"; ssh h', ["echo", "ssh"]), ("echo 'a #b'; ssh h", ["echo", "ssh"]), ("echo \\#; ssh h", ["echo", "ssh"]), ("echo a # x\nssh h", ["echo", "ssh"]),
                       ("echo x 2>&1 >|f", ["echo"])):
     chk(f"mid-hash 3. command_words({command!r}) is {want}", tool.command_words(command) == want, tool.command_words(command))
+# over lines, in a heredoc, nested, and what counts as white space
+for command in ('echo "a\n#b"; ssh h', "echo 'a\n  #b'; ssh h", "echo ${x:-\n#}; ssh h", "echo a\\\n#b; ssh h", "cat <<E\nit's\nE\necho 'a #b'; ssh h",
+                "echo \"$'\"; echo 'a #b'; ssh h", "echo \"'\" 'a #b'; ssh h", "echo a\r#b; ssh h", "echo a\x0b#b; ssh h", "echo a\x0c#b; ssh h", "echo a\xa0#b; ssh h",
+                "echo ${x:-${y:-a #b} #c}; ssh h", "echo ${x:-`echo a #b`}; ssh h", "echo $(echo a #b\n); ssh h", "echo $(echo a)#b; ssh h",
+                "(a)&&ssh h", "(a)|ssh h", "(a)&ssh h", "echo $((1))|ssh h", "(a)>&2;ssh h"):
+    chk(f"mid-hash 4. {command!r} finds the command after it", "ssh" in tool.command_words(command), tool.command_words(command))
+for command in ("echo $(echo a #b); ssh h", "echo a 2>&1", "echo a >|f", "echo a &>f", "echo a &>>f", "echo a <&0"):
+    chk(f"mid-hash 4. {command!r} gives only echo", tool.command_words(command) == ["echo"], tool.command_words(command))
+for unit in ("$(", "${", "`", " #", "a#", "(#", "\\\n#", '"$('):
+    value = "Bash(x " + unit * (200_000 // len(unit)) + ")"
+    chk(f"mid-hash 4. allow_kind over 200,000 characters of {unit!r} answers", tool.allow_kind(value) in ("pattern", "unread", "net", "all"), "")
+chk("mid-hash 4. the footer says where a comment starts", "a # starts one only at the start of a word" in run(fx("green"))[1], "")
 chk("mid-hash 3. a comment with a quote on an earlier line still parses", tool.part1.words("true # don't\nx y") == ["true", "x", "y"], tool.part1.words("true # don't\nx y"))
 
 for f in TEMPS:
