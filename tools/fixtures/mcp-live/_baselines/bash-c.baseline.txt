@@ -22,6 +22,7 @@
             "echo hi"
           ],
           "command": "bash",
+          "file": ".mcp.json",
           "name": "s",
           "transport": "local-process",
           "url": null

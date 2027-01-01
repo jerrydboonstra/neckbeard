@@ -146,7 +146,7 @@ def mcp_servers(plugin_json, plugin_root=None, notes=None):
     for place, text, cause in found["problems"]:
         # partly read when another place still gave servers; failed when this was all there was
         _note(notes, f"{place}: {text}", "partial" if any(f != place for _, f in servers.values()) else "failed",
-              cause=cause)
+              cause="tool-limit" if cause == "tool-limit" else "target-fault")
     if found["unsure"]:
         _note(notes, f".mcp.json: {ambiguity}", cause="tool-limit")
     if not servers:

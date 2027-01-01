@@ -21,6 +21,7 @@
             "server.py"
           ],
           "command": "python3",
+          "file": ".mcp.json",
           "name": "normal",
           "transport": "local-process",
           "url": null
@@ -30,6 +31,7 @@
             "server.py"
           ],
           "command": "python3",
+          "file": ".mcp.json",
           "name": "hanging",
           "transport": "local-process",
           "url": null
@@ -39,6 +41,7 @@
             "server.py"
           ],
           "command": "python3",
+          "file": ".mcp.json",
           "name": "oversized",
           "transport": "local-process",
           "url": null
@@ -48,6 +51,7 @@
             "server.py"
           ],
           "command": "python3",
+          "file": ".mcp.json",
           "name": "paged",
           "transport": "local-process",
           "url": null

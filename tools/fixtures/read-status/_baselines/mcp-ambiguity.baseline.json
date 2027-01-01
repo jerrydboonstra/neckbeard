@@ -16,6 +16,7 @@
    {
     "args": null,
     "command": "x",
+    "file": ".mcp.json",
     "name": "srv",
     "transport": "local-process",
     "url": null
