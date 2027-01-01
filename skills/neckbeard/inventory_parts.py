@@ -83,7 +83,8 @@ def mcp_declarations(plugin_json, plugin_root=None):
     .mcp.json, then the manifest's servers, and a later one replaces an earlier one of the same name.
 
     Returns {"servers": {name: (whole entry, env included; the file it came from)}, "problems": [(file, text, cause)],
-    "sources": the files that declared at least one server, "refused": bool, "ambiguity": text or None}."""
+    "sources": the files that declared at least one server, "refused": bool, "ambiguity": text or None,
+    "unsure": True when .mcp.json has the top-level shape, which the read notes}."""
     problems, sources, ambiguity, refused, unsure = [], [], None, False, False
     own = plugin_json.get("mcpServers")
     if own is None or own == {}:
@@ -134,22 +135,28 @@ def mcp_declarations(plugin_json, plugin_root=None):
         sources.append("plugin.json")
         servers.update((name, (cfg, "plugin.json")) for name, cfg in own.items())
     return {"servers": servers, "problems": problems, "sources": sources, "refused": refused, "ambiguity": ambiguity,
-            "unsure": unsure}   # unsure: a top-level shape, which the read notes
+            "unsure": unsure}
 
 
-def mcp_servers(plugin_json, plugin_root=None, notes=None):
+def mcp_servers(plugin_json, plugin_root=None, notes=None, unread=None):
     """MCP servers a plugin bundles. Reported because an MCP server is a live
     tool surface with network reach and real side effects, which makes it the
     single highest-consequence thing a plugin can ship.
 
     This tool inspects the declaration only. What the server actually exposes
-    is knowable only by speaking MCP to it, which is out of scope here."""
+    is knowable only by speaking MCP to it, which is out of scope here.
+
+    `unread` is (why, cause) for a plugin.json that is there but was not read."""
     found = mcp_declarations(plugin_json, plugin_root)
     servers, ambiguity = found["servers"], found["ambiguity"]
     for place, text, cause in found["problems"]:
         # partly read when another place still gave servers; failed when this was all there was
         _note(notes, f"{place}: {text}", "partial" if any(f != place for _, f in servers.values()) else "failed",
               cause="tool-limit" if cause == "tool-limit" else "target-fault")
+    # its servers are unknown, so a list from .mcp.json alone is not the whole of it
+    if unread and any(f == ".mcp.json" for _, f in servers.values()):
+        _note(notes, f"plugin.json: {unread[0]}, so its servers were not read", "partial",
+              cause="tool-limit" if unread[1] == "tool-limit" else "target-fault")
     if found["unsure"]:
         _note(notes, f".mcp.json: {ambiguity}", cause="tool-limit")
     if not servers:
