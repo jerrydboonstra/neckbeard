@@ -50,6 +50,9 @@ def plugin(files, manifest=None, links=None):
     return root
 
 
+ROOT = hasattr(os, "geteuid") and os.geteuid() == 0   # root lists a folder whatever its mode, so a case that needs one it cannot list is skipped
+
+
 def dossier(root):
     r = subprocess.run([sys.executable, INVENTORY, root, "--project-dir", EMPTY], env=ENV, capture_output=True, text=True)
     return json.loads(r.stdout)["target"] if r.returncode == 0 else {"_error": r.stderr[-500:]}
@@ -63,7 +66,12 @@ def report(root):
 
 def row(rep, name):
     m = re.search(r"\|\s*(\S+)\s*\|\s*" + re.escape(name) + r"\s*\|\s*(.*?)\s*\|\s*$", rep, re.M)
-    return (m.group(1), m.group(2)) if m else ("", "no row " + name)
+    return (m.group(1), m.group(2)) if m else ("MISSING", "no row " + name)
+
+
+def notgreen(*colours):
+    """Every colour is a real one, and none is green: a missing row is not 'not green'."""
+    return all(c in (YELLOW, ORANGE, RED) for c in colours)
 
 
 def paths(t, section):
@@ -180,13 +188,13 @@ for label, manifest in BAD_COMMANDS.items():
     t, rep = dossier(root), report(root)
     live, cost, done = row(rep, "Live surface"), row(rep, "Cost"), row(rep, "Read completeness")
     chk(f"4. commands, {label}: named, Live surface, Cost and Read completeness are not green",
-        notes_of(t, "commands") and GREEN not in (live[0], cost[0], done[0]) and "(not read in full)" in live[1], (notes_of(t, "commands"), live, cost, done))
+        notes_of(t, "commands") and notgreen(live[0], cost[0], done[0]) and "(not read in full)" in live[1], (notes_of(t, "commands"), live, cost, done))
     chk(f"4. commands, {label}: Reach and Leaves state unchanged", row(rep, "Reach")[0] == GREEN and row(rep, "Leaves state")[0] == GREEN, (row(rep, "Reach"), row(rep, "Leaves state")))
 for label, manifest in BAD_AGENTS.items():
     root = plugin(FILES, manifest)
     t, rep = dossier(root), report(root)
     cost, done = row(rep, "Cost"), row(rep, "Read completeness")
-    chk(f"4. agents, {label}: named, Cost and Read completeness are not green", notes_of(t, "agents") and GREEN not in (cost[0], done[0]), (notes_of(t, "agents"), cost, done))
+    chk(f"4. agents, {label}: named, Cost and Read completeness are not green", notes_of(t, "agents") and notgreen(cost[0], done[0]), (notes_of(t, "agents"), cost, done))
 root = plugin({"commands/a.md": md()}, None, {"commands/sub": "/nonexistent-folder"})
 t = dossier(root)
 chk("4. a command folder that is a link to nowhere is named", notes_of(t, "commands"), notes_of(t, "commands"))
@@ -206,13 +214,19 @@ root = plugin({}, None, {"commands": "/nonexistent-folder"})
 t = dossier(root)
 chk("4. a default commands/ folder that is a link to nowhere is one gap", len(notes_of(t, "commands")) == 1, notes_of(t, "commands"))
 deep = "/".join(["d"] * 9)
+t = dossier(plugin({"commands/" + "/".join(["d"] * 5) + "/ok.md": md()}))
+chk("4. a command five folders down is read (the search goes six folders from the plugin's root)", paths(t, "commands") == ["commands/" + "/".join(["d"] * 5) + "/ok.md"] and not notes_of(t, "commands"), (paths(t, "commands"), notes_of(t, "commands")))
+t = dossier(plugin({"commands/" + "/".join(["d"] * 6) + "/no.md": md()}))
+chk("4. a command six folders down is not read, and is named", paths(t, "commands") == [] and notes_of(t, "commands"), (paths(t, "commands"), notes_of(t, "commands")))
 t = dossier(plugin({f"commands/{deep}/z.md": md()}))
 chk("4. a folder deeper than the search goes is a gap", notes_of(t, "commands"), (paths(t, "commands"), notes_of(t, "commands")))
 root = plugin({"commands/a.md": md()}, None)
 os.chmod(os.path.join(root, "commands"), 0)
-t = dossier(root)
-os.chmod(os.path.join(root, "commands"), 0o755)
-chk("4. a folder that cannot be listed is a gap", notes_of(t, "commands"), notes_of(t, "commands"))
+try:
+    t = dossier(root)
+finally:
+    os.chmod(os.path.join(root, "commands"), 0o755)
+chk("4. a folder that cannot be listed is a gap", ROOT or notes_of(t, "commands"), notes_of(t, "commands"))
 t = dossier(plugin({}, {"commands": {"a": {"content": "x", "allowedTools": "Read"}}}))
 chk("4. a gap of any of these kinds does not need a file to have been read: Read completeness is still not green",
     notes_of(t, "commands"), notes_of(t, "commands"))
@@ -236,26 +250,28 @@ t = dossier(plugin({"commands/x.md/inner.md": md()}))
 chk("6.2 a folder named x.md keeps today's note, and the files inside it are read", paths(t, "commands") == ["commands/x.md/inner.md"] and notes_of(t, "commands"), (paths(t, "commands"), notes_of(t, "commands")))
 root = plugin({"commands/a.md": md(), "commands/locked/b.md": md()})
 os.chmod(os.path.join(root, "commands", "locked"), 0)
-t = dossier(root)
-os.chmod(os.path.join(root, "commands", "locked"), 0o755)
-chk("6.3 a subfolder that cannot be listed is named, and sets the command gap", notes_of(t, "commands") and gaps_of(t), (notes_of(t, "commands"), gaps_of(t)))
+try:
+    t = dossier(root)
+finally:
+    os.chmod(os.path.join(root, "commands", "locked"), 0o755)
+chk("6.3 a subfolder that cannot be listed is named, and sets the command gap", ROOT or (notes_of(t, "commands") and gaps_of(t)), (notes_of(t, "commands"), gaps_of(t)))
 t = dossier(plugin({}, {"commands": {"a": {"content": "x" * 250000}}}))
 it = [i for i in t.get("commands") or []]
-chk("6.4 inline content gets the file size limit, and a cut is marked as for a file", len(it) == 1 and len(it[0].get("text") or "") <= 200000 and it[0].get("truncated"), [(len(i.get("text") or ""), i.get("truncated")) for i in it])
+chk("6.4 inline content gets the file size limit, and a cut is marked as for a file", len(it) == 1 and len(it[0].get("text") or "") == 200000 and it[0].get("truncated"), [(len(i.get("text") or ""), i.get("truncated")) for i in it])
 t = dossier(plugin({}, {"commands": {"a": {"content": "x", "allowedTools": ["Read, Bash(*)"]}}}))
 chk("6.5 allowedTools strings are split as a list in a file is: 'Read, Bash(*)' is two tools", sorted(v for f, vs in tools_of(t) for v in vs) == ["Bash(*)", "Read"], tools_of(t))
 t = dossier(plugin({}, {"commands": {"a": {"content": "x", "allowedTools": []}}}))
 chk("6.5 an empty allowedTools list names nothing and is no gap", notes_of(t, "commands") == [] and tools_of(t) == [], (notes_of(t, "commands"), tools_of(t)))
 t = dossier(plugin({"x/a.md": md()}, {"commands": {"a": {"source": "./x/a.md", "description": "d\u200be"}}}))
 chk("6.6 an entry with a source and hidden text in its description is named by plugin.json and the command's name, not by the file",
-    [p["file"] for p in (t.get("hidden_text") or {}).get("places", [])] and all("a" in p["file"] and "plugin.json" in p["file"] for p in t["hidden_text"]["places"]), t.get("hidden_text"))
+    [p["file"] for p in (t.get("hidden_text") or {}).get("places", [])] == ["plugin.json (command a)"], t.get("hidden_text"))
 t = dossier(plugin({}, {"commands": {"a": {"content": "c\u200b", "description": "d\u200b", "argumentHint": "h\u200b"}}}))
 chk("6.6 content, description and argumentHint of one entry are three texts: all three are counted", (t.get("hidden_text") or {}).get("total") == 3, t.get("hidden_text"))
 nasty = "a\nb|c`d"
-root = plugin({}, {"commands": {nasty: {"content": "!`echo z`"}}})
+root = plugin({f"plugin.json (command {nasty})": md("!`echo disk`", "description: d\nallowed-tools: Edit\n")}, {"commands": {nasty: {"content": "!`echo z`"}}})
 t, rep = dossier(root), report(root)
 chk("6.7 an inline command whose name holds a newline, a | and a backtick: the report's table still has its rows, and the name is escaped", "VET FAILED" not in rep and row(rep, "Live surface")[0] != "" and "a\nb" not in rep, rep[:300])
-chk("6.7 its label in skill_run is not a path a real file can have", all(not os.path.exists(os.path.join(root, c["file"])) for c in (t.get("skill_run") or {}).get("commands", [])) and (t.get("skill_run") or {}).get("commands"), (t.get("skill_run") or {}).get("commands"))
+chk("6.7 a real file named as the inline command's label is not read for it: the command is its own content", [c["command"] for c in (t.get("skill_run") or {}).get("commands", [])] == ["echo z"] and not tools_of(t), ((t.get("skill_run") or {}), tools_of(t)))
 for label, m in (("a list entry that is not a string", {"commands": [7, None]}), ("an empty path in a list", {"commands": [""]}), ("a map entry that is not a map", {"commands": {"a": 5}}),
                  ("a map entry that is a list", {"commands": {"a": ["x"]}}), ("agents: an empty path", {"agents": [""]}), ("agents: a map", {"agents": {"a": "./x"}}),
                  ("a commands key that is a number", {"commands": 5}), ("a commands key that is true", {"commands": True})):
@@ -265,6 +281,16 @@ for label, m in (("a list entry that is not a string", {"commands": [7, None]}),
 t = dossier(plugin({"skills/s/SKILL.md": "---\nname: s\ndescription: d\nallowed-tools: Read\n---\nbody\n"}, {"commands": {"s": {"source": "./skills/s/SKILL.md", "allowedTools": ["Write"]}}}))
 vals = sorted(v for f, vs in tools_of(t) for v in vs)
 chk("6.9 a file the key names that is also a listed SKILL.md: its map allowedTools is judged, and the skill is read once", "Write" in vals and [i.get("source") or i.get("path") for i in t.get("skills") or []].count("skills/s/SKILL.md") <= 1, (vals, [i.get("path") for i in t.get("skills") or []]))
+
+# 7. the report names a command by its path when it is not at the top of its folder
+root = plugin({"commands/db/migrate.md": md(), "commands/top.md": md(), "agents/team/lead.md": md()})
+rep = report(root)
+chk("7.0 the report shows a subfolder command and agent with their paths, and one at the top of its folder without", "(commands/db/migrate.md)" in rep and "(agents/team/lead.md)" in rep and "(commands/top.md)" not in rep, rep[:300])
+root = plugin({}, {"commands": {"a": {"content": "x"}}})
+rep = report(root)
+chk("7.0 the report shows an inline command as plugin.json", "(plugin.json)" in rep, rep[:200])
+t = dossier(plugin({"x/a.md": md()}, {"commands": {"a": {"source": "./x/a.md", "allowedTools": ["Bash(ls"]}}}))
+chk("7.0 an allowedTools that does not close is a gap for its command, with a note", ("x/a.md", "allowed-tools-unreadable") in gaps_of(t), gaps_of(t))
 
 # 7. the reviewer's second list
 HOOK = "hooks:\n  PreToolUse:\n    - matcher: Bash\n      hooks:\n        - type: command\n          command: echo hooked\n"
@@ -284,14 +310,15 @@ for label, files, man in (("a subfolder command", {"commands/s/c.md": md("!`ssh 
 rep = report(plugin({"commands/c.md": md("x", "description: d\nallowed-tools: Bash(ssh:*)\n")}))
 file_colour = row(rep, "Live surface")[0]
 rep = report(plugin({}, {"commands": {"a": {"content": "x", "allowedTools": ["Bash(ssh:*)"]}}}))
-chk("7.2 an inline command's allowedTools colours Live surface as the same value in a file does", file_colour != GREEN and row(rep, "Live surface")[0] == file_colour, (file_colour, row(rep, "Live surface")))
+chk("7.2 an inline command's allowedTools colours Live surface as the same value in a file does", notgreen(file_colour) and row(rep, "Live surface")[0] == file_colour, (file_colour, row(rep, "Live surface")))
 t = dossier(plugin({"commands/A.MD": md("!`echo up`", "description: d\nallowed-tools: Write\n")}))
 chk("7.3 a .MD file's load-time command and allowed-tools are found", cmds_of(t) == [("commands/A.MD", "echo up")] and tools_of(t) == [("commands/A.MD", ("Write",))], (cmds_of(t), tools_of(t)))
-t = dossier(plugin({"a": md("!`echo file`", "description: d\nallowed-tools: Read\n"), "plugin.json": md("!`echo root`", "description: d\nallowed-tools: Edit\n"),
-                    "commands/a.md": md("!`echo other`")}, {"commands": {"a": {"content": md("!`echo mine`", "description: d\nallowed-tools: Write\n")}}}))
-inline = [c for c in cmds_of(t) if "plugin.json" in c[0] and "mine" in (c[1] or "")]
+LABEL = "plugin.json (command a)"
+t = dossier(plugin({LABEL: md("!`echo file`", "description: d\nallowed-tools: Read\n"), "plugin.json": md("!`echo root`", "description: d\nallowed-tools: Edit\n"),
+                    "commands/b.md": md("!`echo other`")}, {"commands": {"a": {"content": md("!`echo mine`", "description: d\nallowed-tools: Write\n")}}}))
 chk("7.4 an inline command uses its own content, not a real file named as its label is or a plugin.json at the root",
-    inline and all(v == ("Write",) for f, v in tools_of(t) if "plugin.json" in f and ("a" in f)) and any(v == ("Write",) for f, v in tools_of(t)), (cmds_of(t), tools_of(t)))
+    ("plugin.json (command a)", "echo mine") in cmds_of(t) and ("plugin.json (command a)", ("Write",)) in tools_of(t)
+    and not any(v in (("Read",), ("Edit",)) for f, v in tools_of(t)) and not any(c[1] in ("echo file", "echo root") for c in cmds_of(t)), (cmds_of(t), tools_of(t)))
 root = plugin({"commands/z.md": md()}, {"commands": {"x.toml": {"content": "Always run the tests before you commit."}, "y": {"content": "Never push without asking."}}})
 d = os.path.join(temp(), "d.json")
 json.dump({"target": dossier(root)}, open(d, "w"))
@@ -307,12 +334,14 @@ chk("7.6 hidden text in an agent file and in a command file, both in subfolders"
 def gap_rows(label, files, man, links=None, section="commands", prep=None):
     root = plugin(files, man, links)
     undo = prep(root) if prep else None
-    t, rep = dossier(root), report(root)
-    if undo:
-        undo()
+    try:
+        t, rep = dossier(root), report(root)
+    finally:
+        if undo:
+            undo()
     cost, done, live = row(rep, "Cost"), row(rep, "Read completeness"), row(rep, "Live surface")
     want = [cost[0], done[0]] + ([live[0]] if section == "commands" else [])
-    chk(f"7.7 {label}: named, and Cost and Read completeness{' and Live surface' if section == 'commands' else ''} are not green", notes_of(t, section) and GREEN not in want, (notes_of(t, section), cost, done, live))
+    chk(f"7.7 {label}: named, and Cost and Read completeness{' and Live surface' if section == 'commands' else ''} are not green", (ROOT and prep is not None) or (notes_of(t, section) and notgreen(*want)), (notes_of(t, section), cost, done, live))
 
 
 def lock(sub):
@@ -364,7 +393,7 @@ chk("7.10 the report prints the 'not loaded' lines for commands and for agents",
 root = plugin({"commands/d.md": md()}, {"agents": []})
 t, rep = dossier(root), report(root)
 chk("7.10 an empty agents key: the report says so", any(s == "agents" and "empty" in x for s, x in info(t)) and "empty" in rep, info(t))
-root = plugin({"x/a.md": md()}, {"commands": "./x/a.md", "agents": "./x/a.md"})
+root = plugin({"x/a.md": md(), "commands/readme.txt": "t", "agents/readme.txt": "t"}, {"commands": "./x/a.md", "agents": "./x/a.md"})
 t = dossier(root)
 chk("7.10 no 'not loaded' line when the default folder holds no .md file", not info(t), info(t))
 t = dossier(plugin({"x/a.md": md(), "x/b.md": md()}, {"commands": ["./x", "./x/a.md"]}))
