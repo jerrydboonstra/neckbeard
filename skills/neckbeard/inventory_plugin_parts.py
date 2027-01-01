@@ -78,7 +78,10 @@ def _names_place(root, value, rel):
     for v in value if isinstance(value, list) else [value]:
         if not isinstance(v, str) or "\x00" in v:
             continue
-        got = os.path.realpath(os.path.join(root, v))
+        try:
+            got = os.path.realpath(os.path.join(root, v))
+        except ValueError:   # a value that can't be a path names no place
+            continue
         if got == place or got.startswith(place + os.sep) or place.startswith(got + os.sep):
             return True
     return False

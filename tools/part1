@@ -1043,8 +1043,10 @@ def unread_parts(t):
 def part_text(text, root=""):
     """A name the target wrote, made harmless in a table cell and a card line: no cell break, tag, code span, link, image,
     emphasis or colour mark."""
-    text = safe(text, root, cap=80).replace("|", "/").replace("://", " ")
-    return re.sub("[`<>\\[\\]!*\\\\\U0001F7E5-\U0001F7EB\U0001F534\U0001F535\U0001F7E0-\U0001F7E4]", "", text)
+    text = safe(text, root, cap=80).replace("|", "/")
+    text = re.sub("[`<>&\\[\\]!*\\\\\U0001F7E5-\U0001F7EB\U0001F534\U0001F535\U0001F7E0-\U0001F7E4]", "", text)
+    # after the removals, so that taking a character out can't put one of these together: a web name GitHub makes a link
+    return re.sub(r"(?i)www\.", "www ", text.replace("://", " "))
 
 
 def part_labels(t, row):

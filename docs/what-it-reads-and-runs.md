@@ -17,6 +17,16 @@ The [README](../README.md#what-it-runs-fetches-and-sends) has the short version.
 - Anything its scripts write to disk outside your project.
 - Any **MCP server** declared in `.mcp.json` or in the manifest's `mcpServers`, with its name, command and transport. For a name in both, the manifest's is listed. A `mcpServers` given as a path or a list is not followed, and the report says so. This remains declaration-only by default. With the explicit `--live-mcp NAME` option, one contained local stdio server can also be initialized and asked only for its advertised metadata. See [What it runs, fetches and sends](#what-it-runs-fetches-and-sends).
 
+**Parts it names and does not read.** For a folder, with or without a plugin manifest, neckbeard names each of these, says where it is, and reads nothing inside it:
+
+- **By a manifest key:** `lspServers`, `monitors` (also `experimental.monitors`), `outputStyles`, `workflows`, `themes` (also `experimental.themes`) and `channels`, when set to anything but an empty value.
+- **By its default place:** `.lsp.json`, `monitors/monitors.json`, `output-styles/`, `workflows/`, `themes/` and `bin/`. An empty folder does not count, and a link is not followed. A place that a manifest key replaces is said to be there and not loaded.
+- **Plugins installed along with it:** each one in `dependencies`, as "also installed, not checked".
+- **What a marketplace listing in view declares for the folder:** the parts above, and commands, agents, skills, hooks and MCP servers. Their paths are not followed.
+- **What it cannot read:** a `plugin.json` or `marketplace.json`, which could declare any part, and a hooks or `mcpServers` declaration.
+
+No row a named part could change shows green: a theme keeps only read completeness off green; `bin/` keeps leaves state, live surface and read completeness; anything else keeps all five. When no listing in view leads to the folder, the report says once that a marketplace listing may add parts and that none was checked; that line changes no colour.
+
 No manifest means a plain pack of rules: neckbeard searches wider for skills, and still checks for hooks, because a directory can carry `hooks/hooks.json` with no manifest at all. A single file works too: point it at someone's `CLAUDE.md` and it compares that file's rules against yours.
 
 **Your rules.** It finds these itself: your global `CLAUDE.md`, the nearest project `CLAUDE.md` above you, every file either one imports with `@path`, your project and personal skills, and the skills of each plugin that project already enables (the ones its manifest loads; a plugin with no readable manifest, or whose marketplace entry has its own `skills` list, is searched wider), whether enabled for you, for the project, locally or by managed settings.
