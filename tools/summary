@@ -84,10 +84,13 @@ SPLIT_AT = {";", "|", "||", "&&", "&", "|&"}
 
 
 def command_words(command):
-    """The first word of each piece of a command, as a basename. The command is cut at newlines, then at | && || ; and & outside
-    quotes (a piece the shell would not cut, such as 'cd /app && x' inside quotes, stays whole); a line shlex cannot parse is cut
-    at those characters wherever they stand. Comments are dropped first (tools/part1's uncommented(): a # starts one only at the start
-    of a word). Each piece goes through tools/part1's words()."""
+    """The first word of each piece of a command, as a basename, in two readings. The first cuts the command at newlines, then at | && || ; and &
+    outside quotes (a piece the shell would not cut, such as 'cd /app && x' inside quotes, stays whole); a line shlex cannot parse is cut at those
+    characters wherever they stand. Comments are dropped first (tools/part1's uncommented(): a # starts one only at the start of a word). Each piece
+    goes through tools/part1's words(). The second reading takes the whole command in one pass, as a shell reads it (part1.shell_pieces): quoted text over
+    lines is one word, a backslash before a newline joins the lines, a heredoc's body is no command, and $( ), backticks, ${ }, (( )) and $'...' are read
+    to their own close. It gives the words the first reading gave, in their order, then each word only it finds, once. A command it cannot follow is read
+    line by line only: it adds nothing."""
     out = []
     for line in part1.uncommented(command).split("\n") if isinstance(command, str) else []:
         try:
@@ -110,6 +113,15 @@ def command_words(command):
             w = part1.words(piece)
             if w:
                 out.append(os.path.basename(w[0]))
+    seen, known = {}, set(out)
+    for piece in part1.shell_pieces(command) or []:
+        if piece not in seen:
+            w = part1.words(piece)
+            name = os.path.basename(w[0]) if w else ""
+            seen[piece] = name if name and part1.FOLLOWED not in name else None   # a name that is itself a $( ) or backticks gives no word; a path in front of it does not matter
+            if seen[piece] and seen[piece] not in known:
+                known.add(seen[piece])
+                out.append(seen[piece])
     return out
 
 
@@ -394,6 +406,7 @@ def footer():
         f"- Live surface: 🟥 a hook or MCP command runs {', '.join(RULES['remote_shell'])} (each a remote shell); "
         f"🟧 any MCP server, any Claude Code mod, an http hook (a hook of type http, also one whose address could not be read), a hook running {', '.join(RULES['network'])} or holding an http:// or https:// URL, or a hook command too long to read; 🟨 any other hook (a command, mcp_tool, prompt or agent hook, or one that could not be read); 🟩 none. 'local scripts only' is said only when every hook is a command hook that was read. "
         "A command word is the first word of each piece, cut at newlines and at | && || ; & outside quotes, comments dropped (a # starts one only at the start of a word), after NAME=value words, by basename; an MCP server's command is compared by its first word and each of its args whole, by basename. "
+        "The command is also read as a whole, as a shell reads it: quoted text over lines, a backslash before a newline and heredocs (their text is no command) are read, and $( ), backticks, ${ } and $'...' are read to their own close. A command this second reading cannot follow (a quote or heredoc that never closes, say) is read line by line only. "
         "The scan does not search inline code (bash -c, node -e), hook script bodies, or commands behind a wrapper (sudo, timeout, command, nohup, exec, xargs, ( ), { }, !, $( ) or backticks).",
         "A command a skill or command file runs as it loads (an inline !`...` or a ```! block in its Markdown) is judged as a hook command is. "
         "A hook in a skill's or command file's frontmatter is judged as a hook in hooks/hooks.json is, and said to be one a skill or command file brings. "
