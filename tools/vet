@@ -151,8 +151,9 @@ print(m)' "$credtokens" "${reader:-/nonexistent}/.credentials.json")
   fi
   echo "vet: $m" >&2; exit 1
 }
-# plugin_version DIR: "=<version>" when the version DIR declares is plain, "!" when it isn't, nothing when it declares none. The first of the
-# three files with a version that isn't null decides. It is checked as a value, never printed unchecked: GitHub reads Markdown and www. words.
+# plugin_version DIR: "=<version>" when the version DIR declares is plain, "!" when it isn't, nothing when it declares none or an empty one. The
+# first of the three files with a version that isn't null decides. It is checked as a value before anything prints it: GitHub turns Markdown and
+# a www. word into a link.
 plugin_version() { python3 -I -c 'import json,re,sys
 for f in (".claude-plugin/plugin.json", "plugin.json", "package.json"):
     try: v = json.load(open(sys.argv[1] + "/" + f))["version"]
@@ -161,7 +162,7 @@ for f in (".claude-plugin/plugin.json", "plugin.json", "package.json"):
     s = str(v).rstrip("\n")
     if s: print("=" + s if re.fullmatch(r"[A-Za-z0-9.+-]+", s, re.ASCII) and "www." not in s.lower() else "!")
     break' "$1"; }
-# plain_name NAME: NAME with each character that isn't an ASCII letter, digit, dot, dash or underscore, and the dot after "www", as a dash
+# plain_name NAME: NAME with a dash for the dot after "www" and for each character that isn't an ASCII letter, digit, dot, dash or underscore
 plain_name() { python3 -I -c 'import re,sys
 print(re.sub(r"(www)\.", r"\1-", re.sub(r"[^A-Za-z0-9._-]", "-", sys.argv[1]), flags=re.I | re.ASCII), end="")' "$1"; }
 
@@ -181,7 +182,7 @@ if [ "${1:-}" = --check ]; then
   [ -d "$target" ] || die "$target is not a folder"
   want=$(plugin_version "$target")
   [ -n "$want" ] || die "no version in $target's plugin.json"
-  # the version itself is not shown: this goes to a CI log
+  # the version is not printed: this goes to a CI log
   case $want in =*) want=${want#=} ;; *) die "$target's version isn't plain, so it can't be checked" ;; esac
   # the header line tools/vet writes: `DATE` · <name or [name](url)> VERSION[ @ `commit`] · made by neckbeard X, where commit is a sha, "<sha> + uncommitted changes" or a release tag
   # (reports made before 2.0.0 put it as `DATE` · neckbeard X · <name or [name](url)> VERSION[ @ `commit`]; both are read)
