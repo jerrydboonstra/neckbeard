@@ -422,7 +422,7 @@ def _parse_events(sources, plugin_root, notes=None, unread=()):
     # With hooks unread beside the ones read, only a hook that was read can answer; "no" would be a guess.
     if not reaches_subagents and (unread or several and not_a_list):
         result["hooks_reach_subagents"] = None
-        result["hooks_reach_subagents_basis"] = "unknown: some hooks were not read"
+        result["hooks_reach_subagents_basis"] = "some hooks were not read"
     # Report both counts. A plugin's own docs usually count distinct scripts,
     # while the registration count is higher whenever one script is wired to
     # more than one event. Reporting only the latter can read as drift against

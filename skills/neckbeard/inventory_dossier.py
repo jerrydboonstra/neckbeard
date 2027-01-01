@@ -298,8 +298,8 @@ def add_read_status(dossier):
       HK1 inventory_hooks -> hooks: a hooks file that is not valid JSON, or whose events container, or
           plugin.json's own hooks value, is the wrong type (key parse_error)
       HK2 inventory_hooks -> hooks: a hooks file that resolves outside the tree (key refused)
-      HK3 read_sources -> hooks: a hooks source (hooks/hooks.json or a manifest value) that cannot be read beside
-          another: missing, outside, not JSON or not an object of events (keys source_errors, parse_error, refused)
+      HK3 read_sources -> hooks: a hooks source (hooks/hooks.json or a manifest value) that cannot be read while
+          others can: missing, outside, not JSON or not an object of events (keys source_errors, parse_error, refused)
       HK4 inventory_hooks -> hooks: plugin.json names a hooks path that is not a file and there is no
           hooks/hooks.json, so the search falls back to the tree (failed, whatever the search finds)
       HK5 _parse_events -> hooks: a malformed event, group or hook entry (key malformed_entries)
