@@ -419,6 +419,17 @@ chk("6j. a closing --- followed by a no-break space ends the frontmatter for loa
 t, rep, live = run(raw(f"name: s\ndescription: a{NBSP}# b{NBSP}c\nallowed-tools: Read"))
 chk("6j. a description holding no-break spaces gives no gap", gaps_of(t) == [] and tools_of(t) == [("skills/s/SKILL.md", ["Read"])], (gaps_of(t), tools_of(t)))
 
+t, rep, live = run(skill("x", f"allowed-tools:\n  {NBSP}- Read\n"))
+chk("6j. a no-break space before a dash makes no list item: a gap", ("skills/s/SKILL.md", "allowed-tools-unreadable") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), tools_of(t), live))
+t, rep, live = run({"skills/s/SKILL.md": "---\nname: s\ndescription: d\n---\x1f\n!`ssh h`\n\n---\nx\n"})
+chk("6j. a closing --- followed by a unit separator does not hide the command after it", [c[3] for c in commands_of(t)] == ["ssh h"] and live[0] == RED, (commands_of(t), live))
+t, rep, live = run(skill("x", f"allowed-tools: Bash(*){NBSP}\n"))
+chk("6j. a no-break space after Bash(*) leaves it orange", live[0] == ORANGE, (tools_of(t), live))
+t, rep, live = run(skill("x", f"allowed-tools: {NBSP}\n"))
+chk("6j. a value of one no-break space is a value, and is listed", tools_of(t) == [("skills/s/SKILL.md", [NBSP])], (tools_of(t), gaps_of(t)))
+t, rep, live = run({"skills/s/SKILL.md": "----\nx\n"})
+chk("6j. an opening line of four dashes is not --- alone: a gap", ("skills/s/SKILL.md", "allowed-tools-unreadable") in gaps_of(t) and live[0] != GREEN, (gaps_of(t), live))
+
 # the guard: ordinary frontmatter (the examples of code.claude.com/docs/en/skills, and this repo's own skills) gives no gap
 ORDINARY = (
     "description: Summarizes uncommitted changes and flags anything risky. Use when the user asks what changed, wants a commit message, or asks to review their diff.",
