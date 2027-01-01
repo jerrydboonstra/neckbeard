@@ -399,5 +399,13 @@ chk("7.10 no 'not loaded' line when the default folder holds no .md file", not i
 t = dossier(plugin({"x/a.md": md(), "x/b.md": md()}, {"commands": ["./x", "./x/a.md"]}))
 chk("7.11 one file reached twice (a folder and a file in it) is listed once", paths(t, "commands") == ["x/a.md", "x/b.md"], paths(t, "commands"))
 
+# 8. from the correctness read
+t = dossier(plugin({"agents/a.md": md()}, {"commands": "./agents"}))
+chk("8.1 a file reached as a command is also an agent when it is in the default agents/ folder: each section reads it once", paths(t, "commands") == ["agents/a.md"] and paths(t, "agents") == ["agents/a.md"], (paths(t, "commands"), paths(t, "agents")))
+t = dossier(plugin({}, {"commands": {"y\u0000z": {"content": "q"}, "w\ud800": {"content": "r"}}}))
+chk("8.2 a command name with a NUL or a lone surrogate does not stop the run", "_error" not in t and len(t.get("commands") or []) == 2, t.get("_error"))
+t = dossier(plugin({"commands/a.md": md()}, {"commands": "./commands/a.md\u0000"}))
+chk("8.3 a path with a NUL is named as not usable, and nothing is read", notes_of(t, "commands") and paths(t, "commands") == [], (notes_of(t, "commands"), paths(t, "commands")))
+
 print(f"\n{len(failures)} failed" if failures else "\nall passed")
 sys.exit(1 if failures else 0)

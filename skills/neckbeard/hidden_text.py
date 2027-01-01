@@ -136,7 +136,10 @@ def file_key(path, root):
     """(the file's real path, its name as the report gives it): a path under the target is named relative to it, any other as written.
     The real path is what says two listings are the one file."""
     full = path if os.path.isabs(path) else os.path.join(root, path)
-    real, top = os.path.realpath(full), os.path.realpath(root)
+    try:
+        real, top = os.path.realpath(full), os.path.realpath(root)
+    except (ValueError, UnicodeError):   # an inline command's name can hold a NUL or a lone surrogate: it is then named as written
+        return path, path
     return real, (os.path.relpath(real, top) if os.path.isabs(path) and real.startswith(top + os.sep) else path)
 
 

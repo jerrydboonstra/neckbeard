@@ -36,7 +36,7 @@ class _Reader:
         self.seen, self.items, self.info = {}, {"commands": [], "agents": []}, []
 
     def note(self, section, text, where, level="partial", cause="target-fault"):
-        n = _note(self.notes[section], text, level, cause=cause)
+        n = _note(self.notes[section], text, level, cause="tool-limit" if cause == "tool-limit" else "target-fault")
         _gap(section, n, where)
         return n
 
@@ -45,7 +45,7 @@ class _Reader:
 
     # -- one file: the item, read once by its real path
     def add_file(self, section, path, refuse=False):
-        key = os.path.realpath(path)
+        key = (section, os.path.realpath(path))
         if key in self.seen:
             return self.seen[key]
         rel, source = self.rel(path), section[:-1]
@@ -118,6 +118,8 @@ class _Reader:
             self.note(section, f"{where}: {value!r} is a {type(value).__name__}, not a path; not read", where)
         elif not value.strip():
             self.note(section, f"{where}: {value!r} is an empty path; not read", where)
+        elif "\x00" in value:
+            self.note(section, f"{where}: {value!r} is not a usable path; not read", where)
         elif not value.startswith("./"):
             self.note(section, f"{where}: {value} does not start with ./; not read", where)
         else:
@@ -160,7 +162,7 @@ class _Reader:
             if isinstance(tools, list) and all(isinstance(t, str) for t in tools):
                 tool_values = tools
             else:
-                self.note("commands", f"{where}: allowedTools is not a list of strings; not read", where)
+                self.note("commands", f"{where}: allowedTools is not a list of strings; it was not judged", where)
         extra = [{"label": inline_label(name), "part": k, "text": spec[k]} for k in MAP_TEXTS if isinstance(spec.get(k), str)]
         if src is not None:
             path, kind = self.named_file("commands", src, f"commands {name}")
@@ -178,7 +180,7 @@ class _Reader:
                 self.note("commands", f"{where}: content is a {type(content).__name__}, not text; not read", where)
                 return
             label = inline_label(name)
-            if label in self.seen:
+            if ("commands", label) in self.seen:
                 return
             text = content[:READ_LIMIT]
             it = {"source": "command", "path": label, "name": name, "description": None, "text": text, "inline": True,
@@ -188,7 +190,7 @@ class _Reader:
             fm, _ = split_frontmatter(text)
             it["description"] = (fm or {}).get("description")
             note_frontmatter(it)
-            self.seen[label] = it
+            self.seen[("commands", label)] = it
             self.items["commands"].append(it)
         if tool_values is not None:
             it.setdefault("map_allowed", []).extend(tool_values)
