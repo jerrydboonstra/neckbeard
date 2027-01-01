@@ -166,14 +166,16 @@ chk("a repo named www.x: the title", r["title"], "# \U0001F50D www-x")
 chk("a repo named www.x: the header's link keeps the name", "[o/www.x](https://github.com/o/www.x)" in header_of(r), True)
 
 
-def folder(name, version="1.0.0", check=False):
+def folder(name, version="1.0.0", check=False, manifest="p", in_repo=False):
     """--facts on a folder called NAME outside any checkout; with CHECK, then --check on the report."""
     tmp = os.path.realpath(tempfile.mkdtemp())
     try:
-        target = os.path.join(tmp, name)
+        target = os.path.join(tmp, *(["repo"] if in_repo else []), name)
         os.makedirs(os.path.join(target, ".claude-plugin"))
         with open(os.path.join(target, ".claude-plugin", "plugin.json"), "w") as f:
-            json.dump({"name": "p", "version": version}, f)
+            json.dump({"name": manifest, "version": version}, f)
+        if in_repo:   # a plugin below the repo's top takes the title from its manifest's name
+            subprocess.run(["git", "init", "-q"], cwd=os.path.join(tmp, "repo"), check=True)
         home, out = os.path.join(tmp, "home"), os.path.join(tmp, "out", "r.md")
         os.makedirs(home)
         env = dict(os.environ, HOME=home, CLAUDE_CONFIG_DIR=home, GIT_CEILING_DIRECTORIES=tmp)
@@ -197,5 +199,34 @@ checked = folder("p", "1.2.3-rc.1+b7", check=True)[3]
 chk("--check, a plain version: current", (checked.returncode, "is current (1.2.3-rc.1+b7)" in checked.stdout), (0, True))
 checked = folder("p", None, check=True)[3]
 chk("--check, a null version: says there is no version", (checked.returncode, "no version" in checked.stderr), (1, True))
+
+# the whole value must match, not its start
+whole("--facts, a version that only starts plain", versioned("1.0](x"))
+# facts has no fit strip, so the judged report
+r = run("header-strip", commit=True, remote="https://github.com/o/www.x")
+chk("a repo named www.x: the fit strip", ("(www-x)" in r["text"], "(www.x)" in r["text"]), (True, False))
+r = run("header-prompt", commit=True, folder="[a](b)")
+chk("a folder named '[a](b)': the prose prompt", ["TARGET: -a--b- 1.0.0. " in c["prompt"] for c in r["calls"] if "Write the prose to" in c["prompt"]], [True])
+rc, title, header, _ = folder("sub", manifest="www.x", in_repo=True)
+chk("a manifest name of www.x in the title", (rc, title), (0, "# \U0001F50D www-x"))
+for name, shown in (("WWW.Example", "WWW-Example"), ("a.www.b", "a.www-b")):
+    rc, title, _, _ = folder(name)
+    chk(f"a folder named {name!r}: the title", (rc, title), (0, f"# \U0001F50D {shown}"))
+
+
+def two_files(first):
+    def put(target):
+        with open(os.path.join(target, ".claude-plugin", "plugin.json"), "w") as f:
+            json.dump({"name": "demo", "version": first}, f)
+        with open(os.path.join(target, "package.json"), "w") as f:
+            json.dump({"version": "1.2.3"}, f)
+    return run("header-files", commit=True, setup=put, extra=("--facts",), fake_body=NO_CLAUDE)
+
+
+whole("a null version falls to package.json", two_files(None), "demo 1.2.3")
+whole("a version that can't be printed does not fall to package.json", two_files("\ud800"))
+checked = folder("p", "1.0\nINJECTED", check=True)[3]
+chk("--check, a version with a line break: its text is in neither stream",
+    (checked.returncode, "isn't plain" in checked.stderr, "INJECTED" in checked.stdout + checked.stderr), (1, True, False))
 
 sys.exit(vet_harness.summary("test_vet_header_link"))
