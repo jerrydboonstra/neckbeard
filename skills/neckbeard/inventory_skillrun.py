@@ -12,15 +12,16 @@ allowed_tools(text)   ("none", []) | ("ok", [tool patterns]) | ("unreadable", wh
 frontmatter_gap(text) why the frontmatter cannot be followed, or None. A key this reader does not see is only "none" when every line
                       of the frontmatter is a form it follows.
 scan(dossier)         the dossier's "skill_run" value, or None when there is nothing to say; adds a read_status section of its own
-                      ("skill_run", notes only) for a file whose frontmatter never closes or whose allowed-tools could not be read.
+                      ("skill_run", notes only) for a file whose frontmatter never closes or whose allowed-tools or hooks could not be read.
 
-Read from the text the dossier holds for each SKILL.md and each commands/*.md file. Companion files, .toml commands, agents and hooks in
-frontmatter are not. Every scan here is one pass over the text.
+Read from the text the dossier holds for each SKILL.md and each commands/*.md file, their frontmatter's hooks too
+(inventory_skillhooks.py). Companion files, .toml commands and agents are not. Every scan here is one pass over the text.
 """
 import bisect
 import os
 import re
 
+import inventory_skillhooks
 from hidden_text import file_key
 from inventory_core import READ_LIMIT, _Note, frontmatter_unclosed, open_regular
 
@@ -184,24 +185,34 @@ def _unfollowed(value):
     return None
 
 
-def allowed_tools(text):
+def _frontmatter(text):
+    """(why it cannot be followed, None), or (None, the lines between its --- fences), or (None, None) when there is none or it never closes."""
     text = (text or "").lstrip(BOM)
     why = frontmatter_gap(text)
     if why:
-        return "unreadable", why
+        return why, None
     lines = _lines(text)
     if frontmatter_unclosed(text) or not lines or lines[0].strip(" \t") != "---":
-        return "none", []
+        return None, None
     end = next((i for i in range(1, len(lines)) if lines[i].strip(" \t") == "---"), len(lines))
-    keys = [i for i in range(1, end) if KEY.match(lines[i])]
-    if len(keys) > 1 or any(INDENTED_KEY.match(lines[i]) for i in range(1, end)):   # a key in a form this does not read is never "none"
+    return None, lines[1:end]
+
+
+def allowed_tools(text):
+    why, lines = _frontmatter(text)
+    if why:
+        return "unreadable", why
+    if lines is None:
+        return "none", []
+    keys = [i for i, ln in enumerate(lines) if KEY.match(ln)]
+    if len(keys) > 1 or any(INDENTED_KEY.match(ln) for ln in lines):   # a key in a form this does not read is never "none"
         return "unreadable", "the key is given twice or indented"
     if not keys:
         return "none", []
     rest = re.sub(r"(?:^|[ \t])#.*$", "", KEY.match(lines[keys[0]]).group(1)).strip(" \t")   # a YAML comment after the value
     block = bool(BLOCK_HEADER.match(rest))
     follow, ended = [], False
-    for ln in lines[keys[0] + 1:end]:
+    for ln in lines[keys[0] + 1:]:
         comment = ln.lstrip(" \t").startswith("#")
         if not ln.strip(" \t") or (comment and not block):   # in a block value an indented # line is text
             continue
@@ -283,7 +294,7 @@ def scan(dossier):
     root = dossier.get("path") or ""
     root = root if os.path.isdir(root) else os.path.dirname(root)
     private = dossier.get("_read_notes") if isinstance(dossier.get("_read_notes"), dict) else {}
-    commands, tools, gaps, notes, seen, have = [], [], [], [], set(), set()
+    commands, tools, hooks, gaps, notes, seen, have = [], [], [], [], [], set(), set()
 
     def gap(file, why):
         if (file, why) not in have:
@@ -313,12 +324,20 @@ def scan(dossier):
             if frontmatter_unclosed(text.lstrip(BOM)):
                 gap(rel, "frontmatter-never-closes")
                 notes.append((rel, "the frontmatter's opening --- has no closing ---; its allowed-tools was not read"))
-            state, vals = allowed_tools(_as_written(real, text))
+            written = _as_written(real, text)
+            state, vals = allowed_tools(written)
             if state == "ok":
                 tools.append({"file": rel, "values": vals})
             elif state == "unreadable":
                 gap(rel, "allowed-tools-unreadable")
                 notes.append((rel, f"allowed-tools could not be read ({vals})"))
+            fm = _frontmatter(written)[1]   # one that cannot be followed is the gap above
+            state, value = inventory_skillhooks.read(fm) if fm is not None else ("none", None)
+            entries, whys = inventory_skillhooks.handlers(value) if state == "ok" else ([], [value] if state == "unreadable" else [])
+            hooks += [{"file": rel, "source": section[:-1], **e} for e in entries]
+            if whys:
+                gap(rel, "hooks-unreadable")
+                notes.append((rel, f"hooks could not be read ({'; '.join(whys)})"))
     for n in private.get("skills") or []:
         if getattr(n, "hides_files", False):
             gap(n.where or ".", "search-gap")
@@ -333,13 +352,15 @@ def scan(dossier):
             n.level, n.cause = "partial", "target-fault"
             section_notes.append(n)
         dossier.setdefault("_read_notes", {})["skill_run"] = section_notes
-    if not (commands or tools or gaps):
+    if not (commands or tools or hooks or gaps):
         return None
     out = {}
     if commands:
         out["commands"] = commands
     if tools:
         out["allowed_tools"] = tools
+    if hooks:
+        out["hooks"] = hooks
     if gaps:
         out["gaps"] = sorted(gaps, key=lambda g: (g["file"], g["why"]))
     return out

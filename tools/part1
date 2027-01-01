@@ -400,8 +400,8 @@ def shown(text):
 
 
 def run_lines(t, root=""):
-    """The Hooks card's lines for the commands a skill or command file runs as it loads and the tools its allowed-tools lets run unasked, each with
-    its file; none when there is nothing. Printed apart from the hooks: they change no count, no Reach, no Cost. A line is a Raw one: its `<` sits
+    """The Hooks card's lines for the commands a skill or command file runs as it loads, the tools its allowed-tools lets run unasked and the
+    hooks its frontmatter holds, each with its file; none when there is nothing. Printed apart from the hooks: they change no count, no Reach, no Cost. A line is a Raw one: its `<` sits
     in a code span, and the file name before it has its backticks turned to ' and its `<` escaped."""
     sr = t.get("skill_run")
     if not isinstance(sr, dict):
@@ -417,6 +417,15 @@ def run_lines(t, root=""):
         if isinstance(a, dict) and isinstance(a.get("file"), str) and isinstance(a.get("values"), list):
             text, cut = shown(", ".join(str(v) for v in a["values"]))
             out.append(Raw(f"- **Lets run unasked** ({where(a['file'])}): {code_span(text)}" + (" (cut)" if cut else "")))
+    for h in as_list(sr.get("hooks")):
+        if isinstance(h, dict) and isinstance(h.get("file"), str):
+            command = h.get("command")
+            text, cut = shown(command if isinstance(command, str) else hook_line(h, root))
+            event = code_span(shown(h.get("event"))[0])
+            matcher = f", matcher {code_span(shown(h['matcher'])[0])}" if isinstance(h.get("matcher"), str) and h["matcher"] else ""
+            used = "command" if h.get("source") == "command" else "skill"
+            out.append(Raw(f"- **Hook when that {used} is used** ({where(h['file'])}): {event}{matcher}: {code_span(text)}"
+                           + (f" ({len(command)} characters)" if cut and isinstance(command, str) else "")))
     return out
 
 
