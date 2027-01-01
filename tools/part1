@@ -376,16 +376,18 @@ def _scan(t, i, closer, depth):
         raise _Unreadable
     n, pieces, cur, pending = len(t), [], [], []
     start = atcmd = True   # start: a word may begin here (a # is a comment); atcmd: the next word is a command's first
-    word, plain, cases, parens = [], True, 0, 0
+    word, plain, cases, parens, pat, cmd_case = [], True, 0, 0, False, False   # pat: in a case's patterns, where text up to a ) is no command
 
     def end_word():
-        nonlocal word, plain, atcmd, cases
+        nonlocal word, plain, atcmd, cases, pat, cmd_case
         if word or not plain:
             w = "".join(word) if plain else ""
             if atcmd and w == "case":
-                cases += 1
+                cases, cmd_case = cases + 1, True
+            elif cmd_case and w == "in":
+                pat, cmd_case = True, False
             elif atcmd and w == "esac":
-                cases = max(0, cases - 1)
+                cases, pat = max(0, cases - 1), False
             atcmd = False
         word, plain = [], True
 
@@ -400,6 +402,8 @@ def _scan(t, i, closer, depth):
 
     while i < n:
         c, two = t[i], t[i:i + 2]
+        if c == ")" and pat:
+            end_word()   # an esac before the ) ends the case
         if c == "\\":
             if two == "\\\n":
                 i += 2
@@ -467,6 +471,19 @@ def _scan(t, i, closer, depth):
             j = _arith_end(t, i + 2)
             cur.append(t[i:j])
             i, start, plain = j, False, False
+        elif pat and c == "|":   # a case pattern goes on
+            cur.append(c)
+            i, start = i + 1, True
+        elif pat and c == "(" and not "".join(cur).strip():
+            i += 1
+        elif pat and c == ")":   # the pattern ends: what stood before it is no command
+            cur.clear()
+            word, plain, atcmd, pat = [], True, True, False
+            i, start = i + 1, True
+        elif c == ";" and t[i + 1:i + 2] in (";", "&"):   # ;; ;& ;;& end a case branch: a pattern follows
+            cut()
+            i, start = i + (3 if t[i:i + 3] == ";;&" else 2), True
+            pat = bool(cases)
         elif c == ";" or (c == "|" and t[i - 1:i] != ">") or (c == "&" and t[i - 1:i] not in ("<", ">") and t[i + 1:i + 2] != ">"):
             cut()
             i, start = i + 1, True

@@ -78,11 +78,15 @@ HARMLESS = [
     ("comment", "echo a # see <<E\necho b"),
     ("ansi", "echo $'don\\'t; ssh h'"),
     ("a case inside $( )", "X=\"$(case x in\nx) echo \"a; ssh b\";;\nesac)\""),
+    ("a case pattern on its own line", "case $x in\nssh) echo hi\n;;\nesac"),
+    ("a case pattern after a |", "case $x in a|ssh) echo hi;; esac"),
+    ("a case pattern in brackets", "case $x in\n  (ssh) echo hi;;\nesac"),
 ]
 # the row each harmless block gives today (tools/summary, Live surface), as the report prints it: written out, not computed
 ROW = "\U0001F7E8 1 hook command, local scripts only"
 ROWS = {name: ROW for name, command in HARMLESS}
-ROWS["${ } in quotes"] = "\U0001F7E5 runs ssh (a remote shell)"   # red today and after: the ssh is found by today's reading
+for red in ("${ } in quotes", "a case pattern on its own line", "a case pattern after a |"):   # red today and after: today's reading finds the ssh, and this change leaves that alone
+    ROWS[red] = "\U0001F7E5 runs ssh (a remote shell)"
 # what a shell runs: the second reading must find it
 REAL = [
     ("must 2", "curl \\\n -s x", "curl"),
@@ -94,10 +98,12 @@ REAL = [
     ("must 5, a quoted word does not", "cat <<'E'\nx \\\nE\n" + Q3, "ssh"),
     ("must 6", "(( x = 1<<2 )); " + Q3, "ssh"),
     ("after a substitution", "X=\"$(cat <<'E'\nit's\nE\n)\"\n" + Q3, "ssh"),
+    ("<<- strips leading tabs from its end line", "cat <<-E\n\tit's\n\tE\n" + Q3, "ssh"),
     ("after backticks with a heredoc", "X=`cat <<'E'\nit's\nE\n`\n" + Q3, "ssh"),
     ("after a ${ }", "echo \"${X:-a}\"\n" + Q3, "ssh"),
     ("after a <<<", "echo <<< 'it'\n" + Q3, "ssh"),
     ("after a << in quotes", "echo 'a <<E'\n" + Q3, "ssh"),
+    ("after a case block", "case x in\na) echo 'q\nr';;\nb) echo b;;\nesac\n" + Q3, "ssh"),
     ("after a case inside $( )", "X=\"$(case x in\nx) echo a;;\nesac)\"\n" + Q3, "ssh"),
     ("a NAME=value over lines", "A='x\ny' ssh h", "ssh"),
     ("env with a value over lines", "env A='x\ny' ssh h", "ssh"),
@@ -114,7 +120,7 @@ for number, command, want in HELD:
 # 2. harmless blocks add nothing
 for name, command in HARMLESS:
     added = tool.command_words(command)[len(today(command)):]
-    chk(f"harmless, {name}: no word is added but a plain first word", set(added) <= {"echo", "git", "cat", "python3"}, added)
+    chk(f"harmless, {name}: no word is added but a plain first word", set(added) <= {"echo", "git", "cat", "python3", "esac"}, added)
 for name, command, word in REAL:
     chk(f"{name}: {word} is found", word in tool.command_words(command), tool.command_words(command))
 # 3. text the second reading cannot follow adds nothing
@@ -174,6 +180,8 @@ for name, path in SHELLS.items():
     print(f"shell {name}: " + (path if path else "not on this host, skipped"))
 chk("a run with no bash and no dash proves nothing", bool(SHELLS["bash"] or SHELLS["dash"]), SHELLS)
 BIN = tempfile.mkdtemp()
+import atexit
+atexit.register(shutil.rmtree, BIN, True)   # also when a step below raises
 for program in ("ssh", "curl"):
     open(os.path.join(BIN, program), "w").write('#!/bin/sh\necho RAN-%s >> "$LOG"\n' % program)
     os.chmod(os.path.join(BIN, program), 0o755)
@@ -213,8 +221,12 @@ def ran(command, leave_out=()):
         try:
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, 9)
-            proc.wait()
+            pass
+        try:
+            os.killpg(proc.pid, 9)   # also what a shell left running in the background
+        except ProcessLookupError:
+            pass
+        proc.wait()
         got |= {line.replace("RAN-", "") for line in open(log).read().split()}
     return got
 
@@ -232,7 +244,7 @@ try:
         # curl is one some shell here runs; and at least 40 of them are commands a shell runs that today's reading misses and the new one finds
         WHOLE = ["echo 'a\nb'", "echo \"a\nb\"", "cat <<E\nx\nE\n", "cat <<'E'\nit's\nE\n", "cat <<-E\n\tit's\n\tE\n", "echo \"$(echo 'x; y')\"", "X=`echo a`", "X=\"`cat <<'E'\nit's\nE\n`\"",
                  "echo ${X:-a}", "echo ${X:-b}", "echo $((1+2))", "echo $'a\\'b'", "echo a # don't\n", "echo a # x \\\n", "echo 'a <<E'", "echo <<< 'it'",
-                 "X=\"$(case x in\nx) echo a;;\nesac)\"", "(( 1<<2 ))", "echo a \\\n b", "echo 'c\nd'", "true"]
+                 "X=\"$(case x in\nx) echo a;;\nesac)\"", "case x in\nssh) echo hi\n;;\nesac", "(( 1<<2 ))", "echo a \\\n b", "echo 'c\nd'", "true"]
         BROKEN = ["'", "\"", "$(", "<<E\n", "`", "${", "$'"]
         JOIN = ["; ", "\n", " && ", "; ", "\n"]
         commands = []
