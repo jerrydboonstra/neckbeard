@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""command-agent-paths: the command and agent files Claude Code loads are read and reported: in subfolders at any depth, named by plugin.json's
+`commands` (a path, a list, a map with source or content) and `agents` (a path or a list), and a part that cannot be reached is named, and keeps
+the rows it could have changed off green.
+
+    python3 tools/test_command_agent_paths.py
+"""
+import atexit, json, os, re, shutil, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+NB = os.path.dirname(HERE)
+INVENTORY = os.path.join(NB, "skills", "neckbeard", "inventory.py")
+VET = os.path.join(HERE, "vet")
+TEMPS = []
+atexit.register(lambda: [shutil.rmtree(t, ignore_errors=True) for t in TEMPS])
+failures = []
+GREEN, YELLOW, ORANGE, RED = "🟩", "🟨", "🟧", "🟥"
+
+
+def chk(name, ok, detail=""):
+    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f"  {str(detail)[:600]}"))
+    if not ok:
+        failures.append(name)
+
+
+def temp():
+    d = tempfile.mkdtemp(prefix="cmd-agent-paths-")
+    TEMPS.append(d)
+    return d
+
+
+EMPTY = temp()
+ENV = {"PATH": os.environ["PATH"], "HOME": EMPTY, "CLAUDE_CONFIG_DIR": EMPTY}
+
+
+def plugin(files, manifest=None, links=None):
+    """A plugin folder. `manifest` is plugin.json's content (None: no plugin.json); `links` maps a link's path to its target (relative to the plugin)."""
+    root = os.path.join(temp(), "p")
+    os.makedirs(root)
+    if manifest is not False:
+        files = {".claude-plugin/plugin.json": json.dumps({"name": "demo", "version": "1.0.0", **(manifest or {})}), **files}
+    for rel, text in files.items():
+        p = os.path.join(root, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(text)
+    for rel, target in (links or {}).items():
+        os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
+        os.symlink(target, os.path.join(root, rel))
+    return root
+
+
+def dossier(root):
+    r = subprocess.run([sys.executable, INVENTORY, root, "--project-dir", EMPTY], env=ENV, capture_output=True, text=True)
+    return json.loads(r.stdout)["target"] if r.returncode == 0 else {"_error": r.stderr[-500:]}
+
+
+def report(root):
+    out = os.path.join(temp(), "report.md")
+    v = subprocess.run([VET, root, out, "--facts"], env=ENV, capture_output=True, text=True)
+    return open(out, encoding="utf-8").read() if v.returncode == 0 else "VET FAILED: " + v.stderr[-500:]
+
+
+def row(rep, name):
+    m = re.search(r"\|\s*(\S+)\s*\|\s*" + re.escape(name) + r"\s*\|\s*(.*?)\s*\|\s*$", rep, re.M)
+    return (m.group(1), m.group(2)) if m else ("", "no row " + name)
+
+
+def paths(t, section):
+    return sorted(i.get("path") if not i.get("inline") else f"plugin.json:{i.get('name')}" for i in t.get(section) or [])
+
+
+def md(body="Do it.", fm="description: d\n"):
+    return f"---\n{fm}---\n{body}\n"
+
+
+def notes_of(t, section):
+    r = t.get("read_status") or {}
+    s = r.get(section)
+    return [str(n) for n in (s.get("notes") if isinstance(s, dict) else []) or []]
+
+
+def gaps_of(t):
+    return sorted((g.get("file"), g.get("why")) for g in (t.get("skill_run") or {}).get("gaps", []))
+
+
+def tools_of(t):
+    return sorted((a.get("file"), tuple(a.get("values"))) for a in (t.get("skill_run") or {}).get("allowed_tools", []))
+
+
+def cmds_of(t):
+    return sorted((c.get("file"), c.get("command")) for c in (t.get("skill_run") or {}).get("commands", []))
+
+
+# 1. plugin.json's keys: each form is read; the default folder the key replaces is not counted
+t = dossier(plugin({"x/a.md": md(), "x/b.md": md(), "other/c.md": md(), "commands/d.md": md()}, {"commands": "./x/a.md"}))
+chk("1. commands: one file path is read, the default folder is not", paths(t, "commands") == ["x/a.md"], paths(t, "commands"))
+t = dossier(plugin({"x/a.md": md(), "x/b.md": md(), "commands/d.md": md()}, {"commands": ["./x/a.md", "./x/b.md"]}))
+chk("1. commands: a list of files", paths(t, "commands") == ["x/a.md", "x/b.md"], paths(t, "commands"))
+t = dossier(plugin({"x/a.md": md(), "x/s/b.md": md(), "commands/d.md": md()}, {"commands": "./x"}))
+chk("1. commands: a folder is read with its subfolders", paths(t, "commands") == ["x/a.md", "x/s/b.md"], paths(t, "commands"))
+t = dossier(plugin({"x/a.md": md(), "commands/d.md": md()}, {"commands": {"go": {"source": "./x/a.md", "description": "d"}}}))
+chk("1. commands: a map entry with source reads that file", paths(t, "commands") == ["x/a.md"], paths(t, "commands"))
+t = dossier(plugin({"commands/d.md": md()}, {"commands": {"go": {"content": "Inline text.", "description": "d"}}}))
+chk("1. commands: an inline command is an item named by its command name, shown as plugin.json", paths(t, "commands") == ["plugin.json:go"], paths(t, "commands"))
+t = dossier(plugin({"x/a.md": md(), "x/b.md": md(), "agents/d.md": md()}, {"agents": ["./x/a.md", "./x/b.md"]}))
+chk("1. agents: a list of files, the default folder is not counted", paths(t, "agents") == ["x/a.md", "x/b.md"], paths(t, "agents"))
+t = dossier(plugin({"x/a.md": md(), "agents/d.md": md()}, {"agents": "./x/a.md"}))
+chk("1. agents: one file path", paths(t, "agents") == ["x/a.md"], paths(t, "agents"))
+t = dossier(plugin({"x/a.md": md(), "commands/d.md": md()}, {"commands": "./x/a.md"}))
+chk("1. a key that names nothing in the default folder: one line says the folder is there and not loaded",
+    [i for i in t.get("commands_info") or [] if i.get("section") == "commands" and "not loaded" in i.get("text", "")], t.get("commands_info"))
+t = dossier(plugin({"commands/d.md": md()}, {"commands": "./commands/d.md"}))
+chk("1. a key naming a file in the default folder gives no 'not loaded' line", not [i for i in t.get("commands_info") or [] if "not loaded" in i.get("text", "")], t.get("commands_info"))
+for empty in ([], {}, "", None):
+    t = dossier(plugin({"commands/d.md": md()}, {"commands": empty}))
+    chk(f"1. an empty commands key ({empty!r}) reads the default folder and says the key is empty",
+        paths(t, "commands") == ["commands/d.md"] and any("empty" in i.get("text", "") for i in t.get("commands_info") or []), (paths(t, "commands"), t.get("commands_info")))
+t = dossier(plugin({"commands/d.md": md()}, {"commands": []}))
+chk("1. the empty-key line is not a read note (no section turns partial for it)", notes_of(t, "commands") == [], notes_of(t, "commands"))
+
+# 2. subfolders, with no plugin.json, in folders with third-party names, in a folder another plugin lists
+t = dossier(plugin({"commands/db/migrate.md": md(), "commands/db/x/y.md": md(), "agents/team/lead.md": md()}))
+chk("2. subfolders of commands/ and agents/ are read, with their paths", paths(t, "commands") == ["commands/db/migrate.md", "commands/db/x/y.md"] and paths(t, "agents") == ["agents/team/lead.md"], (paths(t, "commands"), paths(t, "agents")))
+t = dossier(plugin({"commands/db/migrate.md": md(), "agents/team/lead.md": md()}, False))
+chk("2. with no plugin.json, subfolders are read too", paths(t, "commands") == ["commands/db/migrate.md"] and paths(t, "agents") == ["agents/team/lead.md"], (paths(t, "commands"), paths(t, "agents")))
+t = dossier(plugin({"commands/vendor/a.md": md(), "commands/node_modules/b.md": md(), "commands/.git/c.md": md(), "agents/vendor/d.md": md()}))
+chk("2. folders named vendor, node_modules or .git are read", paths(t, "commands") == ["commands/.git/c.md", "commands/node_modules/b.md", "commands/vendor/a.md"] and paths(t, "agents") == ["agents/vendor/d.md"], (paths(t, "commands"), paths(t, "agents")))
+t = dossier(plugin({"commands/sub/a.md": md(), ".claude-plugin/marketplace.json": json.dumps({"name": "m", "plugins": [{"name": "inner", "source": "./commands/sub"}]})}))
+chk("2. a folder another plugin in the marketplace lists is read", paths(t, "commands") == ["commands/sub/a.md"], paths(t, "commands"))
+t = dossier(plugin({"commands/A.MD": md(), "commands/B.Md": md(), "commands/c.txt": md(), "agents/D.MD": md(), "agents/e.json": "{}"}))
+chk("2. a .md name in any letter case is read, other files are passed over without a note", paths(t, "commands") == ["commands/A.MD", "commands/B.Md"] and paths(t, "agents") == ["agents/D.MD"] and notes_of(t, "commands") == [] and notes_of(t, "agents") == [], (paths(t, "commands"), paths(t, "agents"), notes_of(t, "commands")))
+t = dossier(plugin({"commands/a.toml": 'description = "d"\nprompt = "p"\n', "commands/sub/b.toml": 'prompt = "p"\n', "x/c.toml": 'prompt = "p"\n'}, {"commands": "./commands/"}))
+chk("2. .toml commands are read at the top of commands/ only, also when the key names ./commands/", paths(t, "commands") == ["commands/a.toml"], paths(t, "commands"))
+
+# 3. what a command says as it loads is judged as for a file in commands/
+t = dossier(plugin({}, {"commands": {"one": {"content": md("!`echo one`")}, "two": {"content": md("!`echo two`")}}}))
+chk("3. two inline commands each keep their own load-time command, told apart by name", sorted(c[1] for c in cmds_of(t)) == ["echo one", "echo two"] and len({c[0] for c in cmds_of(t)}) == 2
+    and all("plugin.json" in c[0] for c in cmds_of(t)), cmds_of(t))
+t = dossier(plugin({"x/a.md": md("x", "description: d\nallowed-tools: Read\n")}, {"commands": {"a": {"source": "./x/a.md", "allowedTools": ["Bash(ls:*)"]}, "b": {"source": "./x/a.md", "allowedTools": ["Write"]}}}))
+vals = sorted(v for f, vs in tools_of(t) for v in vs)
+chk("3. one file named by two entries with different allowedTools: every value is judged, the file is listed once", vals == ["Bash(ls:*)", "Read", "Write"] and paths(t, "commands") == ["x/a.md"], (tools_of(t), paths(t, "commands")))
+t = dossier(plugin({}, {"commands": {"a": {"content": "Inline.", "allowedTools": ["Bash(curl:*)"]}}}))
+chk("3. allowedTools in the map is an allowed-tools value of that command", any("Bash(curl:*)" in vs for f, vs in tools_of(t)), tools_of(t))
+t = dossier(plugin({"commands/s/c.md": md("!`echo deep`", "description: d\nallowed-tools: Write\n")}))
+chk("3. a command in a subfolder: its load-time command and allowed-tools are found", cmds_of(t) == [("commands/s/c.md", "echo deep")] and tools_of(t) == [("commands/s/c.md", ("Write",))], (cmds_of(t), tools_of(t)))
+t = dossier(plugin({}, {"commands": {"a": {"content": "Hidden\u200bhere."}}}))
+chk("3. hidden text in an inline command is found", (t.get("hidden_text") or {}).get("total") == 1, t.get("hidden_text"))
+t = dossier(plugin({}, {"commands": {"a": {"content": "x", "description": "bad\u200bword", "argumentHint": "[a\u200b]"}}}))
+chk("3. hidden text in a map entry's description and argumentHint is found", (t.get("hidden_text") or {}).get("total") == 2, t.get("hidden_text"))
+t = dossier(plugin({}, {"commands": {"a": {"content": "x\u200b"}, "b": {"content": "y\u200b"}}}))
+chk("3. two inline commands with hidden text are two places", (t.get("hidden_text") or {}).get("total") == 2, t.get("hidden_text"))
+t = dossier(plugin({"x/a.md": md("y")}, {"commands": {"a": {"source": "./x/a.md", "allowedTools": "Read", "model": "x", "other": 1}}}))
+chk("3. a wrong allowedTools is a gap, the command is still read; model and unknown fields are ignored", paths(t, "commands") == ["x/a.md"] and notes_of(t, "commands"), (paths(t, "commands"), notes_of(t, "commands")))
+t = dossier(plugin({"x/a.md": md("y")}, {"commands": {"a": {"source": "./x/a.md", "model": "x", "other": 1}}}))
+chk("3. model and unknown fields alone are not a bad shape", notes_of(t, "commands") == [], notes_of(t, "commands"))
+
+# 4. gaps: named, and the rows they could have changed are not green
+BAD_COMMANDS = {
+    "missing file": {"commands": "./nope.md"},
+    "leaves the plugin": {"commands": "../x.md"},
+    "no ./": {"commands": "x/a.md"},
+    "both source and content": {"commands": {"a": {"source": "./x/a.md", "content": "c"}}},
+    "neither source nor content": {"commands": {"a": {"description": "d"}}},
+    "source is not .md": {"commands": {"a": {"source": "./x/t.txt"}}},
+    "a file that is not .md": {"commands": "./x/t.txt"},
+    "an entry of a wrong type": {"commands": [7]},
+}
+BAD_AGENTS = {
+    "missing file": {"agents": "./nope.md"},
+    "leaves the plugin": {"agents": "../x.md"},
+    "no ./": {"agents": "x/a.md"},
+    "a folder": {"agents": "./x"},
+    "a file that is not .md": {"agents": "./x/t.txt"},
+    "an entry of a wrong type": {"agents": [7]},
+}
+FILES = {"x/a.md": md(), "x/t.txt": "t"}
+for label, manifest in BAD_COMMANDS.items():
+    root = plugin(FILES, manifest)
+    t, rep = dossier(root), report(root)
+    live, cost, done = row(rep, "Live surface"), row(rep, "Cost"), row(rep, "Read completeness")
+    chk(f"4. commands, {label}: named, Live surface, Cost and Read completeness are not green",
+        notes_of(t, "commands") and GREEN not in (live[0], cost[0], done[0]) and "(not read in full)" in live[1], (notes_of(t, "commands"), live, cost, done))
+    chk(f"4. commands, {label}: Reach and Leaves state unchanged", row(rep, "Reach")[0] == GREEN and row(rep, "Leaves state")[0] == GREEN, (row(rep, "Reach"), row(rep, "Leaves state")))
+for label, manifest in BAD_AGENTS.items():
+    root = plugin(FILES, manifest)
+    t, rep = dossier(root), report(root)
+    cost, done = row(rep, "Cost"), row(rep, "Read completeness")
+    chk(f"4. agents, {label}: named, Cost and Read completeness are not green", notes_of(t, "agents") and GREEN not in (cost[0], done[0]), (notes_of(t, "agents"), cost, done))
+root = plugin({"commands/a.md": md()}, None, {"commands/sub": "/nonexistent-folder"})
+t = dossier(root)
+chk("4. a command folder that is a link to nowhere is named", notes_of(t, "commands"), notes_of(t, "commands"))
+root = plugin({"real/b.md": md()}, None, {"commands/out": "../../../../../../etc"})
+t = dossier(root)
+chk("4. a subfolder that is a link out of the plugin is one gap and not walked", notes_of(t, "commands") and not any("etc" in p for p in paths(t, "commands")), (notes_of(t, "commands"), paths(t, "commands")))
+root = plugin({"real/b.md": md()}, None, {"commands/inside": "../real"})
+t = dossier(root)
+chk("4. a subfolder that is a link to a folder inside the plugin is followed once", paths(t, "commands") == ["real/b.md"] or paths(t, "commands") == ["commands/inside/b.md"], paths(t, "commands"))
+root = plugin({"store/c.md": md()}, None, {"commands": "store"})
+t = dossier(root)
+chk("4. a default commands/ folder that is a link leading inside is followed", len(paths(t, "commands")) == 1 and not notes_of(t, "commands"), (paths(t, "commands"), notes_of(t, "commands")))
+root = plugin({}, None, {"commands": "/nonexistent-folder"})
+t = dossier(root)
+chk("4. a default commands/ folder that is a link to nowhere is one gap", len(notes_of(t, "commands")) == 1, notes_of(t, "commands"))
+deep = "/".join(["d"] * 9)
+t = dossier(plugin({f"commands/{deep}/z.md": md()}))
+chk("4. a folder deeper than the search goes is a gap", notes_of(t, "commands"), (paths(t, "commands"), notes_of(t, "commands")))
+root = plugin({"commands/a.md": md()}, None)
+os.chmod(os.path.join(root, "commands"), 0)
+t = dossier(root)
+os.chmod(os.path.join(root, "commands"), 0o755)
+chk("4. a folder that cannot be listed is a gap", notes_of(t, "commands"), notes_of(t, "commands"))
+t = dossier(plugin({}, {"commands": {"a": {"content": "x", "allowedTools": "Read"}}}))
+chk("4. a gap of any of these kinds does not need a file to have been read: Read completeness is still not green",
+    notes_of(t, "commands"), notes_of(t, "commands"))
+root = plugin({"commands/s/c.md": md()}, {"commands": "./nope"})
+rep = report(root)
+chk("4. a gap in commands is in skill_run's gaps (so Live surface sees it)", gaps_of(dossier(root)) != [], gaps_of(dossier(root)))
+
+# 5. a plugin with none of these: the report is as today
+root = plugin({"commands/a.md": md("plain"), "agents/b.md": md("plain")})
+t, rep = dossier(root), report(root)
+chk("5. an ordinary plugin: no commands_info, no read notes, Live surface, Cost and Read completeness green",
+    not t.get("commands_info") and not notes_of(t, "commands") and not notes_of(t, "agents") and row(rep, "Live surface")[0] == GREEN
+    and row(rep, "Cost")[0] == GREEN and row(rep, "Read completeness")[0] == GREEN, (t.get("commands_info"), row(rep, "Live surface"), row(rep, "Cost")))
+
+print(f"\n{len(failures)} failed" if failures else "\nall passed")
+sys.exit(1 if failures else 0)
