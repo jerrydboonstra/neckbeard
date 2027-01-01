@@ -473,5 +473,29 @@ chk("6e. a load-time command that may reach the network says so in the line", "m
 t, rep, live = run(skill("plain text"))
 chk("7. none of these: no skill_run key, no new line, Live surface green", "skill_run" not in t and "Runs as it loads" not in rep and "Lets run unasked" not in rep and live[0] == GREEN, (t.get("skill_run"), live))
 
+# 8. an unquoted value or item that starts with a character YAML reserves is a gap, never a list of tools
+def value_of(fm):
+    return SR.allowed_tools(f"---\nname: s\n{fm}---\nx\n") if SR else ("missing", "")
+
+
+for odd in ("|-#", ">#", "|x", "|2x", "> Read", "@Read", "`Read`", "%Read", "}Read", "]Read", ",Read", "? Read", "- Read", ": Read", "* Read"):
+    got = value_of(f"allowed-tools: {odd}\n  # Bash(*)\n")
+    chk(f"8. a value {odd!r} is a gap", got[0] == "unreadable", got)
+for odd in ("@Read", "- Read", "|", "> x"):
+    got = value_of(f"allowed-tools:\n  - Read\n  - {odd}\n")
+    chk(f"8. a list item {odd!r} is a gap", got[0] == "unreadable", got)
+got = value_of("allowed-tools: [Read, @x]\n")
+chk("8. an item of an inline list is a gap", got[0] == "unreadable", got)
+t, rep, live = run(skill("x", "allowed-tools: '@Read'\n"))
+chk("8. a quoted value reads as a list", tools_of(t) == [(SK, ["@Read"])] and not gaps_of(t), (tools_of(t), gaps_of(t)))
+t, rep, live = run(skill("x", "allowed-tools: @Read\n"))
+chk("8. the report's Live surface is not green", (SK, "allowed-tools-unreadable") in gaps_of(t) and live[0] not in ("", GREEN), (gaps_of(t), live))
+for ordinary in ("Read", "Bash(git *)", "*", '"- Read"', "'|x'", '"@a Read"', "[Read, '@x']"):
+    got = value_of(f"allowed-tools: {ordinary}\n")
+    chk(f"8. an ordinary value {ordinary!r} is read", got[0] not in ("unreadable", "none") and got[1], got)
+for head in ("|", ">", "|-", ">-", "|2"):
+    got = value_of(f"allowed-tools: {head}\n  Read\n")
+    chk(f"8. a block under {head!r} is read", got == value_of("allowed-tools: Read\n"), got)
+
 print(f"\n{len(failures)} failed" if failures else "\nall passed")
 sys.exit(1 if failures else 0)
