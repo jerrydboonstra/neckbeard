@@ -298,7 +298,8 @@ def add_read_status(dossier):
       HK1 inventory_hooks -> hooks: a hooks file that is not valid JSON, or whose events container, or
           plugin.json's own hooks value, is the wrong type (key parse_error)
       HK2 inventory_hooks -> hooks: a hooks file that resolves outside the tree (key refused)
-      HK3 _merge_hook_list -> hooks: a listed hooks file that is missing, outside or not JSON
+      HK3 read_sources -> hooks: a hooks source (hooks/hooks.json or a manifest value) that cannot be read beside
+          another: missing, outside, not JSON or not an object of events (keys source_errors, parse_error, refused)
       HK4 inventory_hooks -> hooks: plugin.json names a hooks path that is not a file, so the search
           falls back to the tree (failed, whatever the search finds)
       HK5 _parse_events -> hooks: a malformed event, group or hook entry (key malformed_entries)
@@ -419,8 +420,10 @@ def add_read_status(dossier):
             add("hooks", f"{hf}: {hooks['parse_error']}", "failed", cause="target-fault")
         if hooks.get("refused"):
             add("hooks", f"{hf}: {hooks['refused']}", "failed", cause="tool-limit")
-        for m in hooks.get("malformed_entries") or []:
-            add("hooks", f"{hf}: {m}", cause="target-fault")
+        for e in hooks.get("source_errors") or []:
+            add("hooks", f"{e['file']}: {e['reason']}", "failed" if hooks.get("has_hooks") == "unknown" else "partial", cause=e["cause"])
+        for m in hooks.get("malformed_entries") or []:   # with several sources each entry already starts with its own file
+            add("hooks", m if hooks.get("hook_files") else f"{hf}: {m}", cause="target-fault")
         for key in ("unresolved_hooks", "unidentifiable_hooks"):
             if hooks.get(key):
                 head = f"{hf}: {key.split('_')[0]} hooks: "

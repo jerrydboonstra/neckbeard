@@ -144,9 +144,11 @@ def bad_case(name, t, report, named):
     got = [e for e, c, _ in commands(t) if c == CURL["command"]]
     chk(f"3. {name}: the good source is listed and coloured",
         got == ["Stop"] and "reach the network" in row(report, "Live surface"), (h, row(report, "Live surface")))
-    chk(f"3. {name}: partly read, and the bad source is named",
-        h.get("has_hooks") == "partial" and s.get("state") == "partial" and any(named in n for n in s.get("notes") or []),
-        (h.get("has_hooks"), s))
+    own = [n for n in s.get("notes") or [] if n.startswith(named)]
+    good = next((f for _, c, f in commands(t) if c == CURL["command"]), None)
+    chk(f"3. {name}: partly read, and a note starts with the bad source's name and does not name the good one",
+        h.get("has_hooks") == "partial" and s.get("state") == "partial" and own and not any(good and good in n for n in own),
+        (h.get("has_hooks"), good, s))
 
 
 for kind, body in BAD.items():
@@ -161,7 +163,7 @@ for name, target in (("leaves the plugin", os.path.join(OUTSIDE, "o.json")), ("i
 t, report = look(plugin({DEFAULT: GOOD}, "./extra/gone.json"))
 bad_case("manifest path missing", t, report, "extra/gone.json")
 t, report = look(plugin({DEFAULT: GOOD}, "../../o.json"))
-bad_case("manifest path leaves the plugin", t, report, "o.json")
+bad_case("manifest path leaves the plugin", t, report, "../../o.json")
 for order in (["./extra/gone.json", "./extra/h.json"], ["./extra/h.json", "./extra/gone.json"]):
     t, report = look(plugin({"extra/h.json": GOOD}, order))
     bad_case(f"list {order}", t, report, "extra/gone.json")
@@ -169,6 +171,8 @@ t, report = look(plugin({DEFAULT: GOOD}, 7))
 bad_case("manifest value is a number", t, report, "plugin.json")
 t, report = look(plugin({DEFAULT: GOOD}, [7]))
 bad_case("manifest list holds a number", t, report, "plugin.json")
+t, report = look(plugin({"extra/h.json": GOOD}, [7, "./extra/h.json"]))
+bad_case("list holds a number and a good file", t, report, "plugin.json")
 t, report = look(plugin({DEFAULT: GOOD}, ev("SessionStart", {"type": "command", "command": 5})))
 bad_case("manifest command is not a string", t, report, INLINE)
 t, _ = look(plugin({DEFAULT: "{"}, GOOD))
@@ -178,6 +182,38 @@ chk("3. a hook that was read still proves reach", hooks_of(t).get("hooks_reach_s
 t, _ = look(plugin({DEFAULT: "{"}, "./extra/gone.json"))
 chk("3. no source read: failed, and both named", state(t).get("state") == "failed"
     and all(n in " | ".join(state(t).get("notes") or []) for n in (DEFAULT, "extra/gone.json")), state(t))
+
+t, _ = look(plugin({DEFAULT: {"hooks": {"PreToolUse": "x"}}, "extra/h.json": GOOD}, "./extra/h.json"))
+chk("3. an event that is not a list in one source leaves subagent reach unknown",
+    hooks_of(t).get("hooks_reach_subagents") is None, hooks_of(t))
+
+# an unread source may hold a SessionStart hook: the always-on flags count it
+for name, files, ref in (("beside a read source", {DEFAULT: "{", "extra/h.json": GOOD}, "./extra/h.json"),
+                         ("with nothing read", {DEFAULT: "{"}, None)):
+    d = temp()
+    r = subprocess.run([sys.executable, INVENTORY, plugin(files, ref), "--project-dir", EMPTY, "--out", os.path.join(d, "d.json")],
+                       env=ENV, capture_output=True, text=True)
+    r = subprocess.run([sys.executable, os.path.join(NB, "tools", "rule-units"), os.path.join(d, "d.json"), os.path.join(d, "u.json")],
+                       env=ENV, capture_output=True, text=True)
+    flags = json.load(open(os.path.join(d, "u.json")))["always_on"] if r.returncode == 0 else r.stderr
+    chk(f"3. an unread source {name} counts as a SessionStart hook", flags == {"session_start": True, "subagents": True}, flags)
+
+# a file linked from another folder lists the mods of both folders, and its hooks once
+M = {"hooks": ev("SessionStart", CURL), "modules": ["m.js"]}
+t, _ = look(plugin({DEFAULT: M, "hooks/m.js": "// 1\n", "extra/m.js": "// 2\n", "extra/link.json": ("->", "../hooks/hooks.json")},
+                   "./extra/link.json"))
+chk("2. a link to the default file in another folder: both folders' mods, the hooks once",
+    sorted(m.get("path") for m in hooks_of(t).get("mods") or []) == ["extra/m.js", "hooks/m.js"] and len(commands(t)) == 1,
+    (hooks_of(t).get("mods"), commands(t)))
+t, _ = look(plugin({DEFAULT: M, "hooks/m.js": "// 1\n"}, "./hooks/hooks.json"))
+chk("2. the same spelling twice: each mod and its note once", len(hooks_of(t).get("mods") or []) == 1
+    and len([n for n in state(t).get("notes") or [] if "m.js" in n]) == 1, (hooks_of(t).get("mods"), state(t)))
+
+# the file name is the plugin's own text
+FORGE = "extra/x\n## FORGED.json"
+t, report = look(plugin({DEFAULT: GOOD, FORGE: GOOD}, "./" + FORGE))
+chk("1. a hostile file name cannot start a line of the report",
+    "(in extra/x ## FORGED.json)" in report and not re.search(r"^## FORGED", report, re.M), report)
 
 # 4. one sound source: read in full, no file shown
 for name, files, ref in (("default only", {DEFAULT: D}, None), ("inline only", {}, D),
