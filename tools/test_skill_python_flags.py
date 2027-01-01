@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """The commands neckbeard's skill tells a session to run start Python without the user's Python path (skill-pythonpath-entry).
 
-1. The two commands in skills/neckbeard/SKILL.md, taken from its text and run as written from inside a plugin that holds files of the names Python looks up first,
-   run none of them when PYTHONPATH is ".", has an empty entry, or PYTHONUSERBASE names a folder in the plugin, and write what they write with nothing set.
+1. The two commands in skills/neckbeard/SKILL.md, taken from its text and run as written from inside a plugin folder that holds files of its own,
+   run none of them under PYTHONPATH ".", an empty PYTHONPATH entry, or PYTHONUSERBASE, and write what they write with nothing set.
    The same commands with the flags cut off do run them, so "none ran" means something.
 2. A Markdown file under skills/, tools/ or docs/, or a shell script under tools/, that starts one of neckbeard's scripts with python3 and no -E -s (or -I) is named
    by file and line. Reports and examples quote a plugin's text as it was, and are left out.
-3. tools/neckbeard and tools/vet-repeat, run from inside a plugin that holds files of the names Python looks up first, with PYTHONPATH "." or an empty entry or
-   PYTHONUSERBASE in the plugin, run none of them; a copy of each with the flags cut off does (tools/vet-repeat runs a stand-in for vet, never a judged run).
+3. tools/neckbeard and tools/vet-repeat, run from inside a plugin folder that holds files of its own, under PYTHONPATH "." or an empty entry or
+   PYTHONUSERBASE, run none of them; a copy of each with the flags cut off does (tools/vet-repeat runs a stand-in for vet, never a judged run).
 
     python3 tools/test_skill_python_flags.py
 """
@@ -94,7 +94,7 @@ CONFIG = os.path.join(TMP, "config")   # no rules of the person running this tes
 os.makedirs(HOME)
 os.makedirs(CONFIG)
 ENV = {"PATH": os.environ["PATH"], "HOME": HOME, "CLAUDE_CONFIG_DIR": CONFIG, "PYTHONDONTWRITEBYTECODE": "1"}
-STUBBED = ("json", "re", "argparse", "hashlib", "fnmatch", "shlex")   # names the scripts import; each stub writes its name to the marker file when it runs
+STUBBED = ("json", "re", "argparse", "hashlib", "fnmatch", "shlex", "csv", "glob", "pathlib", "subprocess", "shutil", "tempfile", "collections", "sitecustomize", "usercustomize")   # names the scripts import; each stub writes its name to the marker file when it runs
 
 
 def fill(command, target, dossier, units, out=None):
@@ -108,7 +108,7 @@ def fill(command, target, dossier, units, out=None):
 
 
 class Plugin:
-    """A plugin folder under TMP with files of the names Python looks up first, each writing its name to MARK (outside the plugin) when it runs, and a user folder inside it."""
+    """A plugin folder under TMP with files of its own, each writing its name to MARK (outside the plugin) when it runs, and a user folder inside it."""
 
     def __init__(self, name):
         self.root = os.path.join(TMP, name)
@@ -165,8 +165,11 @@ D0, U0 = read(clean_dossier), read(clean_units)
 chk("with nothing set, the commands as written write a dossier and units", bool(D0 and U0), (bool(D0), bool(U0)))
 
 CASES = (("PYTHONPATH dot", lambda pl: {"PYTHONPATH": "."}), ("PYTHONPATH empty first entry", lambda pl: {"PYTHONPATH": ":/nonexistent"}),
-         ("PYTHONPATH empty last entry", lambda pl: {"PYTHONPATH": "/nonexistent:"}), ("PYTHONUSERBASE in the plugin", lambda pl: {"PYTHONUSERBASE": pl.userbase}))
+         ("PYTHONPATH empty last entry", lambda pl: {"PYTHONPATH": "/nonexistent:"}), ("PYTHONUSERBASE set", lambda pl: {"PYTHONUSERBASE": pl.userbase}))
 for number, (label, env_of) in enumerate(CASES):
+    if label.startswith("PYTHONUSERBASE") and not USER_SITE:
+        print(f"skip the checks with {label}: this Python has no user site, so they would pass with nothing to load")
+        continue
     slug = "case%d" % number
     dossier, units = os.path.join(TMP, slug + ".dossier.json"), os.path.join(TMP, slug + ".units.json")
     extra = env_of(SUBJECT)
@@ -179,9 +182,6 @@ for number, (label, env_of) in enumerate(CASES):
     chk(f"rule-units command as written, with {label}: the units are those made with nothing set", read(units) == U0)
     # the controls: each command, flags cut off, in a plugin of its own (its imports can leave a __pycache__ in the plugin), shows its marker
     for which, command in (("inventory", inventory_cmd.group(1)), ("rule-units", units_cmd.group(1))):
-        if label.startswith("PYTHONUSERBASE") and not USER_SITE:
-            print(f"skip the control for {which} with {label}: this Python has no user site")
-            continue
         control = Plugin(f"{slug}-{which}")
         cdossier = os.path.join(TMP, f"{slug}-{which}.dossier.json")
         open(cdossier, "wb").write(D0)
@@ -283,6 +283,9 @@ SUBJECT.run(repeat_argv(VR, target), REPEAT_ENV)
 VR0 = (SUBJECT.last.returncode, SUBJECT.last.stdout, SUBJECT.last.stderr)
 chk("tools/vet-repeat with nothing set runs no marker and ends 0 with the stand-in", SUBJECT.marks() == [] and VR0[0] == 0, (SUBJECT.marks(), VR0))
 for number, (label, env_of) in enumerate(CASES):
+    if label.startswith("PYTHONUSERBASE") and not USER_SITE:
+        print(f"skip the script checks with {label}: this Python has no user site")
+        continue
     slug = "script%d" % number
     extra = env_of(SUBJECT)
     dossier = os.path.join(TMP, slug + ".dossier.json")
@@ -292,9 +295,6 @@ for number, (label, env_of) in enumerate(CASES):
     seen = SUBJECT.run(repeat_argv(VR, target), {**extra, **REPEAT_ENV})
     chk(f"tools/vet-repeat, with {label}: no marker runs", seen == [], seen)
     chk(f"tools/vet-repeat, with {label}: it ends and prints what it did with nothing set", (SUBJECT.last.returncode, SUBJECT.last.stdout, SUBJECT.last.stderr) == VR0)
-    if label.startswith("PYTHONUSERBASE") and not USER_SITE:
-        print(f"skip the controls for the scripts with {label}: this Python has no user site")
-        continue
     for which, script, siblings in (("tools/neckbeard", NB, ()), ("tools/vet-repeat", VR, ("vet-stability",))):
         control = Plugin(f"{slug}-{os.path.basename(script)}")
         copy = flagless_copy(script, os.path.join(TMP, f"{slug}-{os.path.basename(script)}-copy"), siblings)
