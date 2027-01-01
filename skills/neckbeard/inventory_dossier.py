@@ -333,6 +333,8 @@ def add_read_status(dossier):
       MC5 mcp_servers -> mcp_servers: a server entry that is not an object has no command or url
       MC6 mcp_servers -> mcp_servers: servers at the top of .mcp.json are a guess (ambiguity)
       MC7 mcp_servers -> mcp_servers: .mcp.json resolves outside the tree (refused)
+      MC9 mcp_servers -> mcp_servers: plugin.json is there and was not read, while .mcp.json declares servers
+          (tool-limit when it resolves outside the tree, else target-fault)
       PS1 inventory_persistence -> persistence_candidates: a file that resolves outside the tree
       PS2 inventory_persistence -> persistence_candidates: an extension-less file over 200000 bytes, or
           one whose size cannot be read

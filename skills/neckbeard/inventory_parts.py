@@ -154,7 +154,7 @@ def mcp_servers(plugin_json, plugin_root=None, notes=None, unread=None):
         _note(notes, f"{place}: {text}", "partial" if any(f != place for _, f in servers.values()) else "failed",
               cause="tool-limit" if cause == "tool-limit" else "target-fault")
     # its servers are unknown, so a list from .mcp.json alone is not the whole of it
-    if unread and any(f == ".mcp.json" for _, f in servers.values()):
+    if unread and ".mcp.json" in found["sources"]:
         _note(notes, f"plugin.json: {unread[0]}, so its servers were not read", "partial",
               cause="tool-limit" if unread[1] == "tool-limit" else "target-fault")
     if found["unsure"]:
