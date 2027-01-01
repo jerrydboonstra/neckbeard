@@ -131,10 +131,23 @@ with open(os.path.join(tree, "sub", "plug", "skills", "demo", "SKILL.md"), "a", 
     f.write("more\n")
 chk("5. a worktree: a changed file is still said", "+ uncommitted changes" in header(vet(os.path.join(tree, "sub", "plug"))[0]))
 
+# a top whose name ends in a newline, the target below it: the change is still compared and said (the git folder elsewhere, so that
+# no other rule says "changed" for the name)
+top = os.path.join(temp(), "r\n")
+write(os.path.join(top, "sub", "plug", ".claude-plugin", "plugin.json"), json.dumps({"name": "demo"}))
+write(os.path.join(top, "sub", "plug", "notes.md"), "one\n")
+git(os.path.dirname(top), "init", "-q", "--separate-git-dir", os.path.join(temp(), "g"), top)
+git(top, "add", "-A"); git(top, "commit", "-q", "-m", "x")
+clean = header(vet(os.path.join(top, "sub", "plug"))[0])
+write(os.path.join(top, "sub", "plug", "notes.md"), "two\n")
+got = header(vet(os.path.join(top, "sub", "plug"))[0])
+chk("5. a top ending in a newline: clean says nothing, a change is said", "uncommitted" not in clean and "+ uncommitted changes" in got, (clean, got))
+
 # one place walks up looking for .git
-WALK = re.compile(r"""join\([^()\n]*(?:\([^()\n]*\))?[^()\n]*["']\.git["']\)|\$\{?\w+\}?/\.git\b|/ ["']\.git["']""")
+WALK = re.compile(r"""join\(.*["']\.git["']|\$\{?\w+\}?/\.git\b|[}"']/\.git(?![\w.])|/ ["']\.git["']""")
 SHARED = os.path.join("skills", "neckbeard", "repo_top.py")
-for sample in ('while not os.path.exists(os.path.join(d, ".git")):', 'while [ ! -e "$top/.git" ]; do', 'if (Path(d) / ".git").exists():'):
+for sample in ('while not os.path.exists(os.path.join(d, ".git")):', 'while [ ! -e "$top/.git" ]; do', 'if (Path(d) / ".git").exists():',
+               'os.path.isfile(os.path.join(d, ".git", "HEAD"))', 'os.path.exists(f"{d}/.git")', 'os.path.exists(d + "/.git")'):
     chk(f"6. the check sees {sample!r}", bool(WALK.search(sample)))
 chk("6. a walk down that skips .git is not one", not WALK.search('dirnames[:] = [d for d in dirnames if d not in (".git",)]'))
 found = []

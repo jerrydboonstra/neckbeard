@@ -2,6 +2,10 @@
 call it. A folder is a top when its .git is a folder holding a file named HEAD, or a file that starts with "gitdir:"; the path after
 that is not followed, and no git process is started. Anything else named .git is passed over."""
 import os
+import stat
+
+# as inventory_core's open_regular (which imports this file): the open never blocks and never takes a terminal over
+_FLAGS = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOCTTY", 0)
 
 
 def _is_top(folder):
@@ -11,8 +15,11 @@ def _is_top(folder):
     if not os.path.isfile(marker):   # a pipe or a device is never opened
         return False
     try:
-        with open(marker, "rb") as f:
-            return f.read(7) == b"gitdir:"
+        fd = os.open(marker, _FLAGS)
+        try:   # checked again once open, for a path swapped between the check and the open
+            return stat.S_ISREG(os.fstat(fd).st_mode) and os.read(fd, 7) == b"gitdir:"
+        finally:
+            os.close(fd)
     except OSError:
         return False
 

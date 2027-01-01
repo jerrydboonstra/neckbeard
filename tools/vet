@@ -459,7 +459,8 @@ target_changes() {
   # the folder compared is the one holding .git, found by walking up (repo_top, the shared rule):
   # the target's core.worktree must not choose it
   top=$(cd "$1" && pwd -P) || return 0
-  top=$(python3 -I -c 'import os, sys; sys.path.insert(0, sys.argv[1]); from repo_top import repo_top; sys.stdout.buffer.write(os.fsencode(repo_top(sys.argv[2]) or ""))' "$nb/skills/neckbeard" "$top") || return 0
+  top=$(python3 -I -c 'import os, sys; sys.path.insert(0, sys.argv[1]); from repo_top import repo_top; top = repo_top(sys.argv[2]); sys.stdout.buffer.write(os.fsencode(top + "/") if top else b"")' "$nb/skills/neckbeard" "$top") || return 0
+  top=${top%/}   # the / kept $(...) from eating a newline that ends the folder's name
   [ -n "$top" ] || return 0
   gitdir=$(git -C "$1" rev-parse --absolute-git-dir) || return 0
   common=$(cd "$1" && cd "$(git rev-parse --git-common-dir)" && pwd -P) || return 0
