@@ -311,7 +311,7 @@ for command, want in (("echo x # y; ssh h", ["echo"]), ("echo x # don't; ssh h",
     chk(f"mid-hash 3. command_words({command!r}) is {want}", tool.command_words(command) == want, tool.command_words(command))
 # over lines, in a heredoc, nested, and what counts as white space
 for command in ('echo "a\n#b"; ssh h', "echo 'a\n  #b'; ssh h", "echo ${x:-\n#}; ssh h", "echo a\\\n#b; ssh h", "cat <<E\nit's\nE\necho 'a #b'; ssh h",
-                "cat <<E\nit's\nE\necho 'a\n#b'; ssh h", "cat <<-E\nit's\nE\necho ${x:-\n#}; ssh h", "echo \"$'\"; echo 'a #b'; ssh h", "echo \"'\" 'a #b'; ssh h", "echo a\r#b; ssh h", "echo a\x0b#b; ssh h", "echo a\x0c#b; ssh h", "echo a\xa0#b; ssh h",
+                "cat <<E\nit's\nE\necho 'a\n#b'; ssh h", "cat <<-E\nit's\nE\necho ${x:-\n#}; ssh h", "echo \"$'\"; echo 'a #b'; ssh h", "echo \"$'\"; echo 'a\" #b'; ssh h", "echo \"'\" 'a #b'; ssh h", "echo a\r#b; ssh h", "echo a\x0b#b; ssh h", "echo a\x0c#b; ssh h", "echo a\xa0#b; ssh h",
                 "echo ${x:-${y:-a #b} #c}; ssh h", "echo ${x:-`echo a #b`}; ssh h", "echo $(echo a #b\n); ssh h", "echo $(echo a)#b; ssh h",
                 "(a)&&ssh h", "(a)|ssh h", "(a)&ssh h", "echo $((1))|ssh h", "(a)>&2;ssh h"):
     chk(f"mid-hash 4. {command!r} finds the command after it", "ssh" in tool.command_words(command), tool.command_words(command))
