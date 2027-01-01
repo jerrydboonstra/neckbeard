@@ -27,6 +27,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hidden_text
 import inventory_core
+import inventory_skillrun
 from inventory_core import (  # noqa: F401  (each name stays reachable as inventory.<name>)
     READ_LIMIT, _Note, _name_from_path, _note, _prune_skipped, _rel, _walk_error, _walk_gaps, _within,
     find_files, find_project_root, frontmatter_errors, measure, note_frontmatter, read_json, read_text,
@@ -415,7 +416,10 @@ def main():
         if args.live_mcp:
             add_live_mcp(target_dossier, path, args.live_mcp, args.live_mcp_timeout, args.live_mcp_max_bytes,
                          args.live_mcp_max_pages, args.live_mcp_max_items)
+        skill_run = inventory_skillrun.scan(target_dossier)   # before the fold: it reads the notes' marks, and adds the skill_run section's notes
         add_read_status(target_dossier)
+        if skill_run:
+            target_dossier["skill_run"] = skill_run
         hidden = hidden_text.scan(target_dossier, path if os.path.isdir(path) else os.path.dirname(path))
         if hidden:
             target_dossier["hidden_text"] = hidden   # a finding, not a read note: no section changes state

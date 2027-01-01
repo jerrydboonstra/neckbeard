@@ -11,9 +11,14 @@ def esc(text):
     return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+class Raw(str):
+    """A body line that is already safe to print as written: card() does not escape its `<`. Only a line whose every `<` sits in a code span
+    that nothing before it can close (tools/part1's run_lines builds the one such line) may be one."""
+
+
 def card(marker, name, gist, body_lines):
     """The lines of one card, as a list (no trailing blank line). GIST may be empty or None: the summary then ends at the name."""
     one = lambda t: re.sub(r"\s+", " ", esc(t)).strip()
     summary = f"<details><summary>{marker + ' ' if marker else ''}<b>{one(name)}</b>" + (f" · {one(gist)}" if gist else "") + "</summary>"
-    body = [str(l).replace("<", "&lt;") for l in body_lines]
+    body = [l if isinstance(l, Raw) else str(l).replace("<", "&lt;") for l in body_lines]
     return [summary, ""] + body + ["", "</details>"]

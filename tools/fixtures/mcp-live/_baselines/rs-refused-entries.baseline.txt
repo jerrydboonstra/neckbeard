@@ -100,6 +100,14 @@
         "text": null
       }
     ],
+    "skill_run": {
+      "gaps": [
+        {
+          "file": "skills/x/SKILL.md",
+          "why": "refused"
+        }
+      ]
+    },
     "skills": [
       {
         "bytes": null,

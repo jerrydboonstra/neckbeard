@@ -202,8 +202,10 @@ def contained_skill(sm, root, notes=None, skip_dirs=(), root_only=False, skip_fi
                 "refused": "resolves outside the target tree; not read"}
     item = rule_item(os.path.relpath(sm, root), sm)
     if item is None:
-        _note(notes, f"{os.path.relpath(sm, root)}: could not be read", "entry",
-              cause="target-fault" if not os.path.isfile(sm) else "tool-limit")   # a dangling link is the plugin's, a file that will not open is ours
+        n = _note(notes, f"{os.path.relpath(sm, root)}: could not be read", "entry",
+                  cause="target-fault" if not os.path.isfile(sm) else "tool-limit")   # a dangling link is the plugin's, a file that will not open is ours
+        if n is not None:
+            n.gap, n.where = "unreadable", os.path.relpath(sm, root)
     if item:
         fm, _ = split_frontmatter(item["text"])
         # Claude Code treats a skill as user-invocable unless its frontmatter says false.
@@ -309,7 +311,9 @@ def plugin_skill_files(root, manifest, notes=None):
                 continue
             folder = os.path.normpath(os.path.join(root, v))
             if not _within(folder, root):
-                _note(notes, f"plugin.json skills: {v} leaves the plugin's folder; not read", cause="tool-limit")
+                n = _note(notes, f"plugin.json skills: {v} leaves the plugin's folder; not read", cause="tool-limit")
+                if n is not None:   # a whole skill folder this path names is not read: a skill in it could hide from the report
+                    n.hides_files, n.where = True, v
                 continue
             if not os.path.isdir(folder):
                 _note(notes, f"plugin.json skills: {v} is not a folder in the plugin; not read", cause="target-fault")
@@ -366,7 +370,9 @@ def inventory_commands_agents(root, notes=None):
         section = notes[source + "s"] if notes is not None else None
         for p in sorted(paths):
             if not os.path.isfile(p):
-                _note(section, f"{os.path.relpath(p, root)}: not a readable file (a dangling symlink, or a folder)", "entry", cause="target-fault")
+                n = _note(section, f"{os.path.relpath(p, root)}: not a readable file (a dangling symlink, or a folder)", "entry", cause="target-fault")
+                if n is not None and source == "command" and p.endswith(".md"):   # a command file that is gone from the dossier: skill_run.scan names it
+                    n.gap, n.where = "unreadable", os.path.relpath(p, root)
                 continue
             if not _within(p, root):
                 out.append({"source": source, "path": os.path.relpath(p, root),
@@ -379,7 +385,9 @@ def inventory_commands_agents(root, notes=None):
                 it["path"] = os.path.relpath(p, root)
                 out.append(it)
             else:
-                _note(section, f"{os.path.relpath(p, root)}: not a readable file (a dangling symlink, or a folder)", "entry", cause="target-fault")
+                n = _note(section, f"{os.path.relpath(p, root)}: not a readable file (a dangling symlink, or a folder)", "entry", cause="target-fault")
+                if n is not None and source == "command" and p.endswith(".md"):
+                    n.gap, n.where = "unreadable", os.path.relpath(p, root)
         return out
     commands = read([p for pat in ("*.md", "*.toml")
                      for p in glob.glob(os.path.join(glob.escape(root), "commands", pat))], "command")
