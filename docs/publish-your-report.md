@@ -40,7 +40,7 @@ shields.io reads the badge from this file, which `tools/vet` writes (the logo's 
 
 Read completeness, how much of the plugin neckbeard could read, is in the report's summary, not on the badge.
 
-A release can leave the report describing an older version. `tools/vet --check REPORT TARGET` catches that: it compares the version in the report's header with the one in your `plugin.json` and fails when they differ. It needs only python3, so it fits in CI. As a GitHub Actions job, with the neckbeard tag pinned:
+A release can leave the report describing an older version. `tools/vet --check REPORT TARGET` catches that: it compares the version in the report's header with the one in your `plugin.json` and fails when they differ. It also fails, and says so, when your version isn't plain text and so can't be compared. It needs only python3, so it fits in CI. As a GitHub Actions job, with the neckbeard tag pinned:
 
 ```yaml
 neckbeard-report:
