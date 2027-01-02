@@ -11,6 +11,7 @@ include skills
 include tools
 
 # Left out of tools/: nothing in the slim set runs these.
+exclude tools/action-try        # the CI job that runs the Action on a small plugin
 exclude tools/check-no-bin      # `make check` only
 exclude tools/ci-wait.sh        # release only
 exclude tools/deploy-host.sh    # deploy only

@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""What the CI job that runs this repo's own Action (.github/workflows/self-check.yml, job action-report) does apart from `uses:` lines.
+
+    tools/action-try setup              make a small plugin's git repo at the workspace (GITHUB_WORKSPACE, else the current folder): a manifest and one
+                                        skill, committed; then its facts report and badge, made from a clean clone of that commit, committed too
+    tools/action-try change             commit a change to the skill
+    tools/action-try expect WANT GOT    exit 0 when the two results are the same, else print both and exit 1 (2 for a WANT that is no result, or any other bad usage)
+
+The workspace's folder neckbeard-action (this repo's checkout) stays untracked, and every file is added by name, so the Action reads only what is committed.
+The report is made from a clean clone: made in the workspace, vet would also read neckbeard-action, and the Action would rightly say differs.
+The script gives its own name and email to each commit, since a runner has none. It runs in a test slot (tools/test_action_try.py), so a mistake
+shows before the release's one CI run.
+"""
+import atexit, os, shutil, signal, subprocess, sys, tempfile
+
+REPO = "https://github.com/example/small-plugin"
+HERE = os.path.dirname(os.path.realpath(__file__))
+NB = os.path.dirname(HERE)
+RESULTS = ("fresh", "differs", "missing", "unchecked")
+IDENTITY = ["-c", "user.name=neckbeard action-try", "-c", "user.email=action-try@example.invalid", "-c", "commit.gpgsign=false"]
+MANIFEST = '{"name": "demo", "version": "0.1.0"}\n'
+SKILL = "---\nname: demo\ndescription: Says hello.\n---\n\nSay hello first.\n"
+SKILL_PATH = "skills/demo/SKILL.md"
+
+
+def die(message, code=1):
+    print(f"action-try: {message}", file=sys.stderr)
+    sys.exit(code)
+
+
+def git(cwd, *args):
+    done = subprocess.run(["git", *IDENTITY, *args], cwd=cwd, capture_output=True, text=True)
+    if done.returncode:
+        die(f"git {' '.join(args)} failed in {cwd}: {done.stderr.strip()[-300:]}")
+    return done.stdout.strip()
+
+
+def workspace():
+    ws = os.path.realpath(os.environ.get("GITHUB_WORKSPACE") or os.getcwd())
+    if not os.path.isdir(ws):
+        die(f"no workspace folder {ws}")
+    return ws
+
+
+def write(ws, rel, text):
+    path = os.path.join(ws, rel)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def setup():
+    ws = workspace()
+    if os.path.exists(os.path.join(ws, ".git")):
+        die(f"{ws} is already a git repo")
+    scratch = tempfile.mkdtemp(prefix="action-try-")
+
+    def clean_up(*_):
+        shutil.rmtree(scratch, ignore_errors=True)
+
+    atexit.register(clean_up)
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda *_: sys.exit(143))
+    write(ws, ".claude-plugin/plugin.json", MANIFEST)
+    write(ws, SKILL_PATH, SKILL)
+    git(ws, "init", "-q", "-b", "main")
+    git(ws, "add", ".claude-plugin/plugin.json", SKILL_PATH)
+    git(ws, "commit", "-q", "-m", "a small plugin")
+    clean = os.path.join(scratch, "clean")
+    git(scratch, "clone", "-q", "--no-local", ws, clean)
+    vet_tree = clean
+    report = os.path.join(vet_tree, "docs", "neckbeard-report.md")
+    os.makedirs(os.path.dirname(report), exist_ok=True)
+    try:
+        made = subprocess.run([os.path.join(NB, "tools", "vet"), vet_tree, report, "--facts", "--repo", REPO], capture_output=True, text=True)
+    except OSError as e:
+        die(f"tools/vet can't be run: {e}")
+    if made.returncode:
+        die(f"tools/vet failed: {(made.stderr or made.stdout).strip()[-400:]}")
+    os.makedirs(os.path.join(ws, "docs"), exist_ok=True)
+    for name in ("neckbeard-report.md", "neckbeard-badge.json"):
+        src, dst = os.path.join(vet_tree, "docs", name), os.path.join(ws, "docs", name)
+        if not os.path.isfile(src):
+            die(f"vet wrote no docs/{name}")
+        if os.path.realpath(src) != os.path.realpath(dst):
+            shutil.copyfile(src, dst)
+    git(ws, "add", "docs/neckbeard-report.md", "docs/neckbeard-badge.json")
+    git(ws, "commit", "-q", "-m", "its neckbeard report and badge")
+    print(f"action-try: a small plugin at {ws}, its report and badge committed")
+
+
+def change():
+    ws = workspace()
+    path = os.path.join(ws, SKILL_PATH)
+    if not os.path.isfile(path):
+        die(f"no {SKILL_PATH} in {ws}: run setup first")
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    if "Says hello." not in text:
+        die(f"{SKILL_PATH} has no line to change")
+    write(ws, SKILL_PATH, text.replace("Says hello.", "Says hello twice."))
+    git(ws, "add", SKILL_PATH)
+    git(ws, "commit", "-q", "-m", "change the skill")
+    print("action-try: the skill changed and committed")
+
+
+def expect(want, got):
+    if want not in RESULTS:
+        die(f"{want!r} is not a result ({', '.join(RESULTS)})", 2)
+    if got != want:
+        die(f"expected the result {want}, got {got or '(nothing)'}")
+    print(f"action-try: the result is {want}")
+
+
+def main(argv):
+    if len(argv) == 2 and argv[1] == "setup":
+        setup()
+    elif len(argv) == 2 and argv[1] == "change":
+        change()
+    elif len(argv) == 4 and argv[1] == "expect":
+        expect(argv[2], argv[3])
+    else:
+        die("usage: action-try setup | change | expect WANT GOT", 2)
+
+
+if __name__ == "__main__":
+    main(sys.argv)
