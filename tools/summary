@@ -90,7 +90,7 @@ KEYWORDS = {"if", "then", "elif", "else", "while", "until", "do", "time", "!", "
 def behind_keywords(piece):
     """The command a shell runs behind the keywords at the start of PIECE, as a basename, or None when none stands there. Only a bare keyword
     counts: the raw text is read, so a quoted or escaped word, and a word behind NAME=value or env, is no keyword. The keywords are stepped over
-    as often as they stand (time also takes -p and --; another option after it leaves the piece as it is), and what is left goes back through
+    as often as they stand (time also takes -p and --; another option after it gives no command from that piece), and what is left goes back through
     part1's words(), which skips NAME=value."""
     try:
         lex = shlex.shlex(piece, posix=False, punctuation_chars=True)
