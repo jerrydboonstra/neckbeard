@@ -6,11 +6,14 @@ A fresh facts report is made from a `git archive HEAD` copy, in temporary folder
 docs/neckbeard-report.md is compared with the date in its header line ignored; docs/neckbeard-badge.json byte for byte. A
 difference prints one GitHub warning annotation. Exit 1 only for a difference at a minor release (plugin.json says X.Y.0) on a
 push to release/**; 0 otherwise; 2 when no fresh report could be made, since nothing was compared."""
-import itertools, json, os, re, subprocess, sys, tempfile
+import json, os, re, subprocess, sys, tempfile
+
+sys.dont_write_bytecode = True   # importing report_compare must leave nothing in TREE
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from report_compare import badge_differs, report_difference
 
 REPORT, BADGE = "docs/neckbeard-report.md", "docs/neckbeard-badge.json"
 REPO = "https://github.com/jerrydboonstra/neckbeard"
-DATE = re.compile(rb"^`\d{4}-\d{2}-\d{2}` ")   # the header line's date, the one thing a later day changes
 
 
 def read(path):
@@ -20,15 +23,6 @@ def read(path):
             return f.read()
     except OSError:
         return None
-
-
-def undated(report):
-    lines = report.split(b"\n")
-    for i, line in enumerate(lines):
-        if DATE.match(line):
-            lines[i] = DATE.sub(b"`DATE` ", line)
-            break   # the header comes first; a later line that starts with a date is compared whole
-    return lines
 
 
 def difference(tree_copy, made):
@@ -41,13 +35,13 @@ def difference(tree_copy, made):
     old, new = read(os.path.join(tree_copy, REPORT)), fresh[REPORT]
     if old is None:
         return REPORT, None, f"{REPORT} is not committed"
-    for n, (a, b) in enumerate(itertools.zip_longest(undated(old), undated(new)), 1):
-        if a != b:
-            return REPORT, n, f"line {n} of {REPORT} differs from a fresh run"
+    n = report_difference(old, new)
+    if n:
+        return REPORT, n, f"line {n} of {REPORT} differs from a fresh run"
     badge = read(os.path.join(tree_copy, BADGE))
     if badge is None:
         return BADGE, None, f"{BADGE} is not committed"
-    if badge != fresh[BADGE]:
+    if badge_differs(badge, fresh[BADGE]):
         return BADGE, None, f"{BADGE} differs from the one a fresh run writes"
     return None
 
