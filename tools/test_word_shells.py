@@ -157,11 +157,18 @@ chk("keyword forms: the first word is today's", all(tool.command_words(c)[:1] ==
 chk("keyword forms: one keyword in a row of pieces adds the word once", tool.command_words("if ssh h; then ssh h; fi").count("ssh") == 1, tool.command_words("if ssh h; then ssh h; fi"))
 # words a shell does not read as keywords, and keyword words in text: the words stay today's
 KEYWORD_PLAIN = [("then in quotes, first", "\"then\" ssh h"), ("time escaped", "\\time ssh h"), ("{ in quotes", "'{' ssh h"),
-                 ("then behind NAME=value", "A=1 then ssh h"), ("time behind NAME=value", "A=1 time ssh h"), ("time behind env", "env time ssh h"),
-                 ("if behind env", "env if ssh h"), ("if in a heredoc", "cat <<E\nif ssh is off, stop\nE"), ("time in quoted lines", "echo 'a\ntime curl takes\nb'"),
+                 ("then behind NAME=value", "A=1 then ssh h"), ("if behind env", "env if ssh h"),
+                 ("quoted then, command unreadable", "\"then\" ssh h\necho $("), ("escaped time, command unreadable", "\\time ssh h\necho $("),
+                 ("heredoc prose, command unreadable", "cat <<E\nif ssh is off, stop\nE\necho $("), ("a keyword in a command that cannot be read", "if ssh h; then true; fi; echo $("), ("if in a heredoc", "cat <<E\nif ssh is off, stop\nE"), ("time in quoted lines", "echo 'a\ntime curl takes\nb'"),
                  ("do in a heredoc", "cat <<E\ndo curl x\nE"), ("then in a quoted line", "echo 'a\nthen ssh h\nb'")]
+# a time program, where one is installed, runs these: a wrapper, not searched, so only their words are checked
+KEYWORD_WRAPPED = [("time escaped", "\\time ssh h"), ("time behind NAME=value", "A=1 time ssh h"), ("time behind env", "env time ssh h")]
+for name, command in KEYWORD_WRAPPED:
+    chk(f"keyword forms, {name}: the words are today's", tool.command_words(command) == today(command), (tool.command_words(command), today(command)))
+LITERAL = {"time in quoted lines": ["time", "echo"], "then in a quoted line": ["then", "echo"]}   # the second reading adds echo, as it does on the base; no ssh or curl
 for name, command in KEYWORD_PLAIN:
-    chk(f"keyword forms, {name}: the words are today's", tool.command_words(command) == today(command) or tool.command_words(command)[:len(today(command))] == today(command) and not {"ssh", "curl"} & set(tool.command_words(command)[len(today(command)):]), (tool.command_words(command), today(command)))
+    want = LITERAL.get(name, today(command))
+    chk(f"keyword forms, {name}: the words are today's", tool.command_words(command) == want, (tool.command_words(command), want))
 # 2. harmless blocks add nothing
 for name, command in HARMLESS:
     added = tool.command_words(command)[len(today(command)):]
@@ -227,7 +234,9 @@ for name, command in KEYWORD_PLAIN:
 for name, command in KEYWORD_QUIET:
     chk(f"keyword forms, {name}: Live surface is the row echo has alone", live_row(command) == live_row("echo a"), live_row(command))
 footer = subprocess.run([sys.executable, SUMMARY, FIXTURE], capture_output=True, text=True).stdout
-not_searched = re.search(r"The scan does not search[^.]*\.", footer).group(0)
+found = re.search(r"The scan does not search[^.]*\.", footer)
+not_searched = found.group(0) if found else ""
+chk("the footer has its list of what is not searched", bool(found), footer[-300:])
 chk("the footer's list of what is not searched holds coproc and function bodies", "coproc" in not_searched and "function" in not_searched, not_searched)
 chk("the footer's list holds no ( ), { } or ! of its own", not any(w in not_searched for w in ("xargs, ( )", ", { },", ", !,")), not_searched)
 chk("the footer names quoted text over lines and heredocs as read, and what is not", all(w in footer for w in ("quoted text over lines", "heredocs", "read line by line")), "")
@@ -309,15 +318,15 @@ try:
         # curl is one some shell here runs; and at least 40 of them are commands a shell runs that today's reading misses and the new one finds
         WHOLE = ["echo 'a\nb'", "echo \"a\nb\"", "cat <<E\nx\nE\n", "cat <<'E'\nit's\nE\n", "cat <<-E\n\tit's\n\tE\n", "echo \"$(echo 'x; y')\"", "X=`echo a`", "X=\"`cat <<'E'\nit's\nE\n`\"",
                  "echo ${X:-a}", "echo ${X:-b}", "echo $((1+2))", "echo $'a\\'b'", "echo a # don't\n", "echo a # x \\\n", "echo 'a <<E'", "echo <<< 'it'",
-                 "X=\"$(case x in\nx) echo a;;\nesac)\"", "case x in\nssh) echo hi\n;;\nesac", "X=\"$(if true; then case x in\nx) echo a;;\nesac; fi)\"", "X=\"$(for i in 1; do case x in\nx) echo a;;\nesac; done)\"", "(( 1<<2 ))", "if true; then true; fi", "for i in 1; do true; done", "{ true; }", "time true", "cat <<E\nthen ssh h\nE\n", "cat <<E\nif curl x, stop\nE\n", "echo 'a\ndo ssh b\nc'", "echo 'time curl takes'", "echo a \\\n b", "echo 'c\nd'", "true"]
+                 "X=\"$(case x in\nx) echo a;;\nesac)\"", "case x in\nssh) echo hi\n;;\nesac", "X=\"$(if true; then case x in\nx) echo a;;\nesac; fi)\"", "X=\"$(for i in 1; do case x in\nx) echo a;;\nesac; done)\"", "(( 1<<2 ))", "if true; then true; fi", "for i in 1; do true; done", "{ true; }", "time true", "cat <<E\nthen ssh h\nE\n", "cat <<E\nif curl x, stop\nE\n", "echo 'a\ndo ssh b\nc'", "echo 'time curl takes'", "if true; then ssh h; fi", "for i in 1; do curl u; done", "{ ssh h; }", "time curl u", "echo a \\\n b", "echo 'c\nd'", "true"]
         PROSE_KEYWORD = ["cat <<E\nthen ssh h\nE\n", "cat <<E\nif curl x, stop\nE\n", "echo 'a\ndo ssh b\nc'", "echo 'time curl takes'"]
         BROKEN = ["'", "\"", "$(", "<<E\n", "`", "${", "$'"]
         JOIN = ["; ", "\n", " && ", "; ", "\n"]
-        commands, broken_commands = [], set()
+        commands = []
         for seed in range(400):
             rnd = random.Random(seed)
             pieces = [rnd.choice(WHOLE) for _ in range(rnd.randint(2, 6))]
-            broken = rnd.random() < 0.15
+            broken = rnd.random() < 0.15 and not any(p in pieces for p in PROSE_KEYWORD)   # a stray quote would turn prose that starts with a keyword into code a shell refuses as a syntax error, on the base too
             if broken:
                 pieces.insert(rnd.randrange(len(pieces) + 1), rnd.choice(BROKEN))
             pieces.insert(rnd.randrange(1, len(pieces) + 1), rnd.choice(["ssh h", "curl u", "ssh h \"$(echo \"it's\")\"", "ssh h `echo \"it's\"`", "echo 'a\nb'; ssh h; echo 'c\nd'"]))
@@ -325,8 +334,6 @@ try:
             for piece in pieces:
                 command += piece if command.endswith("\n") or not command else rnd.choice(JOIN) + piece
             commands.append(command)
-            if broken and any(p in command for p in PROSE_KEYWORD):
-                broken_commands.add(command)
         lost, false_new, gained, missed = [], [], 0, 0
         for command, got in zip(commands, pool.map(ran, commands)):
             words, before = tool.command_words(command), today(command)
@@ -334,9 +341,7 @@ try:
                 lost.append(command)
                 continue
             new = {w for w in words[len(before):] if w in ("ssh", "curl")}
-            if command in broken_commands:   # a stray quote turns prose such as a line starting with do or then into a keyword with no loop or test: a shell refuses the whole text as a syntax error
-                continue
-            if new - got and part1.shell_pieces(command) is not None:   # a command the second reading cannot follow is read line by line, as today's words are
+            if new - got:
                 false_new.append(command)
             gained += bool(new & got)
             missed += bool(got - set(words))

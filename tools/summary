@@ -118,8 +118,8 @@ def command_words(command):
     lines is one word, a backslash before a newline joins the lines, a heredoc's body is no command, and $( ), backticks, ${ }, (( )) and $'...' are read
     to their own close. It gives the words the first reading gave, in their order, then each word only it finds, once. A command it cannot follow is read
     line by line only: it adds nothing. The words only grow: after them come the commands behind a keyword (behind_keywords()), found in the
-    second reading's pieces, or in the first reading's when the second cannot follow the command, each once."""
-    out, first_pieces = [], []
+    second reading's pieces only, each once: a command the second reading cannot follow gets none."""
+    out = []
     for line in part1.uncommented(command).split("\n") if isinstance(command, str) else []:
         try:
             lex = shlex.shlex(line, posix=True, punctuation_chars=True)
@@ -138,7 +138,6 @@ def command_words(command):
         except ValueError:
             pieces = SEPARATORS.split(line)
         for piece in pieces:
-            first_pieces.append(piece)
             w = part1.words(piece)
             if w:
                 out.append(os.path.basename(w[0]))
@@ -152,7 +151,7 @@ def command_words(command):
             if seen[piece] and seen[piece] not in known:
                 known.add(seen[piece])
                 out.append(seen[piece])
-    for piece in first_pieces if second is None else second:   # the first reading takes prose for commands, so it is used only when the second cannot follow
+    for piece in second or []:   # only the second reading's pieces: the first takes prose for commands and has lost the quotes, so a command the second cannot follow gets no step
         name = behind_keywords(piece)
         if name and part1.FOLLOWED not in name and name not in known:
             known.add(name)
