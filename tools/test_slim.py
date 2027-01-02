@@ -180,8 +180,8 @@ chk("it is within the directory's limits and its README links resolve" + ("" if 
 code, out = slim("build", "HEAD", tree, cwd=ROOT)
 chk("it builds", code, 0)
 chk("it carries the icon, the logo, the skill and vet's default reader, and no fixtures or tests",
-    [os.path.exists(os.path.join(tree, p)) for p in (".claude-plugin/icon.png", "assets/logo.webp", "skills/neckbeard/SKILL.md", "examples/reader/CLAUDE.md", "tools/fixtures", "tools/test_vet.py")],
-    [True, True, True, True, False, False])
+    [os.path.exists(os.path.join(tree, p)) for p in (".claude-plugin/icon.png", "assets/logo.webp", "skills/neckbeard/SKILL.md", "examples/reader/CLAUDE.md", "tools/fixtures", "tools/test_vet.py", "tools/action-try", "tools/test_action_try.py")],
+    [True, True, True, True, False, False, False, False])
 links = []
 if os.path.isfile(os.path.join(tree, "README.md")):
     fenced = False
