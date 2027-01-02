@@ -8,8 +8,8 @@ if ! command -v python3 >/dev/null 2>&1; then
   echo "::error::action-report-check: no python3 found; this needs python3 3.11 or later"
   exit 2
 fi
-if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1; then
-  found=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || echo unknown)
+if ! python3 -I -B -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1; then
+  found=$(python3 -I -B -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || echo unknown)
   echo "::error::action-report-check: python3 is $found; this needs python3 3.11 or later"
   exit 2
 fi
