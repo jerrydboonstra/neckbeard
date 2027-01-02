@@ -318,12 +318,12 @@ job_text = re.search(r"^  action-report:\n((?:    .*\n|\n)+)", ci, re.M)
 job = job_text.group(1) if job_text else ""
 jsteps = re.split(r"^      - ", job.split("    steps:\n", 1)[1], flags=re.M)[1:] if "    steps:\n" in job else []
 try_repo = re.search(r'^REPO = "([^"]+)"', open(os.path.join(HERE, "action-try")).read() if os.path.exists(os.path.join(HERE, "action-try")) else "", re.M)
-uses = [i for i, s in enumerate(jsteps) if re.search(r"^uses: \./neckbeard-action$", s, re.M)]
+uses = [i for i, s in enumerate(jsteps) if re.search(r"^ *uses: \./neckbeard-action$", s, re.M)]
 chk("the workflow has the job action-report, and it runs on ubuntu-24.04 with Python 3.13", ("runs-on: ubuntu-24.04" in job, 'python-version: "3.13"' in job), (True, True))
 chk("the job's first step checks this repo out at neckbeard-action", bool(jsteps) and "uses: actions/checkout@v7" in jsteps[0] and re.search(r"^  *path: neckbeard-action$", jsteps[0], re.M) is not None, True)
 chk("the job's permissions are contents: read and nothing else", re.findall(r"^    permissions:\n((?:      .*\n)+)", job, re.M), ["      contents: read\n"])
 chk("two steps use ./neckbeard-action, with the same folder the checkout made", len(uses), 2)
-ids = [re.search(r"^id: (\S+)$", jsteps[i], re.M).group(1) if re.search(r"^id: (\S+)$", jsteps[i], re.M) else None for i in uses]
+ids = [re.search(r"^ *id: (\S+)$", jsteps[i], re.M).group(1) if re.search(r"^ *id: (\S+)$", jsteps[i], re.M) else None for i in uses]
 chk("each of the two has its own id", (len(set(ids)) == 2 and None not in ids), True)
 expects = [i for i, s in enumerate(jsteps) if "action-try expect" in s]
 chk("two expect steps follow them, fresh after the first and differs after the second",
@@ -331,7 +331,7 @@ chk("two expect steps follow them, fresh after the first and differs after the s
     (2, [1], [1]))
 chk("each expect step reads the output of the step just before it, through env",
     len(expects) == 2 and all(expects[n] - 1 == uses[n] and re.search(r"^ *RESULT: \$\{\{ steps\.%s\.outputs\.result \}\}$" % re.escape(ids[n] or "?"), jsteps[expects[n]], re.M) is not None for n in range(2)), True)
-chk("no run line holds a ${{ expression", [s for s in jsteps if re.search(r"^run: .*\$\{\{", s, re.M)], [])
+chk("no run line holds a ${{ expression", [s for s in jsteps if re.search(r"^ *run: .*\$\{\{", s, re.M)], [])
 chk("the repo address in both with: blocks is the one tools/action-try uses",
     bool(try_repo) and len(uses) == 2 and all(re.search(r"^ *repo: %s$" % re.escape(try_repo.group(1)), jsteps[i], re.M) for i in uses), True)
 

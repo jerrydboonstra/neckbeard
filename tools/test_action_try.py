@@ -44,10 +44,16 @@ def mapping(lines, indent):
     """`key: value` lines at INDENT spaces, unquoted, as a dict."""
     out = {}
     for line in lines:
-        m = re.match(r" {%d}([\w-]+): ?(.*)$" % indent, line)
+        m = re.match(r" {%d}([\w-]+):(?: (.*))?$" % indent, line)
         if m:
-            out[m.group(1)] = m.group(2).strip().strip("\"'")
+            out[m.group(1)] = (m.group(2) or "").strip().strip("\"'")
     return out
+
+
+def job_keys(text, job=JOB):
+    """The keys the job itself holds (at four spaces)."""
+    lines = text.splitlines()
+    return [m.group(1) for l in block(lines, lines.index(f"  {job}:"), 2) for m in [re.match(r" {4}([\w-]+):", l)] if m] if f"  {job}:" in lines else None
 
 
 def job_steps(text, job=JOB):
@@ -72,6 +78,8 @@ def job_steps(text, job=JOB):
     out = []
     for chunk in steps:
         step = {k: v for k, v in mapping(chunk, 8).items() if k in ("id", "uses", "run", "name")}
+        step["_keys"] = [m.group(1) for l in chunk for m in [re.match(r" {8}([\w-]+):", l)] if m]
+        step["_run_raw"] = next((l.split("run:", 1)[1].strip() for l in chunk if l.startswith("        run:")), "")
         for key in ("env", "with"):
             if f"        {key}:" in chunk:
                 step[key] = mapping(block(chunk, chunk.index(f"        {key}:"), 8), 10)
@@ -146,6 +154,10 @@ def run_job(event, mutate=None):
 
 steps = job_steps(open(WORKFLOW).read())
 chk("the workflow has the job, with its eight steps", len(steps or []), 8)
+chk("the job holds only runs-on, permissions and steps", sorted(job_keys(open(WORKFLOW).read()) or ["<none>"]), ["permissions", "runs-on", "steps"])
+chk("each step holds only id, name, uses, run, env and with, so the reader here leaves out nothing GitHub would act on",
+    [s["_keys"] for s in steps or [] if not set(s["_keys"]) <= {"id", "name", "uses", "run", "env", "with"}], [])
+chk("no run value is a block (| or >), and each step has a run or a uses", ([s["_run_raw"] for s in steps or [] if s["_run_raw"][:1] in ("|", ">")], [s for s in steps or [] if "run" not in s and "uses" not in s]), ([], []))
 
 for event in ("push", "pull_request"):
     ran, outputs, ws, nba = run_job(event)
