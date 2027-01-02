@@ -11,7 +11,7 @@ git clone --depth 1 --branch v2.2.0 https://github.com/jerrydboonstra/neckbeard 
 /tmp/nb/tools/vet . docs/neckbeard-report.md --facts
 ```
 
-**Code writes the whole report, in this order:**
+**Code writes the whole report from the dossier: a top, three layers and a closing line.**
 
 - **The top:** the title `# 🔍 <name>`, a header line (date, source, its version, commit or release tag, then "made by neckbeard" and its version) and a contents list.
 - **"How it affects everyone":** five summary rows, each coloured by a written rule, then "How it affects you": a prompt and shell lines that a reader runs to vet your plugin against their own rules. A fit report, which already knows its reader, heads the rows "How it affects you".
