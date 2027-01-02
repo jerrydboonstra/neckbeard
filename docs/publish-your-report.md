@@ -7,11 +7,25 @@ A plugin's published report is the facts report: what the plugin adds to a sessi
 Write it with a clone of neckbeard and one command in your plugin's folder:
 
 ```bash
-git clone --depth 1 --branch v2.1.2 https://github.com/jerrydboonstra/neckbeard /tmp/nb
+git clone --depth 1 --branch v2.2.0 https://github.com/jerrydboonstra/neckbeard /tmp/nb
 /tmp/nb/tools/vet . docs/neckbeard-report.md --facts
 ```
 
-The report is the title `# 🔍 <name>`, a header line (date, source, its version, commit or release tag, then "made by neckbeard" and its version), a contents list, three layers, and one closing line saying no reader's rules were read. Code writes each layer from the dossier: "How it affects everyone" (five summary rows, each coloured by a written rule, then "How it affects you": a prompt and shell lines that a reader runs to vet your plugin against their own rules; a fit report, which already knows its reader, heads the rows "How it affects you"), "What it adds" (what the plugin loads, injects and may leave on disk) and "Where it takes a position" (every place it tells the model what to do, by topic, in its own words). A published report carries no verdict and no fit. If the session's checkout is a private copy of your plugin, add `--repo https://github.com/<you>/<plugin>` so the report links the public repo. The prompt takes its URL from the checkout's GitHub origin or `--repo`; with neither, it leaves a `<the plugin's folder or URL>` placeholder for the reader to fill in. `--facts` takes `--repo` and `--release-tag`, and no other option. neckbeard's own report names its release tag in the header, with `--release-tag`, because a file cannot name the commit that contains it. For a plugin you vet from a checkout with uncommitted changes, the header says "+ uncommitted changes" after the commit.
+**Code writes the whole report, in this order:**
+
+- **The top:** the title `# 🔍 <name>`, a header line (date, source, its version, commit or release tag, then "made by neckbeard" and its version) and a contents list.
+- **"How it affects everyone":** five summary rows, each coloured by a written rule, then "How it affects you": a prompt and shell lines that a reader runs to vet your plugin against their own rules. A fit report, which already knows its reader, heads the rows "How it affects you".
+- **"What it adds":** what the plugin loads, injects and may leave on disk.
+- **"Where it takes a position":** every place it tells the model what to do, by topic, in its own words.
+- **The end:** one closing line saying no reader's rules were read. A published report carries no verdict and no fit.
+
+**What the header and links name:**
+
+- **A private copy:** if the session's checkout is a private copy of your plugin, add `--repo https://github.com/<you>/<plugin>` so the report links the public repo.
+- **The prompt's URL:** it comes from the checkout's GitHub origin or `--repo`. With neither, the prompt leaves a `<the plugin's folder or URL>` placeholder for the reader to fill in.
+- **Options:** `--facts` takes `--repo` and `--release-tag`, and no other option.
+- **A release tag:** neckbeard's own report names its release tag in the header, with `--release-tag`, because a file cannot name the commit that contains it.
+- **Uncommitted changes:** for a plugin you vet from a checkout that has some, the header says "+ uncommitted changes" after the commit.
 
 It also writes `neckbeard-badge.json` beside the report, and prints one Markdown badge line as the last line of its output, linked to the report's path as you gave it. The badge reads "neckbeard | report" in blue. Paste the line into your README once. With the report in a GitHub repository, it looks like this:
 
@@ -40,12 +54,14 @@ shields.io reads the badge from this file, which `tools/vet` writes (the logo's 
 
 Read completeness, how much of the plugin neckbeard could read, is in the report's summary, not on the badge.
 
-A change to your plugin can leave the committed report out of date. The neckbeard GitHub Action says when it has. It needs no Claude, no key and no write access: it reads your checkout, makes a fresh facts report with the release you name, and compares it with the committed one.
+## Check it on GitHub
+
+A change to your plugin can leave the committed report out of date. The neckbeard GitHub Action says when it has. It needs no Claude, no key and no write access: it reads your checkout, makes a fresh facts report with the neckbeard release you pin, and compares it with the committed one.
 
 Pin the Action to a release's full commit, and name the release in a comment. This command prints that release's commit:
 
 ```bash
-git ls-remote https://github.com/jerrydboonstra/neckbeard 'refs/tags/v2.1.2^{}'
+git ls-remote https://github.com/jerrydboonstra/neckbeard 'refs/tags/v2.2.0^{}'
 ```
 
 Then add this job, with that commit where `<full commit>` stands:
@@ -57,10 +73,10 @@ neckbeard-report:
     contents: read
   steps:
     - uses: actions/checkout@v7
-    - uses: jerrydboonstra/neckbeard@<full commit> # v2.1.2
+    - uses: jerrydboonstra/neckbeard@<full commit> # v2.2.0
 ```
 
-After you move the Action to a new release, make the report again with that release, or the result is `unchecked`. `jerrydboonstra/neckbeard@v2.1.2` also works, and is easier to read, but a tag can be moved; a full commit can't.
+After you move the Action to a new release, make the report again with that release, or the result is `unchecked`. `jerrydboonstra/neckbeard@v2.2.0` also works, and is easier to read, but a tag can be moved; a full commit can't.
 
 The Action takes four inputs, all optional:
 
@@ -89,7 +105,7 @@ A setup mistake stops the step with an error whatever `fail` says, and sets no `
 To keep a run's fresh report, give the Action step an `id` and upload its `fresh-report` output. The output is empty for `missing` and `unchecked`, so the upload step skips those runs. The `if:` keeps the upload when `fail: true` has failed the Action's step, which is when you most want the fresh report:
 
 ```yaml
-    - uses: jerrydboonstra/neckbeard@<full commit> # v2.1.2
+    - uses: jerrydboonstra/neckbeard@<full commit> # v2.2.0
       id: neckbeard
     - uses: actions/upload-artifact@v7
       if: ${{ !cancelled() && steps.neckbeard.outputs.fresh-report != '' }}
@@ -104,11 +120,24 @@ neckbeard guards its own release the same way: `make report` regenerates `docs/n
 
 neckbeard's own CI also runs `tools/report-fresh` on the release's CI run and on pull requests. It makes a facts report with the tree's own `tools/vet` and warns when the committed report (its date aside) or badge file differs; it fails only on a minor release's `release/**` push, or on any run where it cannot make the fresh report. A job you copy for your own repo should pin the Action to a release's full commit, as above, never to a branch or the latest.
 
-The rest of this page covers the fit report, which is for your own use.
+## Fit reports
 
-`tools/vet --reader DIR` vets against your own rules instead of the sample reader. DIR is laid out as a Claude config folder (a `CLAUDE.md`, `rules/`, `skills/`). The report then carries, in its Why this verdict card, a `Baseline:` line naming the folder, how many rule files the inventory read in it, their bytes and a 12-character fingerprint of their relative paths and contents, so the same rules in another folder give the same fingerprint, and a list of the relative paths. The default sample reader gets the same line, so every fit report has one. The title and the verdict paragraph name the folder too, and print no path of it. The folder is the config folder of the judge's session, but the judges load none of its settings files, hooks or MCP servers. If the inventory finds no rule files in DIR there is nothing to judge against: vet prints why and writes the `--facts` report instead.
+This section covers the fit report, which is for your own use.
 
-A fit report is built by a **judge**, a separate Claude session that does the comparing, running in a Claude Code session, for example on a plugin's repo in a Claude Code web session on your own subscription, where the judge is logged in from the environment and loads no rules file of its own: the sample reader's rules reach it only through the dossier copy. On Linux without such a login, `tools/vet` copies your own login file into the throwaway reader for the run and deletes it with the folder; it skips the copy when the login is due to refresh within the hour (the default judge then falls back to your own login, while an explicit `--judge reader` stops and says why), and it refuses a report that holds the login's tokens. A judge that refreshes its copy can sign your own login out, and `tools/vet` says so when it sees that. The judge loads no settings file, so a login set in your settings file may not work under `--judge own`; the same variables set in your shell still do. Sonnet is enough for the session itself, since it only runs the command. Keep the judge on Sonnet: in a side-by-side run on 2026-10-04, a Haiku judge finished in under a minute but missed both conflicts and all nine covered rules that the Sonnet judge found and that checked out against the files. A full run takes two to three minutes.
+**`tools/vet --reader DIR` vets against your own rules instead of the sample reader.** DIR is laid out as a Claude config folder (a `CLAUDE.md`, `rules/`, `skills/`).
+
+- **The `Baseline:` line:** the report carries it in its Why this verdict card. It names the folder, how many rule files the inventory read in it, their bytes and a 12-character fingerprint of their relative paths and contents, and lists the relative paths. The same rules in another folder give the same fingerprint. The default sample reader gets the same line, so every fit report has one.
+- **The folder's name:** the title and the verdict paragraph name the folder too, and print no path of it.
+- **What the judges load:** the folder is the config folder of the judge's session, but the judges load none of its settings files, hooks or MCP servers.
+- **No rule files:** if the inventory finds none in DIR there is nothing to judge against: vet prints why and writes the `--facts` report instead.
+
+**A fit report is built by a judge, a separate Claude session that does the comparing.** It runs in a Claude Code session, for example on a plugin's repo in a Claude Code web session on your own subscription. There the judge is logged in from the environment and loads no rules file of its own: the sample reader's rules reach it only through the dossier copy. A full run takes two to three minutes.
+
+- **On Linux without such a login:** `tools/vet` copies your own login file into the throwaway reader for the run and deletes it with the folder. It refuses a report that holds the login's tokens.
+- **When it skips the copy:** when the login is due to refresh within the hour. The default judge then falls back to your own login, while an explicit `--judge reader` stops and says why.
+- **It can sign you out:** a judge that refreshes its copy can sign your own login out, and `tools/vet` says so when it sees that.
+- **A login set in your settings file** may not work under `--judge own`, since the judge loads no settings file. The same variables set in your shell still do.
+- **Which model:** Sonnet is enough for the session itself, since it only runs the command. Keep the judge on Sonnet: in a side-by-side run on 2026-10-04, a Haiku judge finished in under a minute but missed both conflicts and all nine covered rules that the Sonnet judge found and that checked out against the files.
 
 For a private copy of the plugin, add `--repo https://github.com/<you>/<plugin>` so the report links the public repo, and `--note "..."` for a sentence of your own before the verdict's disclaimer, such as saying you wrote both. `tools/vet` sets the title, so a fit report's title ends with the reader it judged against (`· against the sample reader`). The fit sits in the first layer, after the summary rows.
 

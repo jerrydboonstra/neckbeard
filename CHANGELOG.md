@@ -4,6 +4,18 @@
 
 What each round cost the tool is written up in `CASE-STUDIES.md`. This file is the short version.
 
+## 2.2.0 (2027-01-02)
+
+### For plugin authors
+- **A GitHub Action tells you when your published report is out of date.** Add `jerrydboonstra/neckbeard` to a workflow: it makes a fresh facts report and compares it with the report and badge file you committed. It warns by default, or fails the step if you ask it to. It runs no model, and needs no key and no write access.
+- **The publish guide, `docs/publish-your-report.md`, has the job to copy,** its inputs and results, and a step that keeps the fresh report. It replaces the job that cloned neckbeard.
+
+### Report
+- **Hook and MCP server commands are read more as a shell reads them.** The report's footer has a new list of what the scan doesn't search.
+
+### README
+- **It ends with a Built with Cat Herder mark.**
+
 ## 2.1.2 (2027-01-02)
 
 ### Security
