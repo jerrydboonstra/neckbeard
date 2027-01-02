@@ -156,18 +156,29 @@ for md in sorted((ROOT / "docs").glob("*.md")):
     check("every relative link in docs/%s resolves" % md.name, not broken_links(md))
 
 # The plugin directory asks for Markdown image syntax for a bundled image, and for one place that says what the plugin runs, fetches and sends.
-TAG = re.compile(r"<(img|source)\b[^>]*>", re.I)
-ADDRESS = re.compile(r"""\b(?:src|srcset)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", re.I)
+class ImageTags(HTMLParser):
+    """The img and source tags of an HTML text, read as a browser reads them: each one's src and srcset addresses (an address in a srcset is the first word of each comma-and-space separated candidate)."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.tags = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("img", "source"):
+            attrs = dict(attrs)
+            found = []
+            if attrs.get("src") is not None:
+                found.append(attrs["src"].strip())
+            if attrs.get("srcset") is not None:
+                found += [c.split()[0] if c.split() else "" for c in re.split(r",\s", attrs["srcset"].strip())]
+            self.tags.append((self.get_starttag_text(), found))
 
 
 def bad_image_tags(text):
-    """The HTML <img> and <source> tags (outside code fences) whose src or srcset is missing or does not start with https://. A bundled image is shown by Markdown image syntax, so a tag may only point at a hosted address."""
-    bad = []
-    for tag in TAG.finditer("\n".join(outside_fences(text))):
-        found = [next(g for g in m.groups() if g is not None) for m in ADDRESS.finditer(tag.group(0))]
-        if not found or not all(a.strip().startswith("https://") for a in found):
-            bad.append(tag.group(0))
-    return bad
+    """The HTML <img> and <source> tags (outside code fences) with no src or srcset, or with an address that does not start with https://. A bundled image is shown by Markdown image syntax, so a tag may only point at a hosted address."""
+    reader = ImageTags()
+    reader.feed("\n".join(outside_fences(text)))
+    return [tag for tag, found in reader.tags if not found or not all(a.startswith("https://") for a in found)]
 
 
 def section(text, heading):
