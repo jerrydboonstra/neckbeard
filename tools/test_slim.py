@@ -55,6 +55,12 @@ exclude tools/fixtures    # fixtures
 """
 
 HOSTED_LOGO = "![logo](https://jerryboonstra.com/readme/neckbeard/logo-v1.webp)"
+MARK = """
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://jerryboonstra.com/readme/pocket/built-with-cat-herder-dark-v1.svg">
+  <img src="https://jerryboonstra.com/readme/pocket/built-with-cat-herder-light-v1.svg" alt="Built with Cat Herder" width="148" height="48">
+</picture>
+"""
 README = HOSTED_LOGO + """
 
 ![logo](./assets/logo.png) ![bundled](./assets/in.png)
@@ -64,7 +70,7 @@ README = HOSTED_LOGO + """
 ```
 [in a fence](docs/a.md)
 ```
-"""
+""" + MARK
 
 WANT_README = HOSTED_LOGO + """
 
@@ -75,7 +81,7 @@ WANT_README = HOSTED_LOGO + """
 ```
 [in a fence](docs/a.md)
 ```
-"""
+""" + MARK
 
 
 def world():
@@ -117,6 +123,7 @@ chk("the first commit is a root commit", at(home, "origin", "rev-list", "--count
 slim_readme = at(home, "origin", "show", "refs/heads/plugin:README.md")
 chk("the first line keeps the hosted logo address", slim_readme.partition("\n")[0], HOSTED_LOGO)
 chk("README.md is the rewritten one", slim_readme, WANT_README.strip())
+chk("the mark's picture block comes through unchanged, last", slim_readme.endswith(MARK.strip()), True)
 chk("another file is the tag's own, mode included", at(home, "origin", "ls-tree", "refs/heads/plugin", "tools/run"), git("ls-tree", "v1.0.0", "tools/run", cwd=work))
 first = at(home, "origin", "rev-parse", "refs/heads/plugin")
 code, out = slim("publish", "v1.0.0", "--repo", "o/r", cwd=work, REMOTES="origin mirror")
