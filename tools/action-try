@@ -4,7 +4,7 @@
     tools/action-try setup              make a small plugin's git repo at the workspace (GITHUB_WORKSPACE, else the current folder): a manifest and one
                                         skill, committed; then its facts report and badge, made from a clean clone of that commit, committed too
     tools/action-try change             commit a change to the skill
-    tools/action-try expect WANT GOT    exit 0 when the two results are the same, else print both and exit 1
+    tools/action-try expect WANT GOT    exit 0 when the two results are the same, else print both and exit 1 (2 for a WANT that is no result, or any other bad usage)
 
 The workspace's folder neckbeard-action (this repo's checkout) stays untracked, and every file is added by name, so the Action reads only what is committed.
 The report is made from a clean clone: made in the workspace, vet would also read neckbeard-action, and the Action would rightly say differs.
@@ -71,7 +71,10 @@ def setup():
     vet_tree = clean
     report = os.path.join(vet_tree, "docs", "neckbeard-report.md")
     os.makedirs(os.path.dirname(report), exist_ok=True)
-    made = subprocess.run([os.path.join(NB, "tools", "vet"), vet_tree, report, "--facts", "--repo", REPO], capture_output=True, text=True)
+    try:
+        made = subprocess.run([os.path.join(NB, "tools", "vet"), vet_tree, report, "--facts", "--repo", REPO], capture_output=True, text=True)
+    except OSError as e:
+        die(f"tools/vet can't be run: {e}")
     if made.returncode:
         die(f"tools/vet failed: {(made.stderr or made.stdout).strip()[-400:]}")
     os.makedirs(os.path.join(ws, "docs"), exist_ok=True)
@@ -91,7 +94,8 @@ def change():
     path = os.path.join(ws, SKILL_PATH)
     if not os.path.isfile(path):
         die(f"no {SKILL_PATH} in {ws}: run setup first")
-    text = open(path, encoding="utf-8").read()
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
     if "Says hello." not in text:
         die(f"{SKILL_PATH} has no line to change")
     write(ws, SKILL_PATH, text.replace("Says hello.", "Says hello twice."))

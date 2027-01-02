@@ -98,6 +98,8 @@ def action_parts():
             inputs[m.group(1)] = mapping(block(lines, i, 2), 4).get("default", "")
     env = {m.group(1): m.group(2) for l in lines for m in [re.match(r"        (NB_INPUT_\w+): \$\{\{ inputs\.([\w-]+) \}\}$", l)] if m}
     run = next(l.split("run: ", 1)[1] for l in lines if l.strip().startswith("run: "))
+    if run.strip()[:1] in ("|", ">"):
+        sys.exit("action.yml's run line is a block: this reader takes a single line")
     return inputs, env, run
 
 
@@ -144,7 +146,7 @@ def run_job(event, mutate=None):
             cmd = st["run"]
         else:
             continue
-        p = subprocess.run(["bash", "-e", "-c", cmd], cwd=ws, env=env, capture_output=True, text=True, errors="replace")
+        p = subprocess.run(["bash", "-e", "-c", cmd], cwd=ws, env=env, capture_output=True, text=True, errors="replace", timeout=600)
         ran.append((label, p.returncode, p.stdout + p.stderr))
         if st.get("id"):
             outputs[st["id"]] = read_outputs(out_file)
@@ -168,16 +170,18 @@ for event in ("push", "pull_request"):
     chk(f"{event}: the first run of the Action says fresh, the second differs",
         (outputs.get("first", {}).get("result"), outputs.get("second", {}).get("result")), ("fresh", "differs"))
     if event == "push":
-        look = lambda *a: subprocess.run(["git", *a], cwd=ws, env=dict(os.environ, HOME=ws), capture_output=True, text=True).stdout.strip()
+        look = lambda *a: subprocess.run(["git", *a], cwd=ws, env=dict(os.environ, HOME=ws, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"), capture_output=True, text=True,
+                                         timeout=60).stdout.strip()
         chk("the workspace tracks the manifest, the skill, the report and the badge by name, and not neckbeard-action",
             (sorted(look("ls-files").split()), look("rev-list", "--count", "HEAD"), look("status", "--porcelain")),
             ([".claude-plugin/plugin.json", "docs/neckbeard-badge.json", "docs/neckbeard-report.md", "skills/demo/SKILL.md"], "3", "?? neckbeard-action/"))
         chk("neckbeard-action has a .git of its own, as a checkout has", os.path.isdir(os.path.join(nba, ".git")), True)
+        push_nba = nba
 
 print("-- expect --")
-try_tool = os.path.join(NB, "tools", "action-try")
+try_tool = os.path.join(push_nba, "tools", "action-try")   # the workspace's copy, run by its path as the job runs it
 for given, want_code in (("fresh", 0), ("differs", 1)):
-    p = subprocess.run([try_tool, "expect", "fresh", given], capture_output=True, text=True) if os.access(try_tool, os.X_OK) else None
+    p = subprocess.run([try_tool, "expect", "fresh", given], capture_output=True, text=True, timeout=60) if os.access(try_tool, os.X_OK) else None
     chk(f"expect fresh {given}: exit {want_code}, and both results are printed when they differ",
         p and (p.returncode, want_code == 0 or ("fresh" in p.stdout + p.stderr and "differs" in p.stdout + p.stderr)), (want_code, True))
 
