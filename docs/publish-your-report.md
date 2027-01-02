@@ -42,7 +42,7 @@ Read completeness, how much of the plugin neckbeard could read, is in the report
 
 A change to your plugin can leave the committed report out of date. The neckbeard GitHub Action says when it has. It needs no Claude, no key and no write access: it reads your checkout, makes a fresh facts report with the release you name, and compares it with the committed one.
 
-Pin the Action to a release's full commit, and name the release in a comment. This command prints the commit of v2.1.2:
+Pin the Action to a release's full commit, and name the release in a comment. This command prints that release's commit:
 
 ```bash
 git ls-remote https://github.com/jerrydboonstra/neckbeard 'refs/tags/v2.1.2^{}'
@@ -56,23 +56,23 @@ neckbeard-report:
   permissions:
     contents: read
   steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     - uses: jerrydboonstra/neckbeard@<full commit> # v2.1.2
 ```
 
-Move the release with your report, since it makes the fresh report. `jerrydboonstra/neckbeard@v2.1.2` also works, and is easier to read, but a tag can be moved; a full commit can't.
+After you move the Action to a new release, make the report again with that release, or the result is `unchecked`. `jerrydboonstra/neckbeard@v2.1.2` also works, and is easier to read, but a tag can be moved; a full commit can't.
 
 The Action takes four inputs, all optional:
 
 - **`path`:** your plugin's folder, from the repo's root. Default: the root.
 - **`report`:** the committed report, from the repo's root. Default: `docs/neckbeard-report.md` under `path`. The badge file, `neckbeard-badge.json`, is beside it.
 - **`repo`:** your public address, `https://github.com/<owner>/<name>`. Default: the repo the workflow runs in.
-- **`fail`:** `true` or `false`. Default: `false`, so the job only warns.
+- **`fail`:** `true` or `false`. Default: `false`, so the step passes whatever the result.
 
 It ends in one of four results, which it also gives as the step's `result` output:
 
 - **`fresh`:** the committed report and badge file match a fresh report for this commit. The summary says so; nothing else happens.
-- **`differs`:** they don't, or only one of the two files is committed. One warning names the first line that differs (or the missing file) and the command that makes the report again. The plugin has changed since the report was made, or the report was made with files that aren't in the commit.
+- **`differs`:** they don't, or only one of the two files is committed. One warning names the first line that differs, or the one file that is missing or differs when that is the whole difference, and gives the command that makes the report again. The plugin has changed since the report was made, or the report was made with files that aren't in the commit.
 - **`unchecked`:** the Action can't judge this one, and says why and gives the command to make the report again. It never calls such a case out of date.
 - **`missing`:** neither file is in the commit. There is no warning: the summary names both files, the command that makes them and the badge line.
 
@@ -82,17 +82,17 @@ With `fail: true`, every result but `fresh` fails the step. With the default, `d
 
 - **The report:** made with uncommitted changes, a fit report (the check compares only the facts report), made before neckbeard 2.0.0, not text, or with a header that names no commit or release tag.
 - **The version or address:** made by another neckbeard version than the one you pinned, or its header names another address than `repo`.
-- **The plugin:** `plugin.json` is missing or has no name, or vet made no report.
+- **The plugin:** `plugin.json` is missing, can't be read or has no name, or vet made no report.
 
-A setup mistake stops the step with an error whatever `fail` says, and sets no `result`: a bad input, no checkout, a `pull_request_target`, `workflow_run` or `issue_comment` run, or a python3 older than 3.11.
+A setup mistake stops the step with an error whatever `fail` says, and sets no `result`: a bad input, no checkout, a `pull_request_target`, `workflow_run` or `issue_comment` run, or no python3, or one older than 3.11.
 
-To keep a run's fresh report, give the Action step an `id` and upload its `fresh-report` output. The output is empty for `missing` and `unchecked`, so the upload step skips those runs:
+To keep a run's fresh report, give the Action step an `id` and upload its `fresh-report` output. The output is empty for `missing` and `unchecked`, so the upload step skips those runs. The `if:` keeps the upload when `fail: true` has failed the Action's step, which is when you most want the fresh report:
 
 ```yaml
     - uses: jerrydboonstra/neckbeard@<full commit> # v2.1.2
       id: neckbeard
-    - uses: actions/upload-artifact@v4
-      if: steps.neckbeard.outputs.fresh-report != ''
+    - uses: actions/upload-artifact@v7
+      if: ${{ !cancelled() && steps.neckbeard.outputs.fresh-report != '' }}
       with:
         name: neckbeard-report
         path: ${{ steps.neckbeard.outputs.fresh-report }}
