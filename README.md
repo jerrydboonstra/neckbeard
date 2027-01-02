@@ -142,6 +142,7 @@ From a clone, `tools/vet` writes the finished report and `tools/neckbeard` print
 - **It reads** the plugin you point it at and the rules you already run. It never edits a rules file, never touches `settings.json`, and never uninstalls or disables anything.
 - **It fetches** with `git clone`, only when you give it a git URL.
 - **It sends** nothing for a facts report, which calls no model. For a fit report, `tools/vet` runs `claude -p`, and the plugin's text and the rules it is judged against go to Claude on your account. The installed skill does that judging in your own session.
+- **The GitHub Action** makes a facts report from a copy of your checkout, on the workflow's runner. It calls no model, and needs no key and no write access.
 - **Its own code starts the plugin's** only with `--live-mcp NAME`, which runs one MCP server the plugin declares, under your account ([its limits](docs/live-mcp.md)). The skill tells Claude never to run it. That's an instruction; your permission settings are the guard.
 
 More: [docs/what-it-reads-and-runs.md](docs/what-it-reads-and-runs.md).
@@ -158,6 +159,7 @@ It resolves hook injection **statically, or says it could not**. A hook that bui
 
 - **[PLUGIN-GUIDE.md](PLUGIN-GUIDE.md):** what neckbeard looks for, and a ledger for recording, rule by rule, how far your plugin means to comply.
 - **[docs/publish-your-report.md](docs/publish-your-report.md):** how to publish your plugin's report and its badge, and how a repo declares test fixtures.
+- **[The GitHub Action](docs/publish-your-report.md#check-it-on-github):** warns you when your published report no longer matches your plugin.
 
 ## Why
 
