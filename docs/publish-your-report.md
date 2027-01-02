@@ -48,7 +48,7 @@ Pin the Action to a release's full commit, and name the release in a comment. Th
 git ls-remote https://github.com/jerrydboonstra/neckbeard 'refs/tags/v2.1.2^{}'
 ```
 
-Then add one job, after a checkout, and put that commit where `<full commit>` stands:
+Then add this job, with that commit where `<full commit>` stands:
 
 ```yaml
 neckbeard-report:
@@ -60,7 +60,7 @@ neckbeard-report:
     - uses: jerrydboonstra/neckbeard@<full commit> # v2.1.2
 ```
 
-The release you name is the neckbeard that makes the fresh report, so move it when you move your report. `jerrydboonstra/neckbeard@v2.1.2` also works, and is easier to read, but a tag can be moved; a full commit can't.
+Move the release with your report, since it makes the fresh report. `jerrydboonstra/neckbeard@v2.1.2` also works, and is easier to read, but a tag can be moved; a full commit can't.
 
 The Action takes four inputs, all optional:
 
@@ -72,15 +72,21 @@ The Action takes four inputs, all optional:
 It ends in one of four results, which it also gives as the step's `result` output:
 
 - **`fresh`:** the committed report and badge file match a fresh report for this commit. The summary says so; nothing else happens.
-- **`differs`:** they don't. One warning names the first line that differs and the command that makes the report again. The plugin has changed since the report was made, or the report was made with files that aren't in the commit.
+- **`differs`:** they don't, or only one of the two files is committed. One warning names the first line that differs (or the missing file) and the command that makes the report again. The plugin has changed since the report was made, or the report was made with files that aren't in the commit.
 - **`unchecked`:** the Action can't judge this one, and says why and gives the command to make the report again. It never calls such a case out of date.
 - **`missing`:** neither file is in the commit. There is no warning: the summary names both files, the command that makes them and the badge line.
 
 With `fail: true`, every result but `fresh` fails the step. With the default, `differs` and `unchecked` warn, `missing` writes its summary, and the step passes.
 
-**The first run** in a repo with no report gives `missing`. Make the report and the badge file with the commands above, commit both, then push. Make the report from a commit with nothing changed: a report made with uncommitted changes comes back `unchecked`, and so does a fit report, because only the facts report is compared. Other reasons for `unchecked`: your `plugin.json` is missing or has no name, the report was made by another neckbeard version than the one you pinned, its header names another address than `repo`, or vet made no report.
+**The first run** in a repo with no report gives `missing`. Make the report and the badge file with the commands above, add `--repo https://github.com/<you>/<plugin>` when your checkout's origin is a private copy, commit both, then push. Make the report from a clean commit, so it comes back `fresh`. The Action can't judge these, and gives `unchecked` with the reason:
 
-To keep the fresh report from a run, give the Action step an `id` and upload its `fresh-report` output. The output is empty for `missing` and `unchecked`, so the step skips then:
+- **The report:** made with uncommitted changes, a fit report (the check compares only the facts report), made before neckbeard 2.0.0, not text, or with a header that names no commit or release tag.
+- **The version or address:** made by another neckbeard version than the one you pinned, or its header names another address than `repo`.
+- **The plugin:** `plugin.json` is missing or has no name, or vet made no report.
+
+A setup mistake stops the step with an error whatever `fail` says, and sets no `result`: a bad input, no checkout, a `pull_request_target`, `workflow_run` or `issue_comment` run, or a python3 older than 3.11.
+
+To keep a run's fresh report, give the Action step an `id` and upload its `fresh-report` output. The output is empty for `missing` and `unchecked`, so the upload step skips those runs:
 
 ```yaml
     - uses: jerrydboonstra/neckbeard@<full commit> # v2.1.2
