@@ -346,6 +346,16 @@ fit = re.sub(r"^(`[\d-]+`) · .*$", lambda m: f"{m.group(1)} · [o/demo]({REPO})
 write(tree, "docs/neckbeard-report.md", fit); commit(tree)
 a = run(tree)
 chk("F8. a real fit report: unchecked, 'not a facts report'", (a[2].get("result"), "not a facts report" in a[1]), ("unchecked", True))
+# 8b: a facts report whose title has the tail a fit report's has is not a facts report either
+tree = plugin_repo(); edit_report(tree, lambda t: re.sub(r"\A(# [^\n]*)", r"\1 · against x", t, count=1))
+unchecked("a title with a fit report's tail", tree, "not a facts report")
+# 8c: a report whose own file name is not UTF-8, in a differing run: the summary is written, never a traceback
+tree = plugin_repo()
+odd = "docs/r" + b"\xff".decode("utf-8", "surrogateescape") + ".md"
+shutil.copy(os.path.join(tree, "docs/neckbeard-report.md"), os.path.join(tree, odd))
+write(tree, "skills/x/SKILL.md", "---\nname: x\ndescription: changed\n---\nbody\n"); commit(tree)
+a = run(tree, report=odd)
+chk("8c. a report named with the byte 0xff, differing: result differs, exit 0, a summary, no traceback", (a[0], a[2].get("result"), bool(a[3]), "Traceback" in a[1]), (0, "differs", True, False))
 # 9: a pull request's checkout: shallow, detached HEAD, no local branch
 src = plugin_repo()
 pr = os.path.join(scratch("arc-pr-"), "w")
