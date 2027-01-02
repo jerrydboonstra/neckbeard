@@ -92,7 +92,7 @@ import json, re
 def _guide_pins(guide, version):
     forms = (r"(?:--branch[= ]|-b )v(\S+)", r"uses: jerrydboonstra/neckbeard@<full commit> # v(\S+)", r"jerrydboonstra/neckbeard@v(\d[\w.+-]*)",
              r"refs/tags/v(\S+?)\^\{\}")
-    found = [set(re.findall(form, guide)) for form in forms]
+    found = [set(re.findall(form, guide)) for form in forms] + [set(re.findall(r"\bv(\d+\.\d+\.\d+)\b", guide))]   # the last: no other v<version> stands anywhere
     return all(pins == {version} for pins in found)
 _ver = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())["version"]
 _guide = (ROOT / "docs" / "publish-your-report.md").read_text()
@@ -111,15 +111,27 @@ def _blocks(guide):
     return re.findall(r"```yaml\n(.*?)```", guide, re.S)
 def _action_page(guide):
     blocks = _blocks(guide)
-    job = any(re.search(r"- uses: jerrydboonstra/neckbeard@<full commit> # v\S+", b) and "permissions:\n    contents: read" in b for b in blocks)
+    job = any(re.search(r"- uses: jerrydboonstra/neckbeard@<full commit> # v\S+", b) and "permissions:\n    contents: read" in b
+              and "- uses: actions/checkout@v7" in b for b in blocks)
     names = all(f"`{n}`" in guide for n in _inputs + _results)
-    upload = any("id: neckbeard" in b and "uses: actions/upload-artifact" in b and "steps.neckbeard.outputs.fresh-report" in b for b in blocks)
-    return job and names and upload
+    upload = any("id: neckbeard" in b and "uses: actions/upload-artifact@v7" in b
+                 and "if: ${{ !cancelled() && steps.neckbeard.outputs.fresh-report != '' }}" in b
+                 and "path: ${{ steps.neckbeard.outputs.fresh-report }}" in b for b in blocks)
+    return job and names and upload and "tools/vet --check" in guide
+_map = {l.split()[0]: l.split()[1:] for l in (ROOT / "tests" / "map").read_text().splitlines() if l.strip() and not l.startswith("#")}
+check("tests/map: a change to action.yml selects test_layout, which reads its inputs and results", "test_layout" in _map.get("action.yml", []))
 check("action.yml's inputs are path, report, repo and fail, and its results fresh, differs, missing and unchecked", (_inputs, sorted(_results)) == (["path", "report", "repo", "fail"], ["differs", "fresh", "missing", "unchecked"]))
 check("docs/publish-your-report.md shows the Action's job, its four inputs and four results, and the upload step", _action_page(_guide))
 check("the Action page check fails on a guide with no job (seen to fail)", not _action_page(_guide.replace("- uses: jerrydboonstra/neckbeard@", "- uses: x/y@")))
 check("the Action page check fails on a guide that leaves out an input (seen to fail)", not _action_page(_guide.replace("`repo`", "repo")))
 check("the Action page check fails on a guide that leaves out a result (seen to fail)", not _action_page(_guide.replace("`unchecked`", "unchecked")))
+check("the Action page check fails on an upload step that a failed step would skip (seen to fail)", not _action_page(_guide.replace("!cancelled() && ", "")))
+check("the Action page check fails on an upload step with another path (seen to fail)", not _action_page(_guide.replace("path: ${{ steps.neckbeard.outputs.fresh-report }}", "path: x")))
+check("the Action page check fails on a job with no checkout (seen to fail)", not _action_page(_guide.replace("- uses: actions/checkout@v7", "- run: true")))
+check("the Action page check fails on a guide that drops the --check command (seen to fail)", not _action_page(_guide.replace("tools/vet --check", "tools/vet --chek")))
+_moved = _guide.replace("v" + _ver, "v9.9.9") + "\nThis command prints the commit of v" + _ver + "\n"
+check("the guide check fails when every pin moved but one version is left in prose (seen to fail)", not _guide_pins(_moved, "9.9.9"))
+check("the guide check passes when every pin moved and no other version is left (control)", _guide_pins(_guide.replace("v" + _ver, "v9.9.9"), "9.9.9"))
 check("the Action page check fails on a guide with no upload step (seen to fail)", not _action_page(_guide.replace("steps.neckbeard.outputs.fresh-report", "x")))
 
 # The README's CI and CodeQL badges read the release branch's runs, so each version bump edits both.
