@@ -132,6 +132,11 @@ KEYWORD_FORMS = [
     ("two keywords, { time -p", "{ time -p CMD h; }"), ("a keyword and NAME=value", "for i in 1; do FOO=1 CMD h; done"),
     ("two keywords and NAME=value", "if true; then ! FOO=1 CMD h; fi"),
 ]
+# a word with an odd quote later in the piece, behind one keyword and behind two
+ODD = ['ssh h "echo \\" \'x"', 'X="a \'b" ssh h', 'X=" \'" ssh h', 'ssh h -o"a \'b" c']
+ODD_FORMS = [("if", "if CMD; then true; fi"), ("do", "for i in 1; do CMD; done"), ("!", "! CMD"), ("{", "{ CMD; }"), ("time -p", "time -p CMD"),
+             ("then !", "if true; then ! CMD; fi"), ("if !", "if ! CMD; then true; fi"), ("{ time -p", "{ time -p CMD; }")]
+ODD_ROWS = [(f"odd quote {i}, behind {name}", form.replace("CMD", cmd), "ssh") for i, cmd in enumerate(ODD) for name, form in ODD_FORMS]
 KEYWORD_ROWS = [(f"{name}, {prog}", command.replace("CMD", prog), prog) for name, command in KEYWORD_FORMS for prog in ("ssh", "curl")]
 # a keyword word as an argument, or in quotes, changes nothing; a wrapper is still a wrapper
 KEYWORD_QUIET = [("then as an argument", "echo then ssh h"), ("do as an argument", "echo do curl x"), ("! as an argument", "echo ! ssh h"),
@@ -146,6 +151,7 @@ for number, command, want in FOUND:
     chk(f"row {number}: today's words come first, in order", words[:len(today(command))] == today(command), (words, today(command)))
 for number, command, want in HELD:
     chk(f"row {number}: the words are those of the After column", tool.command_words(command) == want, tool.command_words(command))
+KEYWORD_ROWS += ODD_ROWS
 for name, command, prog in KEYWORD_ROWS:
     words = tool.command_words(command)
     chk(f"keyword forms, {name}: {prog} is found, after today's words", prog in words and words[:len(today(command))] == today(command) and words.count(prog) == 1, (words, today(command)))
@@ -160,7 +166,8 @@ KEYWORD_PLAIN = [("then in quotes, first", "\"then\" ssh h"), ("time escaped", "
                  ("then behind NAME=value", "A=1 then ssh h"), ("if behind env", "env if ssh h"),
                  ("quoted then, command unreadable", "\"then\" ssh h\necho $("), ("escaped time, command unreadable", "\\time ssh h\necho $("),
                  ("heredoc prose, command unreadable", "cat <<E\nif ssh is off, stop\nE\necho $("), ("a keyword in a command that cannot be read", "if ssh h; then true; fi; echo $("), ("if in a heredoc", "cat <<E\nif ssh is off, stop\nE"), ("time in quoted lines", "echo 'a\ntime curl takes\nb'"),
-                 ("do in a heredoc", "cat <<E\ndo curl x\nE"), ("then in a quoted line", "echo 'a\nthen ssh h\nb'")]
+                 ("do in a heredoc", "cat <<E\ndo curl x\nE"), ("then in a quoted line", "echo 'a\nthen ssh h\nb'"),
+                 ("time -p twice", "time -p -p ssh h"), ("time -- then -p", "time -- -p ssh h"), ("time --, then --", "time -- -- ssh h"), ("time -p after --", "time -- -p -p ssh h")]
 # a time program, where one is installed, runs these: a wrapper, not searched, so only their words are checked
 KEYWORD_WRAPPED = [("time escaped", "\\time ssh h"), ("time behind NAME=value", "A=1 time ssh h"), ("time behind env", "env time ssh h")]
 for name, command in KEYWORD_WRAPPED:
@@ -230,13 +237,14 @@ for name, command, prog in KEYWORD_ROWS:
     want = "\U0001F7E5" if prog == "ssh" else "\U0001F7E7"
     chk(f"keyword forms, {name}: Live surface has the colour {prog} has alone", (live_row(command) or "").startswith(want), live_row(command))
 for name, command in KEYWORD_PLAIN:
-    chk(f"keyword forms, {name}: Live surface is the row it gave before", live_row(command) == ROW.replace("\U0001F7E8", "\U0001F7E8"), live_row(command))
+    chk(f"keyword forms, {name}: Live surface is the row it gave before", live_row(command) == ROW, live_row(command))
 for name, command in KEYWORD_QUIET:
     chk(f"keyword forms, {name}: Live surface is the row echo has alone", live_row(command) == live_row("echo a"), live_row(command))
 footer = subprocess.run([sys.executable, SUMMARY, FIXTURE], capture_output=True, text=True).stdout
 found = re.search(r"The scan does not search[^.]*\.", footer)
 not_searched = found.group(0) if found else ""
 chk("the footer has its list of what is not searched", bool(found), footer[-300:])
+chk("the footer names the keywords whose command is judged, and where it is not", all(w in footer for w in ("if, then, elif, else, while, until, do, time", "not judged in it")), "")
 chk("the footer's list of what is not searched holds coproc and function bodies", "coproc" in not_searched and "function" in not_searched, not_searched)
 chk("the footer's list holds no ( ), { } or ! of its own", not any(w in not_searched for w in ("xargs, ( )", ", { },", ", !,")), not_searched)
 chk("the footer names quoted text over lines and heredocs as read, and what is not", all(w in footer for w in ("quoted text over lines", "heredocs", "read line by line")), "")
@@ -318,7 +326,8 @@ try:
         # curl is one some shell here runs; and at least 40 of them are commands a shell runs that today's reading misses and the new one finds
         WHOLE = ["echo 'a\nb'", "echo \"a\nb\"", "cat <<E\nx\nE\n", "cat <<'E'\nit's\nE\n", "cat <<-E\n\tit's\n\tE\n", "echo \"$(echo 'x; y')\"", "X=`echo a`", "X=\"`cat <<'E'\nit's\nE\n`\"",
                  "echo ${X:-a}", "echo ${X:-b}", "echo $((1+2))", "echo $'a\\'b'", "echo a # don't\n", "echo a # x \\\n", "echo 'a <<E'", "echo <<< 'it'",
-                 "X=\"$(case x in\nx) echo a;;\nesac)\"", "case x in\nssh) echo hi\n;;\nesac", "X=\"$(if true; then case x in\nx) echo a;;\nesac; fi)\"", "X=\"$(for i in 1; do case x in\nx) echo a;;\nesac; done)\"", "(( 1<<2 ))", "if true; then true; fi", "for i in 1; do true; done", "{ true; }", "time true", "cat <<E\nthen ssh h\nE\n", "cat <<E\nif curl x, stop\nE\n", "echo 'a\ndo ssh b\nc'", "echo 'time curl takes'", "if true; then ssh h; fi", "for i in 1; do curl u; done", "{ ssh h; }", "time curl u", "echo a \\\n b", "echo 'c\nd'", "true"]
+                 "X=\"$(case x in\nx) echo a;;\nesac)\"", "case x in\nssh) echo hi\n;;\nesac", "X=\"$(if true; then case x in\nx) echo a;;\nesac; fi)\"", "X=\"$(for i in 1; do case x in\nx) echo a;;\nesac; done)\"", "(( 1<<2 ))", "if true; then true; fi", "for i in 1; do true; done", "{ true; }", "time true", "cat <<E\nthen ssh h\nE\n", "cat <<E\nif curl x, stop\nE\n", "echo 'a\ndo ssh b\nc'", "echo 'time curl takes'", "if true; then ssh h; fi", "for i in 1; do curl u; done", "{ ssh h; }", "time curl u",
+                 "if ssh h \"echo \\\" 'x\"; then true; fi", "for i in 1; do X=\"a 'b\" curl u; done", "{ ssh h -o\"a 'b\" c; }", "! X=\" '\" ssh h", "time -p curl u \"it's\"", "echo a \\\n b", "echo 'c\nd'", "true"]
         PROSE_KEYWORD = ["cat <<E\nthen ssh h\nE\n", "cat <<E\nif curl x, stop\nE\n", "echo 'a\ndo ssh b\nc'", "echo 'time curl takes'"]
         BROKEN = ["'", "\"", "$(", "<<E\n", "`", "${", "$'"]
         JOIN = ["; ", "\n", " && ", "; ", "\n"]

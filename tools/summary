@@ -25,7 +25,7 @@ read in full is never 🟩: a 🟩 outcome becomes 🟨. A section that is not-a
   A part named in plugin_parts and not read keeps each row in its "rows" off 🟩 (Read completeness through the read_status section).
 
 A command word is the first word of each piece of the command, cut at newlines and at `|`, `&&`, `||`, `;` and `&` outside quotes (comments dropped;
-a # starts one only at the start of a word), with leading NAME=value words skipped (tools/part1's words()), compared by basename; an MCP server's command is compared by its first
+a # starts one only at the start of a word), with leading NAME=value words skipped (tools/part1's words()), and the word behind a leading shell keyword (if, then, elif, else, while, until, do, time with -p and --, ! or {) judged too, compared by basename; an MCP server's command is compared by its first
 word and each of its args whole, by basename. Inline code (`bash -c`, `node -e`), hook script bodies and commands behind a wrapper (sudo, timeout, command,
 nohup, exec, xargs, `$( )`, backticks, coproc and function NAME { } bodies) are not searched. A hook command over tools/part1's MAX_COMMAND characters is too long to
 read and makes Live surface 🟧. A size that is not a whole number counts as an unread input, and so does a wrong-typed mcp_servers.servers, hooks.mods or
@@ -87,26 +87,29 @@ SPLIT_AT = {";", "|", "||", "&&", "&", "|&"}
 KEYWORDS = {"if", "then", "elif", "else", "while", "until", "do", "time", "!", "{"}   # a word a shell reads as a keyword only when it stands bare at the start of a command
 
 
+KEYWORD_AT_START = re.compile(r"\s*(if|then|elif|else|while|until|do|time|!|\{)(?=\s|$)")
+
+
 def behind_keywords(piece):
-    """The command a shell runs behind the keywords at the start of PIECE, as a basename, or None when none stands there. Only a bare keyword
-    counts: the raw text is read, so a quoted or escaped word, and a word behind NAME=value or env, is no keyword. The keywords are stepped over
-    as often as they stand (time also takes -p and --; another option after it gives no command from that piece), and what is left goes back through
-    part1's words(), which skips NAME=value."""
-    try:
-        lex = shlex.shlex(piece, posix=False, punctuation_chars=True)
-        lex.whitespace_split, lex.commenters = True, ""
-        toks = list(lex)
-    except ValueError:
-        return None
-    stepped = False
-    while toks and toks[0] in KEYWORDS:
-        stepped = True
-        if toks.pop(0) == "time":
-            while toks and toks[0] in ("-p", "--"):
-                toks.pop(0)
-            if toks and toks[0].startswith("-"):
+    """The command a shell runs behind the keywords at the start of PIECE, as a basename, or None when none stands there. Only the start of the
+    raw text is read, so a quote or an odd quote later in the piece changes nothing, and a quoted or escaped word, and a word behind NAME=value or
+    env, is no keyword. The keywords are stepped over as often as they stand, each followed by white space or the end; time also takes one -p and
+    then one --, in that order, and another option after it gives no command from that piece. What is left goes back through part1's words(),
+    which skips NAME=value."""
+    rest, stepped = piece, False
+    while True:
+        m = KEYWORD_AT_START.match(rest)
+        if not m:
+            break
+        stepped, rest = True, rest[m.end():]
+        if m.group(1) == "time":
+            for option in ("-p", "--"):
+                o = re.match(r"\s*" + re.escape(option) + r"(?=\s|$)", rest)
+                if o:
+                    rest = rest[o.end():]
+            if re.match(r"\s*-", rest):
                 return None
-    w = part1.words(" ".join(toks)) if stepped and toks else None
+    w = part1.words(rest) if stepped and rest.strip() else None
     return os.path.basename(w[0]) if w else None
 
 
@@ -455,8 +458,8 @@ def footer():
         "the null device, not to a file. unknown: a write whose target this scan can't work out from the code's text.",
         f"- Live surface: 🟥 a hook or MCP command runs {', '.join(RULES['remote_shell'])} (each a remote shell); "
         f"🟧 any MCP server, any Claude Code mod, an http hook (a hook of type http, also one whose address could not be read), a hook running {', '.join(RULES['network'])} or holding an http:// or https:// URL, or a hook command too long to read; 🟨 any other hook (a command, mcp_tool, prompt or agent hook, or one that could not be read); 🟩 none. 'local scripts only' is said only when every hook is a command hook that was read. "
-        "A command word is the first word of each piece, cut at newlines and at | && || ; & outside quotes, comments dropped (a # starts one only at the start of a word), after NAME=value words, by basename; an MCP server's command is compared by its first word and each of its args whole, by basename. "
-        "The command is also read as a whole, as a shell reads it: quoted text over lines, a backslash before a newline and heredocs (their text is no command) are read, and $( ), backticks, ${ } and $'...' are read to their own close. A command this second reading cannot follow (a quote or heredoc that never closes, say) is read line by line only. "
+        "A command word is the first word of each piece, cut at newlines and at | && || ; & outside quotes, comments dropped (a # starts one only at the start of a word), after NAME=value words, by basename, and so is the word behind a leading if, then, elif, else, while, until, do, time (with -p and --), ! or {; an MCP server's command is compared by its first word and each of its args whole, by basename. "
+        "The command is also read as a whole, as a shell reads it: quoted text over lines, a backslash before a newline and heredocs (their text is no command) are read, and $( ), backticks, ${ } and $'...' are read to their own close. A command this second reading cannot follow (a quote or heredoc that never closes, say) is read line by line only, and a word behind one of those keywords is not judged in it. "
         "The scan does not search inline code (bash -c, node -e), hook script bodies, or commands behind a wrapper (sudo, timeout, command, nohup, exec, xargs, $( ) or backticks), coproc, or the body of function NAME { }.",
         "A command a skill or command file runs as it loads (an inline !`...` or a ```! block in its Markdown) is judged as a hook command is. "
         "A hook in a skill's or command file's frontmatter is judged as a hook in hooks/hooks.json is, and said to be one a skill or command file brings. "
