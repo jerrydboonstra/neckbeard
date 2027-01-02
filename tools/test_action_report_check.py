@@ -5,13 +5,13 @@ inputs; action.yml itself is only read as text, until action-own-ci-job runs it)
 
     python3 tools/test_action_report_check.py
 """
-import atexit, json, os, re, shutil, stat, subprocess, sys, tempfile
+import atexit, errno, json, os, re, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 NB = os.path.dirname(HERE)
 LAUNCH = os.path.join(NB, "tools", "action-report-check")
 REPO = "https://github.com/o/demo"
-fail = checks = 0
+fail = checks = skipped = 0
 
 
 def chk(name, got, want):
@@ -314,16 +314,32 @@ chk("F2. PYTHONPATH=. with a sitecustomize.py in the checkout: nothing from the 
 tree = plugin_repo(); write(tree, ".claude-plugin/plugin.json", "[" * 200000); commit(tree)
 a = run(tree, fail_on="false")
 chk("F3. a plugin.json of 200,000 [: unchecked, 'can't be read', exit 0, no traceback", (a[0], a[2].get("result"), "can't be read" in a[1], "Traceback" in a[1]), (0, "unchecked", True, False))
-tree = plugin_repo(); os.symlink(outside, os.path.join(tree, "skills", "x", b"bad\xff".decode("utf-8", "surrogateescape"))); commit(tree)
-a = run(tree, fail_on="false")
-chk("F3. a symlink out of the repo whose name holds the byte 0xff: a setup error, exit 2, no traceback", (a[0], "symlink" in a[1], "Traceback" in a[1]), (2, True, False))
+def odd_name(label, make):
+    """Run MAKE, which creates a file whose name is not UTF-8. A file system that refuses such a name (macOS: EILSEQ) skips the
+    case, said on a line and counted apart from the passes; any other error is still an error."""
+    global skipped
+    try:
+        make()
+    except OSError as e:
+        if e.errno != errno.EILSEQ:
+            raise
+        skipped += 1
+        print(f"  skip  {label}: this file system refuses a name that is not UTF-8 ({e.strerror})")
+        return False
+    return True
+
+
+tree = plugin_repo()
+if odd_name("F3. a symlink out of the repo whose name holds the byte 0xff", lambda: os.symlink(outside, os.path.join(tree, "skills", "x", b"bad\xff".decode("utf-8", "surrogateescape")))):
+    commit(tree)
+    a = run(tree, fail_on="false")
+    chk("F3. a symlink out of the repo whose name holds the byte 0xff: a setup error, exit 2, no traceback", (a[0], "symlink" in a[1], "Traceback" in a[1]), (2, True, False))
 # 4: the command keeps --release-tag when the header names a tag, including on an unchecked header
 tree = plugin_repo(); edit_report(tree, lambda t: re.sub(r"made by neckbeard \S+", "made by neckbeard 0.0.1", t, count=1))
 a = run(tree)
 chk("F4. a tagged report made by another neckbeard version: the command carries --release-tag v0.1.0", (a[2].get("result"), "--release-tag v0.1.0" in a[1]), ("unchecked", True))
 # 5: the command in the summary's box is the real one, for a path that holds ::
 tree = plugin_repo("pl ug::in")
-edit_report_at = os.path.join(tree, "pl ug::in", "docs", "neckbeard-report.md")
 write(tree, "pl ug::in/skills/x/SKILL.md", "---\nname: x\ndescription: changed\n---\nbody\n"); commit(tree)
 a = run(tree, path="pl ug::in")
 box = "".join(re.findall(r"````\n(.*?)\n````", a[3], re.S))
@@ -352,10 +368,10 @@ unchecked("a title with a fit report's tail", tree, "not a facts report")
 # 8c: a report whose own file name is not UTF-8, in a differing run: the summary is written, never a traceback
 tree = plugin_repo()
 odd = "docs/r" + b"\xff".decode("utf-8", "surrogateescape") + ".md"
-shutil.copy(os.path.join(tree, "docs/neckbeard-report.md"), os.path.join(tree, odd))
-write(tree, "skills/x/SKILL.md", "---\nname: x\ndescription: changed\n---\nbody\n"); commit(tree)
-a = run(tree, report=odd)
-chk("8c. a report named with the byte 0xff, differing: result differs, exit 0, a summary, no traceback", (a[0], a[2].get("result"), bool(a[3]), "Traceback" in a[1]), (0, "differs", True, False))
+if odd_name("8c. a report named with the byte 0xff", lambda: shutil.copy(os.path.join(tree, "docs/neckbeard-report.md"), os.path.join(tree, odd))):
+    write(tree, "skills/x/SKILL.md", "---\nname: x\ndescription: changed\n---\nbody\n"); commit(tree)
+    a = run(tree, report=odd)
+    chk("8c. a report named with the byte 0xff, differing: result differs, exit 0, a summary, no traceback", (a[0], a[2].get("result"), bool(a[3]), "Traceback" in a[1]), (0, "differs", True, False))
 # 9: a pull request's checkout: shallow, detached HEAD, no local branch
 src = plugin_repo()
 pr = os.path.join(scratch("arc-pr-"), "w")
@@ -395,5 +411,5 @@ for name, default in (("path", "."), ("report", ""), ("repo", ""), ("fail", "fal
     chk(f"action.yml: input {name} reaches the script through env", f"NB_INPUT_{name.upper()}: ${{{{ inputs.{name} }}}}" in text, True)
 for name in ("result", "fresh-report"):
     chk(f"action.yml: output {name}", f"  {name}:\n    description:" in text and f"steps.check.outputs.{name}" in text, True)
-print(f"\n{checks - fail} passed, {fail} failed")
+print(f"\n{checks - fail} passed, {fail} failed" + (f", {skipped} not run (this file system)" if skipped else ""))
 sys.exit(1 if fail else 0)

@@ -238,7 +238,8 @@ def summary_text(result, message, cmd, report):
 def main():
     env = os.environ
     for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(errors="replace")   # a name from the checkout that is not UTF-8 must not stop a line being printed
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")   # a name from the checkout that is not UTF-8 must not stop a line being printed
     work = tempfile.mkdtemp(prefix="action-report-check-")
     fresh_dir = tempfile.mkdtemp(prefix="neckbeard-fresh-", dir=env.get("RUNNER_TEMP") or None)
     keep = False
