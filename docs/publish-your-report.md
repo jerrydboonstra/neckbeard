@@ -40,20 +40,63 @@ shields.io reads the badge from this file, which `tools/vet` writes (the logo's 
 
 Read completeness, how much of the plugin neckbeard could read, is in the report's summary, not on the badge.
 
-A release can leave the report describing an older version. `tools/vet --check REPORT TARGET` catches that: it compares the version in the report's header with the one in your `plugin.json` and fails when they differ. It also fails, and says so, when your version isn't plain text and so can't be compared. It needs only python3, so it fits in CI. As a GitHub Actions job, with the neckbeard tag pinned:
+A change to your plugin can leave the committed report out of date. The neckbeard GitHub Action says when it has. It needs no Claude, no key and no write access: it reads your checkout, makes a fresh facts report with the release you name, and compares it with the committed one.
+
+Pin the Action to a release's full commit, and name the release in a comment. This command prints the commit of v2.1.2:
+
+```bash
+git ls-remote https://github.com/jerrydboonstra/neckbeard 'refs/tags/v2.1.2^{}'
+```
+
+Then add one job, after a checkout, and put that commit where `<full commit>` stands:
 
 ```yaml
 neckbeard-report:
   runs-on: ubuntu-latest
+  permissions:
+    contents: read
   steps:
     - uses: actions/checkout@v4
-    - run: git clone --depth 1 --branch v2.1.2 https://github.com/jerrydboonstra/neckbeard /tmp/nb
-    - run: /tmp/nb/tools/vet --check docs/neckbeard-report.md .
+    - uses: jerrydboonstra/neckbeard@<full commit> # v2.1.2
 ```
+
+The release you name is the neckbeard that makes the fresh report, so move it when you move your report. `jerrydboonstra/neckbeard@v2.1.2` also works, and is easier to read, but a tag can be moved; a full commit can't.
+
+The Action takes four inputs, all optional:
+
+- **`path`:** your plugin's folder, from the repo's root. Default: the root.
+- **`report`:** the committed report, from the repo's root. Default: `docs/neckbeard-report.md` under `path`. The badge file, `neckbeard-badge.json`, is beside it.
+- **`repo`:** your public address, `https://github.com/<owner>/<name>`. Default: the repo the workflow runs in.
+- **`fail`:** `true` or `false`. Default: `false`, so the job only warns.
+
+It ends in one of four results, which it also gives as the step's `result` output:
+
+- **`fresh`:** the committed report and badge file match a fresh report for this commit. The summary says so; nothing else happens.
+- **`differs`:** they don't. One warning names the first line that differs and the command that makes the report again. The plugin has changed since the report was made, or the report was made with files that aren't in the commit.
+- **`unchecked`:** the Action can't judge this one, and says why and gives the command to make the report again. It never calls such a case out of date.
+- **`missing`:** neither file is in the commit. There is no warning: the summary names both files, the command that makes them and the badge line.
+
+With `fail: true`, every result but `fresh` fails the step. With the default, `differs` and `unchecked` warn, `missing` writes its summary, and the step passes.
+
+**The first run** in a repo with no report gives `missing`. Make the report and the badge file with the commands above, commit both, then push. Make the report from a commit with nothing changed: a report made with uncommitted changes comes back `unchecked`, and so does a fit report, because only the facts report is compared. Other reasons for `unchecked`: your `plugin.json` is missing or has no name, the report was made by another neckbeard version than the one you pinned, its header names another address than `repo`, or vet made no report.
+
+To keep the fresh report from a run, give the Action step an `id` and upload its `fresh-report` output. The output is empty for `missing` and `unchecked`, so the step skips then:
+
+```yaml
+    - uses: jerrydboonstra/neckbeard@<full commit> # v2.1.2
+      id: neckbeard
+    - uses: actions/upload-artifact@v4
+      if: steps.neckbeard.outputs.fresh-report != ''
+      with:
+        name: neckbeard-report
+        path: ${{ steps.neckbeard.outputs.fresh-report }}
+```
+
+Outside GitHub, `tools/vet --check REPORT TARGET` compares the version in the report's header with the one in your `plugin.json` and fails when they differ. It also fails, and says so, when your version isn't plain text. It needs only python3.
 
 neckbeard guards its own release the same way: `make report` regenerates `docs/neckbeard-report.md`, and `make release` runs `make report-check` first, which checks the report as it is in the tagged tree, or in the release commit when the tag does not exist yet. Commit the regenerated report before you release, since a tag set by hand before it is refused.
 
-neckbeard's own CI also runs `tools/report-fresh` on the release's CI run and on pull requests. It makes a facts report with the tree's own `tools/vet` and warns when the committed report (its date aside) or badge file differs; it fails only on a minor release's `release/**` push, or on any run where it cannot make the fresh report. A job you copy for your own repo should clone a pinned release tag, as above, never the latest.
+neckbeard's own CI also runs `tools/report-fresh` on the release's CI run and on pull requests. It makes a facts report with the tree's own `tools/vet` and warns when the committed report (its date aside) or badge file differs; it fails only on a minor release's `release/**` push, or on any run where it cannot make the fresh report. A job you copy for your own repo should pin the Action to a release's full commit, as above, never to a branch or the latest.
 
 The rest of this page covers the fit report, which is for your own use.
 
