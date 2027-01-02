@@ -155,8 +155,18 @@ for md in sorted((ROOT / "docs").glob("*.md")):
     check("every relative link in docs/%s resolves" % md.name, not broken_links(md))
 
 # The plugin directory asks for Markdown image syntax for a bundled image, and for one place that says what the plugin runs, fetches and sends.
-def has_img_tag(text):
-    return "<img" in "\n".join(outside_fences(text))
+TAG = re.compile(r"<(img|source)\b[^>]*>", re.I)
+ADDRESS = re.compile(r"""\b(?:src|srcset)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", re.I)
+
+
+def bad_image_tags(text):
+    """The HTML <img> and <source> tags (outside code fences) whose src or srcset is missing or does not start with https://. A bundled image is shown by Markdown image syntax, so a tag may only point at a hosted address."""
+    bad = []
+    for tag in TAG.finditer("\n".join(outside_fences(text))):
+        found = [next(g for g in m.groups() if g is not None) for m in ADDRESS.finditer(tag.group(0))]
+        if not found or not all(a.strip().startswith("https://") for a in found):
+            bad.append(tag.group(0))
+    return bad
 
 
 def section(text, heading):
@@ -165,12 +175,27 @@ def section(text, heading):
     return m.group(1) if m else ""
 
 
-check("an HTML img tag is found, one inside a code fence is not", has_img_tag('<img src="a">\n') and not has_img_tag('```\n<img src="a">\n```\n'))
+check("an HTML img tag with a bundled path is found, one inside a code fence is not",
+      bad_image_tags('<img src="./assets/x.webp">\n') == ['<img src="./assets/x.webp">'] and not bad_image_tags('```\n<img src="./a">\n```\n'))
+check("a source tag with a bundled path is found", len(bad_image_tags('<picture>\n<source srcset="./assets/x.webp">\n</picture>\n')) == 1)
+check("a tag with no src, an http address, or a capitalised attribute and bundled path is found",
+      len(bad_image_tags('<img alt="x">\n<img src="http://x.org/a.svg">\n<IMG SRC="a.png">\n<img src=\'assets/a.png\'>\n')) == 4)
+check("a tag whose srcset is one https address and whose other address is bundled is found", len(bad_image_tags('<source srcset="https://x.org/a.svg" src="./a.svg">\n')) == 1)
+check("img and source tags with an https address pass, in single or double quotes",
+      bad_image_tags('<picture>\n<source media="(prefers-color-scheme: dark)" srcset="https://x.org/d.svg">\n<img src=\'https://x.org/l.svg\' alt="x">\n</picture>\n') == [])
 check("a section ends at the next ## heading", section("## A\n\none\n\n## B\n\ntwo\n", "A").split() == ["one"])
 check("an image line with a long alt text is not prose", prose_paragraphs("![" + "word " * 30 + "](a.webp)\n") == [])
 check("an image whose alt text is a long paragraph is still prose", len(dense(good + "\n![" + "word " * 101 + "](a.webp)\n")[0]) == 1)
 text = readme.read_text()
-check("the README shows no image with an HTML img tag", not has_img_tag(text))
+check("the README shows no bundled image by an HTML tag (each tag's address starts with https://)", not bad_image_tags(text))
+MARK = """<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://jerryboonstra.com/readme/pocket/built-with-cat-herder-dark-v1.svg">
+  <img src="https://jerryboonstra.com/readme/pocket/built-with-cat-herder-light-v1.svg" alt="Built with Cat Herder" width="148" height="48">
+</picture>
+"""
+check("the Built with Cat Herder mark is the last thing in the README, after the version history line and a blank line",
+      text.endswith("\n\n" + MARK) and text[:-len(MARK) - 2].rsplit("\n", 1)[-1].startswith("Version history"))
+check("the mark is there once, and links nowhere", text.count("built-with-cat-herder") == 2 and "](" not in MARK and "<a " not in MARK)
 check("the README logo is a Markdown image at the hosted address",
       re.match(r"!\[[^\]]+\]\(https://jerryboonstra\.com/readme/neckbeard/logo-v1\.webp\)\n", text) is not None)
 disclosure = section(text, "What it runs, fetches and sends")
