@@ -89,7 +89,7 @@ def job_steps(text, job=JOB):
 
 
 def action_parts():
-    """action.yml's input defaults, the env it gives its run line, and the run line."""
+    """action.yml's input defaults, the env it gives its run line, the run line, its outputs (name -> (step id, that step's output name)) and its step's id."""
     lines = open(os.path.join(NB, "action.yml")).read().splitlines()
     inputs = {}
     for i, line in enumerate(lines):
@@ -100,7 +100,16 @@ def action_parts():
     run = next(l.split("run: ", 1)[1] for l in lines if l.strip().startswith("run: "))
     if run.strip()[:1] in ("|", ">"):
         sys.exit("action.yml's run line is a block: this reader takes a single line")
-    return inputs, env, run
+    outs = {}
+    for i, l in enumerate(lines):
+        m = re.match(r"  ([\w-]+):$", l)
+        if m:
+            for v in lines[i + 1:i + 4]:
+                mv = re.match(r"    value: \$\{\{ steps\.([\w-]+)\.outputs\.([\w-]+) \}\}$", v)
+                if mv:
+                    outs[m.group(1)] = (mv.group(1), mv.group(2))
+    inner_id = next((m.group(1) for l in lines for m in [re.match(r"    - id: ([\w-]+)$", l)] if m), None)
+    return inputs, env, run, outs, inner_id
 
 
 def git(cwd, *a, env=None):
@@ -127,8 +136,8 @@ def run_job(event, mutate=None):
     base = dict(clean, HOME=home, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="user.useConfigOnly", GIT_CONFIG_VALUE_0="true", CI="true", GITHUB_ACTIONS="true", GITHUB_WORKSPACE=ws,
                 GITHUB_REPOSITORY="jerrydboonstra/neckbeard-dev", GITHUB_SHA="0123456789abcdef0123456789abcdef01234567", GITHUB_REF=ref,
                 GITHUB_EVENT_NAME=event, GITHUB_SERVER_URL="https://github.com", RUNNER_TEMP=runner_temp)
-    inputs, action_env, action_run = action_parts()
-    ran, outputs = [], {}
+    inputs, action_env, action_run, action_outs, inner_id = action_parts()
+    ran, outputs, wrong = [], {}, []
     for n, st in enumerate(steps or []):
         label = st.get("id") or st.get("uses") or st.get("run", "?")
         out_file = os.path.join(runner_temp, f"out-{n}")
@@ -149,10 +158,20 @@ def run_job(event, mutate=None):
         p = subprocess.run(["bash", "-e", "-c", cmd], cwd=ws, env=env, capture_output=True, text=True, errors="replace", timeout=600)
         ran.append((label, p.returncode, p.stdout + p.stderr))
         if st.get("id"):
-            outputs[st["id"]] = read_outputs(out_file)
+            found = read_outputs(out_file)
+            if st.get("uses") == "./neckbeard-action":   # what the step gives is what action.yml's outputs: name, from the step id they name
+                found = {name: found.get(key, "") for name, (sid, key) in action_outs.items() if sid == inner_id}
+            outputs[st["id"]] = found
         if p.returncode:
             break
-    return ran, outputs, ws, nba
+    if ran and not ran[-1][1]:   # every step passed: each expect step again with a wrong result, which must fail
+        for st in steps:
+            if "action-try expect" in st.get("run", ""):
+                env = dict(base, GITHUB_OUTPUT=os.path.join(runner_temp, "out-wrong"), GITHUB_STEP_SUMMARY=os.path.join(runner_temp, "sum-wrong"))
+                env.update({key: "unchecked" for key in st.get("env", {})})
+                p = subprocess.run(["bash", "-e", "-c", st["run"]], cwd=ws, env=env, capture_output=True, text=True, errors="replace", timeout=600)
+                wrong.append((st["run"], p.returncode, p.stdout + p.stderr))
+    return ran, outputs, ws, nba, wrong
 
 
 steps = job_steps(open(WORKFLOW).read())
@@ -163,10 +182,11 @@ chk("each step holds only id, name, uses, run, env and with, so the reader here 
 chk("no run value is a block (| or >), and each step has a run or a uses", ([s["_run_raw"] for s in steps or [] if s["_run_raw"][:1] in ("|", ">")], [s for s in steps or [] if "run" not in s and "uses" not in s]), ([], []))
 
 for event in ("push", "pull_request"):
-    ran, outputs, ws, nba = run_job(event)
+    ran, outputs, ws, nba, wrong = run_job(event)
     chk(f"{event}: every step of the job exits 0", [code for _, code, _ in ran], [0] * 6)
     if any(code for _, code, _ in ran):
         print("\n".join(f"      {label}: {out.strip()[-300:]}" for label, code, out in ran if code))
+    chk(f"{event}: each expect step given a wrong result exits 1", [code for _, code, _ in wrong], [1, 1])
     chk(f"{event}: the first run of the Action says fresh, the second differs",
         (outputs.get("first", {}).get("result"), outputs.get("second", {}).get("result")), ("fresh", "differs"))
     if event == "push":
@@ -196,7 +216,7 @@ def in_workspace(nba):
     open(path, "w").write(mutated)
 
 
-ran, outputs, ws, nba = run_job("push", mutate=in_workspace)
+ran, outputs, ws, nba, wrong = run_job("push", mutate=in_workspace)
 chk("with the report made in the workspace the first run of the Action says differs, and the job stops there",
     (outputs.get("first", {}).get("result"), [code for _, code, _ in ran][-1:] != [0]), ("differs", True))
 

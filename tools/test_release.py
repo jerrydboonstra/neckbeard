@@ -321,7 +321,13 @@ try_repo = re.search(r'^REPO = "([^"]+)"', open(os.path.join(HERE, "action-try")
 uses = [i for i, s in enumerate(jsteps) if re.search(r"^ *uses: \./neckbeard-action$", s, re.M)]
 chk("the workflow has the job action-report, and it runs on ubuntu-24.04 with Python 3.13", ("runs-on: ubuntu-24.04" in job, 'python-version: "3.13"' in job), (True, True))
 chk("the job's first step checks this repo out at neckbeard-action", bool(jsteps) and "uses: actions/checkout@v7" in jsteps[0] and re.search(r"^  *path: neckbeard-action$", jsteps[0], re.M) is not None, True)
-chk("the job's permissions are contents: read and nothing else", re.findall(r"^    permissions:\n((?:      .*\n)+)", job, re.M), ["      contents: read\n"])
+jl = job.splitlines()
+perm = [l for l in jl[jl.index("    permissions:") + 1:] if l.strip()] if "    permissions:" in jl else []
+perm = perm[:next((i for i, l in enumerate(perm) if not l.startswith("      ")), len(perm))]
+chk("the job's permissions are contents: read and nothing else, blank lines in the block skipped", perm, ["      contents: read"])
+head = ci.split("  action-report:", 1)[0]
+chk("the job's actions/ lines are the same as the check job's, so a version moves both and a typo fails",
+    (sorted(re.findall(r"uses: (actions/\S+)", job)) == sorted(set(re.findall(r"uses: (actions/\S+)", head))), len(re.findall(r"uses: actions/", job))), (True, 2))
 chk("two steps use ./neckbeard-action, with the same folder the checkout made", len(uses), 2)
 ids = [re.search(r"^ *id: (\S+)$", jsteps[i], re.M).group(1) if re.search(r"^ *id: (\S+)$", jsteps[i], re.M) else None for i in uses]
 chk("each of the two has its own id", (len(set(ids)) == 2 and None not in ids), True)
