@@ -148,7 +148,7 @@ def header_label(report, repo, version):
     if "uncommitted changes" in label:
         raise Unchecked("the report was made with uncommitted changes")
     if not LABEL.fullmatch(label):
-        raise Unchecked("the report's header names no commit or release tag")
+        raise Unchecked("the report's header names a commit or release tag in a form vet doesn't write")
     if made_by != version:
         raise Unchecked(f"the report was made by neckbeard {cut(made_by, 40)}, and this Action is neckbeard {version}")
     if url != repo:
@@ -214,21 +214,26 @@ def run_check(ctx):
                            f"The plugin has changed since the report was made, or the report was made with files that aren't in the "
                            f"commit. To make it again: {cmd}"), kept_report
     if badge_differs(old_badge, fresh_badge):
-        return "differs", (f"{clean(badge)} doesn't match this commit: it differs from the badge file a fresh report writes. "
+        return "differs", (f"{clean(badge)} differs from the badge file a fresh report writes for this commit. "
                            f"To make it again: {cmd}"), kept_report
     return "fresh", "", kept_report
 
 
 def summary_text(result, message, path, report, repo, version):
-    badge_cmd = "see the badge line the vet command prints"
     if result == "fresh":
         return f"neckbeard report check: the committed report and badge match this commit ({md(report)})."
     if result == "missing":
         cmd = command(repo, path, report, None, version)
         fence = "````"
-        return (f"neckbeard report check: no report and no badge file are committed ({md(report)} and {md(BADGE_NAME)} beside it).\n\n"
-                f"Make them, then commit both and add the badge line it prints ({badge_cmd}):\n\n{fence}\n{clean(cmd)}\n{fence}")
-    return f"neckbeard report check: {result}. {md(message)}"
+        return (f"neckbeard report check: neither a report nor a badge file is committed ({md(report)} and {md(BADGE_NAME)} beside it).\n\n"
+                f"Make them, commit both, and add the badge line the vet command prints:\n\n{fence}\n{clean(cmd)}\n{fence}")
+    head, sep, cmd = message.partition(" To make it again: ") if " To make it again: " in message else message.partition(" To make the report again: ")
+    text = f"neckbeard report check: {result}. {md(head)}"
+    if not sep:
+        return text
+    run = clean(cmd)
+    fence = "`" * max(4, max((len(m) for m in re.findall(r"`+", run)), default=0) + 1)
+    return f"{text}\n\nTo make it again:\n\n{fence}\n{run}\n{fence}"
 
 
 def main():

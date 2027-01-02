@@ -132,6 +132,7 @@ a = both(tree, "1. a later commit that changes a skill", "differs", 1)
 chk("1. ... one warning that says the report doesn't match this commit, names a line and the command",
     (len(warnings(a[1])), "doesn't match this commit" in a[1], "line " in a[1], "neckbeard/tools/vet plugin-repo/. plugin-repo/docs/neckbeard-report.md --facts --repo " + REPO in a[1],
      "--release-tag v0.1.0" in a[1], "stale" in a[1]), (1, True, True, True, True, False))
+chk("1. ... the summary shows the command in a fenced block, with && unescaped", ("\n````\ngit clone " in a[3], "\\&" in a[3]), (True, False))
 chk("1. ... and a fresh report is kept for a later step", os.path.isfile(a[2]["fresh-report"]), True)
 
 # ---------------------------------------------------------------- 2: the other rows, each reason, each exit code
