@@ -76,7 +76,7 @@ tools/report_compare.py test_report_fresh test_action_report_check
 tools/action-report-check test_action_report_check
 tools/action_report_check.py test_action_report_check
 tools/test_action_report_check.py test_action_report_check
-action.yml test_action_report_check
+action.yml test_action_report_check test_layout
 .github/workflows/self-check.yml test_release
 .github/workflows/codeql.yml test_release
 tools/test_layout.py test_layout
