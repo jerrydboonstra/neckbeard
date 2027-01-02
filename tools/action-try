@@ -51,7 +51,7 @@ def write(ws, rel, text):
 
 def setup():
     ws = workspace()
-    if os.path.exists(os.path.join(ws, ".git")):
+    if ".git" in os.listdir(ws):   # the folder's own listing: a .git folder or a .git file, with no path walked up
         die(f"{ws} is already a git repo")
     scratch = tempfile.mkdtemp(prefix="action-try-")
 
