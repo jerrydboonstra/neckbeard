@@ -178,3 +178,8 @@ The name is the developer who reads all of your hook code first, and wants the s
 MIT. See [LICENSE](./LICENSE) and [ATTRIBUTION.md](./ATTRIBUTION.md).
 
 Version history, and why the number is high for a first release: [CHANGELOG.md](CHANGELOG.md).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://jerryboonstra.com/readme/pocket/built-with-cat-herder-dark-v1.svg">
+  <img src="https://jerryboonstra.com/readme/pocket/built-with-cat-herder-light-v1.svg" alt="Built with Cat Herder" width="148" height="48">
+</picture>
