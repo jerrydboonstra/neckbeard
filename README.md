@@ -2,7 +2,7 @@
 
 # neckbeard
 
-[![release](https://img.shields.io/github/v/release/jerrydboonstra/neckbeard)](https://github.com/jerrydboonstra/neckbeard/releases/latest) [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![CI](https://github.com/jerrydboonstra/neckbeard/actions/workflows/self-check.yml/badge.svg?branch=release/v2.1.1)](https://github.com/jerrydboonstra/neckbeard/actions/workflows/self-check.yml) [![CodeQL](https://github.com/jerrydboonstra/neckbeard/actions/workflows/codeql.yml/badge.svg?branch=release/v2.1.1)](https://github.com/jerrydboonstra/neckbeard/actions/workflows/codeql.yml) [![neckbeard report](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fjerrydboonstra%2Fneckbeard%2FHEAD%2Fdocs%2Fneckbeard-badge.json)](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.1/docs/neckbeard-report.md)
+[![release](https://img.shields.io/github/v/release/jerrydboonstra/neckbeard)](https://github.com/jerrydboonstra/neckbeard/releases/latest) [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![CI](https://github.com/jerrydboonstra/neckbeard/actions/workflows/self-check.yml/badge.svg?branch=release/v2.1.2)](https://github.com/jerrydboonstra/neckbeard/actions/workflows/self-check.yml) [![CodeQL](https://github.com/jerrydboonstra/neckbeard/actions/workflows/codeql.yml/badge.svg?branch=release/v2.1.2)](https://github.com/jerrydboonstra/neckbeard/actions/workflows/codeql.yml) [![neckbeard report](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fjerrydboonstra%2Fneckbeard%2FHEAD%2Fdocs%2Fneckbeard-badge.json)](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.2/docs/neckbeard-report.md)
 
 **Reads the plugin. Writes the verdict. Edits nothing.**
 
@@ -15,16 +15,16 @@ neckbeard reads one before you install it, lists what it adds, and checks its ru
 - **Facts report:** the hooks a plugin has, the text it injects, the sessions and subagents it reaches, and the files it may write outside your project. It says which parts it could not read. You run it from a clone, with nothing installed.
 - **Fit report:** each rule the plugin carries, compared with yours: which duplicate one, which contradict one, and which are new. Install neckbeard and say "vet this plugin".
 
-What a hook, a subagent and the other report terms mean: [docs/report-terms.md](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.1/docs/report-terms.md).
+What a hook, a subagent and the other report terms mean: [docs/report-terms.md](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.2/docs/report-terms.md).
 
 ## What it adds to your sessions
 
 One skill, no hooks and no agents. A tool that catches plugins for running in the background cannot run in the background. It works when you ask, reports, and stops.
 
-The sizes are the same whichever way you install it, by its [published report](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.1/docs/neckbeard-report.md) (tokens estimated as bytes / 4):
+The sizes are the same whichever way you install it, by its [published report](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.2/docs/neckbeard-report.md) (tokens estimated as bytes / 4):
 
 - **In every session:** the skill's description, 764 characters, about 190 tokens.
-- **Each time you use it:** the skill file, 17,884 bytes, about 4,470 tokens.
+- **Each time you use it:** the skill file, 17,896 bytes, about 4,470 tokens.
 
 ## See a sample report before you install
 
@@ -33,25 +33,25 @@ This is what neckbeard found when it read itself. It adds about 190 tokens to ev
 <!-- report:docs/neckbeard-report -->
 > # 🔍 neckbeard
 >
-> `2026-12-31` · [jerrydboonstra/neckbeard](https://github.com/jerrydboonstra/neckbeard) 2.1.1 @ `v2.1.1` · made by neckbeard 2.1.1
+> `2027-01-01` · [jerrydboonstra/neckbeard](https://github.com/jerrydboonstra/neckbeard) 2.1.2 @ `v2.1.2` · made by neckbeard 2.1.2
 >
 > | | Row | In short |
 > |---|---|---|
 > | 🟩 | Cost | adds 764 characters to every session, ~191 tokens (764 characters of skill descriptions, 0 agent descriptions, 0 rule files, 0 hook text) |
 > | 🟩 | Reach | on demand only |
-> | 🟧 | Leaves state | 68 files write state (to: settings, temp, working folder, other absolute path, device, unknown); 3 more mention a home or config path, no write seen |
+> | 🟧 | Leaves state | 80 files write state (to: settings, temp, working folder, other absolute path, device, unknown); 3 more mention a home or config path, no write seen |
 > | 🟩 | Live surface | no hook commands, MCP servers or mods found |
 > | 🟩 | Read completeness | read in full |
 >
-> - 🟢 **Injects** · 1 skill · ~4471 tokens on demand · ~764 chars of skill descriptions every session · hook text read in full
+> - 🟢 **Injects** · 1 skill · ~4474 tokens on demand · ~764 chars of skill descriptions every session · hook text read in full
 > - 🟢 **Hooks** · 0 hooks · read in full
 > - 🟢 **Subagents and commands** · no agents · 0 commands
-> - 🟧 **State it may leave** · 68 files write state; 3 files mention a home or config path · 13 named
+> - 🟧 **State it may leave** · 80 files write state; 3 files mention a home or config path · 13 named
 > - 🟢 **Reaches outside the session** · no MCP servers
-> - 🟢 **Source** · plugin · neckbeard 2.1.1 from plugin.json · commit v2.1.1 · no marketplace
+> - 🟢 **Source** · plugin · neckbeard 2.1.2 from plugin.json · commit v2.1.2 · no marketplace
 <!-- /report -->
 
-That is the top of a facts report: [the full one](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.1/docs/neckbeard-report.md). The [gallery](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.1/examples/README.md) has seven more, and a fit report.
+That is the top of a facts report: [the full one](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.2/docs/neckbeard-report.md). The [gallery](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.2/examples/README.md) has seven more, and a fit report.
 
 To make one yourself, put any plugin's folder in place of the `.`:
 
@@ -124,27 +124,27 @@ A facts report calls no model. A fit report sends the plugin's text, and the rul
 
 Say "vet this plugin" or "should I install X" to Claude, with an installed plugin's name, a folder, a marketplace repo or a git URL. You get the fit report.
 
-From a clone, `tools/vet` writes the finished report and `tools/neckbeard` prints the raw record it is built from, called a dossier. Targets and options: [docs/point-it-at-a-plugin.md](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.1/docs/point-it-at-a-plugin.md).
+From a clone, `tools/vet` writes the finished report and `tools/neckbeard` prints the raw record it is built from, called a dossier. Targets and options: [docs/point-it-at-a-plugin.md](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.2/docs/point-it-at-a-plugin.md).
 
 **Every fit report leaves a dossier beside it, and that contains your rules, word for word:** your `CLAUDE.md` files, your personal skills, and the skills of every plugin you have enabled. Do not commit one, and check your `.gitignore` first.
 
 ## How it was tested
 
-**By trying to break it, fifteen times.** [CASE-STUDIES.md](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.1/CASE-STUDIES.md) has every one: what the tool printed, the bug, the version that fixed it, and the check that guards it now.
+**By trying to break it, fifteen times.** [CASE-STUDIES.md](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.2/CASE-STUDIES.md) has every one: what the tool printed, the bug, the version that fixed it, and the check that guards it now.
 
 - **Who reviewed it:** AI agents only. Each was a separate Claude session that had not written the code. The only outside user ran an early version and hit bugs that later rounds fixed.
 - **Hardest round:** the ninth, the first by a session outside the build. Eleven problems, four published claims proved false, one of them a path that could leak 90,533 bytes of private rules into a public repo.
 - **The code:** checked against the filesystem. Every self-check case has been seen to fail with the code it guards broken.
-- **The judgment:** graded blind against two sealed fixtures (test sets with known answers, built by separate sessions; the author has never seen the answers). On the 31 items of the second graded with and without neckbeard's instructions, the instructions scored 30 and the same model without them scored 16 ([the scores and data](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.1/CASE-STUDIES.md#14-before-going-public-the-tests-that-tested-the-wrong-thing)).
+- **The judgment:** graded blind against two sealed fixtures (test sets with known answers, built by separate sessions; the author has never seen the answers). On the 31 items of the second graded with and without neckbeard's instructions, the instructions scored 30 and the same model without them scored 16 ([the scores and data](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.2/CASE-STUDIES.md#14-before-going-public-the-tests-that-tested-the-wrong-thing)).
 
 ## What it runs, fetches and sends
 
 - **It reads** the plugin you point it at and the rules you already run. It never edits a rules file, never touches `settings.json`, and never uninstalls or disables anything.
 - **It fetches** with `git clone`, only when you give it a git URL.
 - **It sends** nothing for a facts report, which calls no model. For a fit report, `tools/vet` runs `claude -p`, and the plugin's text and the rules it is judged against go to Claude on your account. The installed skill does that judging in your own session.
-- **Its own code starts the plugin's** only with `--live-mcp NAME`, which runs one MCP server the plugin declares, under your account ([its limits](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.1/docs/live-mcp.md)). The skill tells Claude never to run it. That's an instruction; your permission settings are the guard.
+- **Its own code starts the plugin's** only with `--live-mcp NAME`, which runs one MCP server the plugin declares, under your account ([its limits](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.2/docs/live-mcp.md)). The skill tells Claude never to run it. That's an instruction; your permission settings are the guard.
 
-More: [docs/what-it-reads-and-runs.md](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.1/docs/what-it-reads-and-runs.md).
+More: [docs/what-it-reads-and-runs.md](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.2/docs/what-it-reads-and-runs.md).
 
 ## What it does not do
 
@@ -156,8 +156,8 @@ It resolves hook injection **statically, or says it could not**. A hook that bui
 
 ## If you write plugins
 
-- **[PLUGIN-GUIDE.md](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.1/PLUGIN-GUIDE.md):** what neckbeard looks for, and a ledger for recording, rule by rule, how far your plugin means to comply.
-- **[docs/publish-your-report.md](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.1/docs/publish-your-report.md):** how to publish your plugin's report and its badge, and how a repo declares test fixtures.
+- **[PLUGIN-GUIDE.md](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.2/PLUGIN-GUIDE.md):** what neckbeard looks for, and a ledger for recording, rule by rule, how far your plugin means to comply.
+- **[docs/publish-your-report.md](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.2/docs/publish-your-report.md):** how to publish your plugin's report and its badge, and how a repo declares test fixtures.
 
 ## Why
 
@@ -167,7 +167,7 @@ An LLM asked to compare its rules with the ones already there listed overlaps an
 
 So the useful rules were copied out, the plugin was removed, and neckbeard was written to make that comparison one you can check: every call cites the rule on each side.
 
-The method is [Yanhua's](https://x.com/yanhua1010/status/2094612609932910828), who did the same audit by hand, against his own config, and published it. See [ATTRIBUTION.md](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.1/ATTRIBUTION.md).
+The method is [Yanhua's](https://x.com/yanhua1010/status/2094612609932910828), who did the same audit by hand, against his own config, and published it. See [ATTRIBUTION.md](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.2/ATTRIBUTION.md).
 
 ## The name
 
@@ -175,6 +175,6 @@ The name is the developer who reads all of your hook code first, and wants the s
 
 ## License
 
-MIT. See [LICENSE](./LICENSE) and [ATTRIBUTION.md](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.1/ATTRIBUTION.md).
+MIT. See [LICENSE](./LICENSE) and [ATTRIBUTION.md](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.2/ATTRIBUTION.md).
 
-Version history, and why the number is high for a first release: [CHANGELOG.md](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.1/CHANGELOG.md).
+Version history, and why the number is high for a first release: [CHANGELOG.md](https://github.com/jerrydboonstra/neckbeard/blob/v2.1.2/CHANGELOG.md).

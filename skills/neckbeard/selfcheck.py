@@ -553,8 +553,8 @@ chk("plugin.json hooks given as a list of files are all read",
 code, d = run_cli(pack("hooks-list-missing", {
     ".claude-plugin/plugin.json": json.dumps({"name": "hm", "hooks": ["./hooks/a.json", "./hooks/gone.json"]}),
     "hooks/a.json": json.dumps(ev("echo a"))}))
-chk("a hooks list naming a file that is not there is unknown, not a partial answer",
-    (code, ((d or {}).get("target", {}).get("hooks") or {}).get("has_hooks")), (0, "unknown"))
+chk("a hooks list naming a file that is not there keeps the good file, partly read",
+    (code, ((d or {}).get("target", {}).get("hooks") or {}).get("has_hooks")), (0, "partial"))
 
 outside = os.path.join(w, "outside-hooks.json")
 with open(outside, "w") as f:

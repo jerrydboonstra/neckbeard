@@ -72,8 +72,8 @@
 # moved or deleted, and one named like a file vet writes (OUT, <stem>.units.json, <stem>.verdict.json) is refused.
 #
 # vet --check REPORT TARGET: the staleness check for a plugin's CI. Needs only python3, no claude and no login.
-# Exit 0 when REPORT's header names the version in TARGET's plugin.json, 1 when it names another version or
-# has no header to read.
+# Exit 0 when REPORT's header names the version in TARGET's plugin.json, 1 when it names another version, has no
+# header to read, or TARGET's version is missing or isn't plain.
 # Targets bash 3.2, the /bin/bash on a Mac (what `#!/usr/bin/env bash` finds when Homebrew is not on PATH): no bash-4 features,
 # and an array that may be empty is expanded as ${a[@]+"${a[@]}"}, because under set -u bash before 4.4 calls an empty one unbound.
 set -u
@@ -151,17 +151,27 @@ print(m)' "$credtokens" "${reader:-/nonexistent}/.credentials.json")
   fi
   echo "vet: $m" >&2; exit 1
 }
-plugin_version() { python3 -I -c 'import json,sys
+# plugin_version DIR: "=<version>" when the version DIR declares is plain, "!" when it isn't, nothing when it declares none or an empty one. The
+# first of the three files with a version that isn't null decides. It is checked as a value before anything prints it: GitHub turns Markdown and
+# a www. word into a link.
+plugin_version() { python3 -I -c 'import json,re,sys
 for f in (".claude-plugin/plugin.json", "plugin.json", "package.json"):
-    try: print(json.load(open(sys.argv[1] + "/" + f))["version"]); break
-    except Exception: pass' "$1"; }
+    try: v = json.load(open(sys.argv[1] + "/" + f))["version"]
+    except Exception: continue
+    if v is None: continue
+    s = str(v).rstrip("\n")
+    if s: print("=" + s if re.fullmatch(r"[A-Za-z0-9.+-]+", s, re.ASCII) and "www." not in s.lower() else "!")
+    break' "$1"; }
+# plain_name NAME: NAME with a dash for the dot after "www" and for each character that isn't an ASCII letter, digit, dot, dash or underscore
+plain_name() { python3 -I -c 'import re,sys
+print(re.sub(r"(www)\.", r"\1-", re.sub(r"[^A-Za-z0-9._-]", "-", sys.argv[1]), flags=re.I | re.ASCII), end="")' "$1"; }
 
 # part1_section DOSSIER COMMIT OUTFILE: tools/part1's "## What it adds" section, written to OUTFILE
 part1_section() {
   if [ -n "$2" ]; then
-    python3 "$nb/tools/part1" "$1" --commit "$2" >"$3" 2>"$work/part1.err"
+    python3 -E -s "$nb/tools/part1" "$1" --commit "$2" >"$3" 2>"$work/part1.err"
   else
-    python3 "$nb/tools/part1" "$1" >"$3" 2>"$work/part1.err"
+    python3 -E -s "$nb/tools/part1" "$1" >"$3" 2>"$work/part1.err"
   fi || { cat "$work/part1.err" >&2; die "part 1 could not be rendered"; }
 }
 
@@ -172,6 +182,8 @@ if [ "${1:-}" = --check ]; then
   [ -d "$target" ] || die "$target is not a folder"
   want=$(plugin_version "$target")
   [ -n "$want" ] || die "no version in $target's plugin.json"
+  # the version is not printed: this goes to a CI log
+  case $want in =*) want=${want#=} ;; *) die "$target's version isn't plain, so it can't be checked" ;; esac
   # the header line tools/vet writes: `DATE` · <name or [name](url)> VERSION[ @ `commit`] · made by neckbeard X, where commit is a sha, "<sha> + uncommitted changes" or a release tag
   # (reports made before 2.0.0 put it as `DATE` · neckbeard X · <name or [name](url)> VERSION[ @ `commit`]; both are read)
   got=$(python3 -I -c 'import re,sys
@@ -260,7 +272,7 @@ PYEOF3
   rm -f "$out" "$stem.units.json" "$stem.verdict.json"
 else
 # its note about the dossier holding your rules is moot here: the dossier is deleted on exit
-CLAUDE_CONFIG_DIR=$reader python3 "$nb/skills/neckbeard/inventory.py" "$target" --project-dir "$project" --out "$dossier" >"$work/inventory.log" 2>&1 ||
+CLAUDE_CONFIG_DIR=$reader python3 -E -s "$nb/skills/neckbeard/inventory.py" "$target" --project-dir "$project" --out "$dossier" >"$work/inventory.log" 2>&1 ||
   { cat "$work/inventory.log" >&2; die "the inventory failed"; }
 fi
 if [ "$facts" = yes ]; then
@@ -312,7 +324,7 @@ with open(sys.argv[4], "w", encoding="utf-8") as f:
     f.write("\n".join(card("", "Rule files", "", [f"- `{name}`" for name, _ in rows])) + "\n")
 print(len(rows), total, fp)
 PYEOF3
-  baseline_out=$(python3 "$work/baseline.py" "$dossier" "${HOME:-/nonexistent}" "$label" "$baseline_file" "$nb/tools"); rc=$?
+  baseline_out=$(python3 -E -s "$work/baseline.py" "$dossier" "${HOME:-/nonexistent}" "$label" "$baseline_file" "$nb/tools"); rc=$?
   case $rc in
     0) read -r nfiles nbytes fingerprint <<<"$baseline_out" ;;
     3) echo "vet: the dossier lists no rule files, so there is no verdict to give; writing the facts report instead" >&2
@@ -444,9 +456,12 @@ fi
 # Submodules are not entered: git would read each one's own config. rev-parse and remote get-url run nothing from a config.
 target_changes() {
   local top gitdir common head f shadow=$work/shadow.git
-  # the folder compared is the one holding .git, found by walking up: the target's core.worktree must not choose it
+  # the folder compared is the one holding .git, found by walking up (repo_top, the shared rule):
+  # the target's core.worktree must not choose it
   top=$(cd "$1" && pwd -P) || return 0
-  while [ ! -e "$top/.git" ]; do [ -n "$top" ] || return 0; top=${top%/*}; done
+  top=$(python3 -I -c 'import os, sys; sys.path.insert(0, sys.argv[1]); from repo_top import repo_top; top = repo_top(sys.argv[2]); sys.stdout.buffer.write(os.fsencode(top + "/") if top else b"")' "$nb/skills/neckbeard" "$top") || return 0
+  top=${top%/}   # the / kept $(...) from eating a newline that ends the folder's name
+  [ -n "$top" ] || return 0
   gitdir=$(git -C "$1" rev-parse --absolute-git-dir) || return 0
   common=$(cd "$1" && cd "$(git rev-parse --git-common-dir)" && pwd -P) || return 0
   case $common in *$'\n'*) echo "unreadable objects path"; return 0 ;; esac   # a newline would add lines to the alternates file
@@ -468,6 +483,7 @@ target_changes() {
   ${own[@]+"${own[@]}"} git --git-dir="$shadow" --work-tree="$top" status --porcelain --untracked-files=no --ignore-submodules=all
 }
 version=$(plugin_version "$target")
+case $version in =*) version=${version#=} ;; *) version= ;; esac
 commit=$(git -C "$target" rev-parse --short HEAD 2>/dev/null || true)
 # the files read are the working tree's: say so when a tracked file differs from HEAD, and name the tag under --release-tag
 if [ -n "$releasetag" ]; then commit=$releasetag
@@ -493,27 +509,23 @@ remote=$(plain_repo "${remote%$'\n'}")
 [ -n "$repo" ] && remote=$(plain_repo "$repo")
 nbversion=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$nb/.claude-plugin/plugin.json")
 name=$(basename "$target")
-[ -n "$remote" ] && name=${remote#https://github.com/}
+if [ -n "$remote" ]; then name=${remote#https://github.com/}; else name=$(plain_name "$name"); fi
 source=$name
 [ -n "$remote" ] && source="[$name]($remote)"
 # where the plugin's folder (the dossier's target.path: a marketplace source is already followed) sits, by real path. `folder` is that
 # folder from the top of the repo, or from the marketplace's root with no git, for the position links. With TARGET and the plugin's folder
-# under different git tops (the nearest folder holding .git, a folder or a file) `linked` is no: a link would name the wrong repo or path.
+# under different git tops (repo_top) `linked` is no: a link would name the wrong repo or path.
 # `plugin_title` is the manifest's name, when plain, if the plugin's folder isn't TARGET's git top (or, with no git, the marketplace's root).
-python3 -I - "$target" "$dossier" >"$work/place" <<'PYEOF' || die "couldn't place the plugin's folder"
+python3 -I - "$target" "$dossier" "$nb/skills/neckbeard" >"$work/place" <<'PYEOF' || die "couldn't place the plugin's folder"
 import json, os, re, sys
 target = os.path.realpath(sys.argv[1])
 meta = json.load(open(sys.argv[2], encoding="utf-8"))["target"]
 plugin = os.path.realpath(meta["path"])
 root = (meta.get("marketplace") or {}).get("root")
 root = os.path.realpath(root) if root else None
-def git_top(d):
-    while not os.path.exists(os.path.join(d, ".git")):
-        if os.path.dirname(d) == d:
-            return None
-        d = os.path.dirname(d)
-    return d
-top, inner = git_top(target), git_top(plugin)
+sys.path.insert(0, sys.argv[3])
+from repo_top import repo_top
+top, inner = repo_top(target), repo_top(plugin)
 base = top or root
 linked, folder, title = top == inner, "", ""
 if linked and base and plugin.startswith(os.path.join(base, "")):
@@ -524,7 +536,7 @@ if base and plugin != base and isinstance(name, str) and re.fullmatch(r"[A-Za-z0
 sys.stdout.buffer.write(b"".join(os.fsencode(v) + b"\0" for v in ("yes" if linked else "no", folder, title)))
 PYEOF
 { IFS= read -r -d '' linked; IFS= read -r -d '' folder; IFS= read -r -d '' plugin_title; } <"$work/place"
-title_name=${plugin_title:-${name##*/}}   # the title and the fit strip
+title_name=$(plain_name "${plugin_title:-${name##*/}}")   # the title and the fit strip
 # header_lines: the title line, then the header line, for both the judged report and --facts (vet --check reads the second)
 header_lines() {
   echo "# 🔍 $title_name${title_tail:+ · $title_tail}"
@@ -534,26 +546,26 @@ header_lines() {
 # run with its stderr, and this runs before the judge, so a broken one costs no judge call.
 render_layers() {
   part1_section "$dossier" "$commit" "$work/part1.md"
-  python3 "$nb/tools/summary" "$dossier" >"$work/summary.md" 2>"$work/layer.err" || { cat "$work/layer.err" >&2; die "the summary rows could not be rendered"; }
-  python3 "$nb/tools/positions" "$dossier" "$work/positions.json" >/dev/null 2>"$work/layer.err" || { cat "$work/layer.err" >&2; die "the positions could not be found"; }
+  python3 -E -s "$nb/tools/summary" "$dossier" >"$work/summary.md" 2>"$work/layer.err" || { cat "$work/layer.err" >&2; die "the summary rows could not be rendered"; }
+  python3 -E -s "$nb/tools/positions" "$dossier" "$work/positions.json" >/dev/null 2>"$work/layer.err" || { cat "$work/layer.err" >&2; die "the positions could not be found"; }
   local at=()
   [ "$linked" = no ] || at=(${remote:+--repo "$remote"} ${commit:+--commit "$commit"} ${folder:+--folder "$folder"})
-  python3 "$nb/tools/positions-layer" "$work/positions.json" ${at[@]+"${at[@]}"} >"$work/positions.md" 2>"$work/layer.err" ||
+  python3 -E -s "$nb/tools/positions-layer" "$work/positions.json" ${at[@]+"${at[@]}"} >"$work/positions.md" 2>"$work/layer.err" ||
     { cat "$work/layer.err" >&2; die "the positions layer could not be rendered"; }
 }
 # yourown DOSSIER OUTFILE: a published report's "How it affects you": how a reader vets this target against their own rules. The words are the
 # owner's. The name, URL and version are the target author's text going into a command a stranger pastes, so each is used only when it is
 # plain ASCII of the expected shape: no quote, dollar or backtick can reach the shell line.
 yourown() {
-  python3 -I - "$1" "$2" "$target" "$remote" "$version" <<'PYEOF' || die "couldn't write the report's How it affects you block"
+  python3 -I - "$1" "$2" "$target" "$remote" "$version" "$nb/skills/neckbeard" <<'PYEOF' || die "couldn't write the report's How it affects you block"
 import json, os, re, sys
 dossier, out, target, url, version = sys.argv[1:6]
+sys.path.insert(0, sys.argv[6])
+from repo_top import repo_top
 target = os.path.realpath(target)
-# part of a repo: inside a checkout and not its top (.git is a file at the top of a worktree or submodule)
-top = target
-while not os.path.exists(os.path.join(top, ".git")) and os.path.dirname(top) != top:
-    top = os.path.dirname(top)
-part = top != target and os.path.exists(os.path.join(top, ".git"))
+# part of a repo: inside a checkout and not its top
+top = repo_top(target)
+part = top is not None and top != target
 name = None
 if part:
     meta = (json.load(open(dossier, encoding="utf-8")).get("target") or {}).get("plugin_json") or {}
@@ -656,8 +668,8 @@ if [ "$facts" = yes ]; then
   python3 -I -c 'import sys; sys.exit(sys.argv[1].casefold() == "neckbeard-badge.json")' "${out##*/}" || die "$out_given is the badge's own file name, so no report was written"
   [ ! -d "$out" ] || die "$out_given is a folder, so no report was written"   # the move would put the report inside it
   [ ! -d "$badge_file" ] || die "a folder named neckbeard-badge.json is beside $out_given, so no report was written"
-  python3 "$nb/tools/badge" json "$work/badge.json" || die "couldn't write the badge file"
-  badge=$(python3 "$nb/tools/badge" line "$out_given" "$out" "$target" ${repo:+"$repo"}) || die "couldn't write the badge line"
+  python3 -E -s "$nb/tools/badge" json "$work/badge.json" || die "couldn't write the badge file"
+  badge=$(python3 -E -s "$nb/tools/badge" line "$out_given" "$out" "$target" ${repo:+"$repo"}) || die "couldn't write the badge line"
   # the local-path check runs before OUT is written, so a report that names one never lands there
   for p in "$work" "$(cd "$work" && pwd -P)" "$target" "${HOME:-/nonexistent}"; do
     [ "$p" = / ] && continue
@@ -689,12 +701,12 @@ else
   rm -f "$out" "$answers" "$cands" "$confs" "$confirmed" "$verdictf" "$prose" "$stem".finds-*.json
 fi
 rm -f -- "$unitsf"   # a link left there is not written through
-python3 "$nb/tools/rule-units" "$dossier" "$unitsf" >&2 || die "rule-units failed"
+python3 -E -s "$nb/tools/rule-units" "$dossier" "$unitsf" >&2 || die "rule-units failed"
 if [ "$session" = yes ]; then
   # the answers are the session's: only the verdict and counts are computed here, by code
-  computed=$(python3 "$nb/tools/units-verdict" "$unitsf" "$answers" 2>&1) || { echo "$computed" >&2; die "the answers were refused"; }
+  computed=$(python3 -E -s "$nb/tools/units-verdict" "$unitsf" "$answers" 2>&1) || { echo "$computed" >&2; die "the answers were refused"; }
   echo "vet: units: $computed" >&2
-  python3 "$nb/tools/units-verdict" "$unitsf" "$answers" --json >"$verdictf" || die "couldn't write the verdict records"
+  python3 -E -s "$nb/tools/units-verdict" "$unitsf" "$answers" --json >"$verdictf" || die "couldn't write the verdict records"
 else
 test_text=$(cat "$nb/tools/vet-conflict-test.md")
 ucfg=()
@@ -743,7 +755,7 @@ wait
 show_call_errors
 check_bad
 for i in 1 2 3; do [ -s "$stem.finds-$i.json" ] || die "find pass $i wrote no candidates ($(head -c 300 "$work/find-$i.out" "$work/find-$i.err"))"; done
-python3 "$nb/tools/units-confirm" pool "$unitsf" "$dossier" "$cands" "$stem".finds-[123].json >&2 || die "pooling the candidates failed"
+python3 -E -s "$nb/tools/units-confirm" pool "$unitsf" "$dossier" "$cands" "$stem".finds-[123].json >&2 || die "pooling the candidates failed"
 # 3b. each candidate confirmed alone: it sees the reader rule (with its file and heading), the sentence and the written test, and nothing else
 python3 -I -c 'import json,sys
 for c in json.load(open(sys.argv[1]))["candidates"]:
@@ -798,11 +810,11 @@ show_call_errors
 login_scan || die "the judge's output held your login's secrets, so no report was written"
 [ -s "$answers" ] || die "the answering judge wrote no answers to $answers ($(head -c 300 "$work/answer.out" "$work/answer.err"))"
 # whatever the judge wrote under conflicts, only the confirmed ones count: put them in, with the file each is held in and whether its rule is a hard stop
-python3 "$nb/tools/units-confirm" merge "$cands" "$confs" "$answers" >/dev/null || die "couldn't put the confirmed conflicts into the answers"
+python3 -E -s "$nb/tools/units-confirm" merge "$cands" "$confs" "$answers" >/dev/null || die "couldn't put the confirmed conflicts into the answers"
 # 3d. the verdict and counts, by code
-computed=$(python3 "$nb/tools/units-verdict" "$unitsf" "$answers") || { echo "$computed" >&2; die "the judge's answers were refused"; }
+computed=$(python3 -E -s "$nb/tools/units-verdict" "$unitsf" "$answers") || { echo "$computed" >&2; die "the judge's answers were refused"; }
 echo "vet: units: $computed" >&2
-python3 "$nb/tools/units-verdict" "$unitsf" "$answers" --json >"$verdictf" || die "couldn't write the verdict records"
+python3 -E -s "$nb/tools/units-verdict" "$unitsf" "$answers" --json >"$verdictf" || die "couldn't write the verdict records"
 # 3e. the prose judge: only the Why paragraph, the Do this steps and the rules patch
 python3 -I -c 'import sys
 print(open(sys.argv[1], encoding="utf-8").read().format(reader_noun=sys.argv[2], reader_cite=sys.argv[3], name=sys.argv[4], dossier=sys.argv[5], verdict_json=open(sys.argv[6], encoding="utf-8").read(), prose=sys.argv[7]))' \
@@ -827,7 +839,7 @@ PYEOF2
 fi   # session mode skips the judge steps above
 
 # 4. the report: title, header, Contents, then the three layers (the summary rows, then the fit strip and cards, the facts, the positions)
-python3 "$nb/tools/fit" "$verdictf" "$prose" --label "$label" --target "$title_name" --verdict-text "${note:+$note }$verdict_text" --baseline "$baseline_file" >"$work/fit.md" || die "the fit report could not be drawn from $verdictf and $prose"
+python3 -E -s "$nb/tools/fit" "$verdictf" "$prose" --label "$label" --target "$title_name" --verdict-text "${note:+$note }$verdict_text" --baseline "$baseline_file" >"$work/fit.md" || die "the fit report could not be drawn from $verdictf and $prose"
 assemble "$work/report.md" "$title" "$header" "$label" "$work/fit.md" ""
 check_report "$work/report.md" no
 cp "$work/report.md" "$out" || die "couldn't write $out"

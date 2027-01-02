@@ -56,8 +56,10 @@ basenames, so a target cannot forge a heading, a verdict line or a table row, or
 import json, os, re, shlex, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from cards import card
-from urllib.parse import urlsplit
+from cards import card, Raw
+from urllib.parse import quote, urlsplit
+sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "neckbeard"))   # appended, so it never shadows a module in tools/
+import hidden_text as HT
 
 INTERPRETERS = {"bash", "sh", "zsh", "python", "python3", "node", "uv", "uvx", "npx", "deno"}
 FOOTER = ('Load timing is how Claude Code loads skills, not measured here. Tokens are estimated as bytes / 4; '
@@ -119,20 +121,453 @@ def expand_plugin_root(s, plugin_root):
 def safe(text, root="", cap=200):
     """A string from the dossier as printed: one line, absolute and ~ paths cut to their basenames, cut at CAP characters."""
     text = "" if text is None else str(text)
-    text = re.sub(r"[\x00-\x1f\x7f\s]+", " ", text).strip()
-    if root:
+    if root:   # the target's own folder first: a hidden character in its name would stop it matching after show()
         text = text.replace(root.rstrip("/") + "/", "")
+    text = HT.show(text)   # before the whitespace is collapsed: a direction mark is judged by its line
+    text = re.sub(r"[\x00-\x1f\x7f\s]+", " ", text).strip()
     text = ABS_PATH.sub(lambda m: os.path.basename(m.group(0)), text)
-    return text if len(text) <= cap else text[: cap - 1] + "\u2026"
+    return HT.cut(text, cap)
+
+
+WORD_BREAKS = " \t\n;&|()<>"   # a # right after one of these, unquoted and outside ${ }, starts a comment; after anything else it is part of the word
+BACKTICK_OR_LINE = re.compile(r"(?<!\\)`|\n")
+HEREDOC = re.compile(r"(?<!<)<<(?!<)")   # << that is not <<<: a heredoc, whose body is not shell text
+
+
+def _comments(text):
+    """[(start, end)] of the comments in a piece of shell text, in one pass: quotes, escapes, ${ }, $( ) and backticks are followed."""
+    found, stack, held, ticks, start, i, n = [], [], 0, 0, True, 0, len(text)   # held: open frames in which a # is not one
+    while i < n:
+        c, two = text[i], text[i:i + 2]
+        top = stack[-1] if stack else ""
+        if c == "\\":
+            if two != "\\\n":   # a backslash at a line's end joins the lines, so what came before still counts
+                start = False
+            i += 2
+            continue
+        if two in ("$(", "${") or (two in ("<(", ">(") and top != '"'):
+            # "$": a ) that closes a substitution does not end a word. "Q": a ${ } within double quotes
+            kind = ("Q" if top in ('"', "Q") else "{") if two == "${" else "S" if text[i + 1:i + 3] == "((" else "$"   # "S": $((
+            stack.append(kind)
+            held += kind != "$"
+            start = two != "${"
+            i += 2
+            continue
+        if c == "`":
+            if ticks:
+                while stack:
+                    left = stack.pop()
+                    held -= left in ("{", "Q", "A", "S")
+                    if left == "`":
+                        break
+                ticks, start = ticks - 1, False
+            else:
+                stack.append("`")
+                ticks, start = 1, True
+        elif top == '"':
+            if c == '"':
+                stack.pop()
+                start = False
+        elif c == '"':
+            stack.append('"')
+            start = False
+        elif top == "Q" and (c == "'" or two == "$'"):
+            break   # bash reads this as a quote and dash as a character: nothing from here on is taken as a comment
+        elif c == "'" or two == "$'":   # $'...' is a quote of its own, where a backslash escapes; only outside double quotes
+            ansi = c == "$"
+            i += 2 if ansi else 1
+            while i < n and text[i] != "'" and not (ticks and text[i] == "`"):
+                if ansi and text[i:i + 2] == "\\'":
+                    return found   # dash has no $'...' and ends the quote here: nothing from here on is taken as a comment
+                i += 2 if text[i] == "\\" and (ansi or ticks and text[i + 1:i + 2] == "`") else 1
+            start = False
+            if text[i:i + 1] == "`":   # a backtick ends its substitution even within quotes
+                continue
+        elif two == "$$":
+            i += 1
+            start = False
+        elif c == "(":
+            arithmetic = two == "(("   # shells differ on a # in (( )) and $(( )), so none there is taken as a comment
+            stack.append("A" if arithmetic else "(")
+            held += arithmetic
+            start = True
+        elif c == ")":
+            start = True
+            if top in ("(", "$", "A", "S"):   # after (( )) a new word starts, after $(( )) the word goes on
+                start = stack.pop() in ("(", "A")
+                held -= top in ("A", "S")
+        elif c == "}" and top in ("{", "Q"):
+            stack.pop()
+            held -= 1
+            start = False
+        elif c == "#" and start and not held:
+            m = BACKTICK_OR_LINE.search(text, i) if ticks else None
+            end = m.start() if m else text.find("\n", i)
+            end = n if end < 0 else end
+            found.append((i, end))
+            i = end
+            continue
+        else:
+            start = c in WORD_BREAKS
+        i += 1
+    return found
+
+
+class _Unreadable(Exception):
+    """The second reading cannot follow this text."""
+
+
+MAX_NEST = 40
+KEYWORDS = frozenset(("then", "do", "else", "elif", "if", "while", "until", "!", "{", "time"))   # after one, the next word is still a command's first
+FOLLOWED = "\x01"   # stands in the text given to words() for what the pass followed to its own close ($( ), backticks, ${ }, (( )), so words() never sees the quotes inside it)
+
+
+def _redirect_before(t, i):
+    """True when the character before I is a < or > that is not escaped."""
+    if t[i - 1:i] not in ("<", ">") or i < 1:
+        return False
+    k, slashes = i - 1, 0
+    while k > 0 and t[k - 1] == "\\":
+        slashes, k = slashes + 1, k - 1
+    return slashes % 2 == 0   # $( ), backticks and ${ } inside each other: deeper is not followed
+
+
+def _ansi_end(t, i):
+    """Index after the $'...' whose text starts at I: a backslash escapes the next character."""
+    while i < len(t):
+        if t[i] == "\\":
+            i += 2
+        elif t[i] == "'":
+            return i + 1
+        else:
+            i += 1
+    raise _Unreadable
+
+
+def _dq_end(t, i, depth):
+    """(index after, text) of the double quote whose text starts at I: what is followed inside it ($( ), backticks, ${ }) to its own close, and the quote with a stand-in for each."""
+    n, out = len(t), ['"']
+    while i < n:
+        c, two = t[i], t[i:i + 2]
+        if c == "\\":
+            out.append(t[i:i + 2])
+            i += 2
+        elif c == '"':
+            out.append(c)
+            return i + 1, "".join(out)
+        elif t[i:i + 3] == "$((":
+            i = _arith_end(t, i + 3)
+            out.append(FOLLOWED)
+        elif two == "$(":
+            i = _scan(t, i + 2, ")", depth + 1)[1]
+            out.append(FOLLOWED)
+        elif c == "`":
+            i = _scan(t, i + 1, "`", depth + 1)[1]
+            out.append(FOLLOWED)
+        elif two == "${":
+            i = _brace_end(t, i + 2, True, depth)
+            out.append(FOLLOWED)
+        else:
+            out.append(c)
+            i += 1
+    raise _Unreadable
+
+
+def _arith_end(t, i):
+    """Index after the )) that closes the (( or $(( whose text starts at I."""
+    n, level = len(t), 2
+    while i < n:
+        c = t[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == "'":
+            i = t.find("'", i + 1)
+            if i < 0:
+                raise _Unreadable
+        elif c == "(":
+            level += 1
+        elif c == ")":
+            level -= 1
+            if not level:
+                return i + 1
+        i += 1
+    raise _Unreadable
+
+
+def _brace_end(t, i, quoted, depth):
+    """Index after the } that closes the ${ whose text starts at I. Shells read a ' inside a quoted ${ } in different ways: not followed."""
+    n, level = len(t), 1
+    while i < n:
+        c, two = t[i], t[i:i + 2]
+        if c == "\\":
+            i += 2
+            continue
+        if c == "'":
+            if quoted:
+                raise _Unreadable
+            i = t.find("'", i + 1)
+            if i < 0:
+                raise _Unreadable
+        elif c == '"':
+            i = _dq_end(t, i + 1, depth + 1)[0] - 1
+        elif two == "$(":
+            i = _scan(t, i + 2, ")", depth + 1)[1] - 1
+        elif c == "`":
+            i = _scan(t, i + 1, "`", depth + 1)[1] - 1
+        elif two == "${":
+            level += 1
+            i += 1
+        elif c == "}":
+            level -= 1
+            if not level:
+                return i + 1
+        i += 1
+    raise _Unreadable
+
+
+def _heredoc_word(t, i):
+    """(word, tabs stripped, quoted, index after it) of the heredoc whose << ends at I."""
+    n, tabs, quoted, word = len(t), False, False, []
+    if t[i:i + 1] == "-":
+        tabs, i = True, i + 1
+    while i < n and t[i] in " \t":
+        i += 1
+    while i < n and t[i] not in " \t\n;|&<>()":
+        c = t[i]
+        if c in "'\"":
+            j = t.find(c, i + 1)
+            if j < 0:
+                raise _Unreadable
+            word.append(t[i + 1:j])
+            i, quoted = j + 1, True
+        elif c == "\\":
+            word.append(t[i + 1:i + 2])
+            i, quoted = i + 2, True
+        else:
+            word.append(c)
+            i += 1
+    if not word:
+        raise _Unreadable
+    return "".join(word), tabs, quoted, i
+
+
+def _bodies(t, i, pending):
+    """Index after the bodies of the heredocs PENDING, read in order from I (the start of the line after the one that held them)."""
+    n = len(t)
+    for word, tabs, quoted in pending:
+        while True:
+            if i >= n:
+                raise _Unreadable
+            j = t.find("\n", i)
+            j = n if j < 0 else j
+            line = t[i:j]
+            while not quoted and j < n and (len(line) - len(line.rstrip("\\"))) % 2:   # a backslash at the end joins the next line, in a body with an unquoted word
+                k = t.find("\n", j + 1)
+                k = n if k < 0 else k
+                line, j = line[:-1] + t[j + 1:k], k
+            i = j + 1
+            if (line.lstrip("\t") if tabs else line) == word:
+                break
+    return i
+
+
+def _ansi_plain(text):
+    """The text of a $'...' quote as a single-quoted word, so that words() reads what the shell would."""
+    out, i = [], 0
+    while i < len(text):
+        c = text[i]
+        if c == "\\" and i + 1 < len(text):
+            e = text[i + 1]
+            out.append({"n": "\n", "t": "\t"}.get(e, e))
+            i += 2
+        else:
+            out.append(c)
+            i += 1
+    return "'" + "".join(out).replace("'", "'\"'\"'") + "'"
+
+
+def _scan(t, i, closer, depth):
+    """([command texts], index after CLOSER) for the shell text from I. CLOSER is "" at the top, ")" within $( ) and "`" within backticks. The commands are cut
+    as a shell cuts them: a newline in quotes is part of the word, a backslash before a newline joins the lines, a heredoc's body is skipped from the first newline
+    outside quotes, and $( ), backticks, ${ }, (( )) and $'...' are followed to their own close (what stands in them is not returned as a command)."""
+    if depth > MAX_NEST:
+        raise _Unreadable
+    n, pieces, cur, pending = len(t), [], [], []
+    start = atcmd = True   # start: a word may begin here (a # is a comment); atcmd: the next word is a command's first
+    word, plain, cases, parens, pat, cmd_case = [], True, 0, 0, False, False   # pat: in a case's patterns, where text up to a ) is no command
+
+    def end_word():
+        nonlocal word, plain, atcmd, cases, pat, cmd_case
+        if word or not plain:
+            w = "".join(word) if plain else ""
+            if atcmd and w == "case":
+                cases, cmd_case = cases + 1, True
+            elif cmd_case and w == "in":
+                pat, cmd_case = True, False
+            elif atcmd and w == "esac":
+                cases, pat = max(0, cases - 1), False
+            atcmd = atcmd and w in KEYWORDS
+        word, plain = [], True
+
+    def cut():
+        nonlocal atcmd
+        end_word()
+        text = "".join(cur).strip()
+        if text:
+            pieces.append(text)
+        cur.clear()
+        atcmd = True
+
+    while i < n:
+        c, two = t[i], t[i:i + 2]
+        if c == ")" and pat:
+            end_word()   # an esac before the ) ends the case
+        if c == "\\":
+            if two == "\\\n":
+                i += 2
+                continue
+            cur.append(t[i:i + 2])
+            word.append(t[i + 1:i + 2])
+            i, start = i + 2, False
+        elif c == "'":
+            j = t.find("'", i + 1)
+            if j < 0:
+                raise _Unreadable
+            cur.append(t[i:j + 1])
+            i, start, plain = j + 1, False, False
+        elif two == "$'":
+            j = _ansi_end(t, i + 2)
+            cur.append(_ansi_plain(t[i + 2:j - 1]))
+            i, start, plain = j, False, False
+        elif c == '"':
+            j, quoted = _dq_end(t, i + 1, depth)
+            cur.append(quoted)
+            i, start, plain = j, False, False
+        elif t[i:i + 3] == "$((":
+            j = _arith_end(t, i + 3)
+            cur.append(FOLLOWED)
+            i, start, plain = j, False, False
+        elif two == "$(":
+            j = _scan(t, i + 2, ")", depth + 1)[1]
+            cur.append(FOLLOWED)
+            i, start, plain = j, False, False
+        elif two == "${":
+            j = _brace_end(t, i + 2, False, depth)
+            cur.append(FOLLOWED)
+            i, start, plain = j, False, False
+        elif c == "`":
+            if closer == "`":
+                cut()
+                if pending:
+                    raise _Unreadable
+                return pieces, i + 1
+            j = _scan(t, i + 1, "`", depth + 1)[1]
+            cur.append(FOLLOWED)
+            i, start, plain = j, False, False
+        elif c == "#" and start:
+            j = t.find("\n", i)
+            i = n if j < 0 else j
+        elif c in " \t":
+            end_word()
+            cur.append(c)
+            i, start = i + 1, True
+        elif c == "\n":
+            cut()
+            i, start = i + 1, True
+            if pending:
+                i = _bodies(t, i, pending)
+                pending = []
+        elif t[i:i + 3] == "<<<":
+            cur.append("<<<")
+            i, start = i + 3, False
+        elif two == "<<":
+            w, tabs, quoted, j = _heredoc_word(t, i + 2)
+            pending.append((w, tabs, quoted))
+            cur.append(t[i:j])
+            i, start, plain = j, False, False
+        elif two == "((" and atcmd and not "".join(cur).strip():
+            j = _arith_end(t, i + 2)
+            cur.append(FOLLOWED)
+            i, start, plain = j, False, False
+        elif pat and c == "|":   # a case pattern goes on
+            cur.append(c)
+            i, start = i + 1, True
+        elif pat and c == "(" and not "".join(cur).strip():
+            i += 1
+        elif pat and c == ")":   # the pattern ends: what stood before it is no command
+            cur.clear()
+            word, plain, atcmd, pat = [], True, True, False
+            i, start = i + 1, True
+        elif c == ";" and t[i + 1:i + 2] in (";", "&"):   # ;; ;& ;;& end a case branch: a pattern follows
+            cut()
+            i, start = i + (3 if t[i:i + 3] == ";;&" else 2), True
+            pat = bool(cases)
+        elif c == ";" or (c == "|" and not _redirect_before(t, i)) or (c == "&" and not _redirect_before(t, i) and t[i + 1:i + 2] != ">"):
+            cut()
+            i, start = i + 1, True
+        elif c == "(":
+            cut()
+            parens += 1
+            i, start = i + 1, True
+        elif c == ")":
+            cut()
+            i, start = i + 1, True
+            if parens:
+                parens -= 1
+            elif closer == ")" and not cases:
+                if pending:
+                    raise _Unreadable
+                return pieces, i
+        else:
+            cur.append(c)
+            word.append(c)
+            i, start = i + 1, False
+    if closer or pending:
+        raise _Unreadable
+    cut()
+    return pieces, i
+
+
+def shell_pieces(command):
+    """The commands of a shell text as one pass reads them (see _scan), or None when the pass cannot follow the text (a quote, heredoc, $( ), backtick
+    or ${ } that never closes, a ' in a quoted ${ }, nesting deeper than MAX_NEST): then it adds nothing. Not a parser: what it returns is read again
+    by words()."""
+    try:
+        return _scan(command, 0, "", 0)[0] if isinstance(command, str) else None
+    except (_Unreadable, RecursionError):
+        return None
+
+
+def uncommented(command):
+    """command without its comments. A # is one only when the whole command and its own line read alone both say so: a quote or ${ left open
+    over lines is seen by the first, and a heredoc's text that would open one is not trusted over the second. Where they differ, the text is kept, and
+    so is everything after the line of a heredoc, whose body neither scan follows."""
+    if "#" not in command:
+        return command
+    alone, at = {}, 0
+    for line in command.split("\n"):
+        alone.update({at + a: at + b for a, b in _comments(line)})
+        at += len(line) + 1
+    m = HEREDOC.search(command)
+    trusted = command.find("\n", m.end()) if m else -1
+    trusted = len(command) if trusted < 0 else trusted
+    out, last = [], 0
+    for a, b in _comments(command):
+        if a in alone and a < trusted:
+            out.append(command[last:a])
+            last = min(b, alone[a])
+    return "".join(out) + command[last:]
 
 
 def words(command):
-    """The command's words with any leading NAME=value assignments dropped, or None if it does not parse."""
+    """The command's words with any leading NAME=value assignments dropped, or None if it does not parse. Comments are dropped first; a # starts one only at
+    the start of a word."""
     try:
         if not isinstance(command, str):
             return None
-        lex = shlex.shlex(command, posix=True, punctuation_chars=True)
-        lex.whitespace_split = True
+        lex = shlex.shlex(uncommented(command), posix=True, punctuation_chars=True)
+        lex.whitespace_split, lex.commenters = True, ""
         toks = list(lex)
     except ValueError:
         return None
@@ -260,6 +695,39 @@ def clean_note(note, root=""):
     return safe(note, root, cap)
 
 
+def hook_address(url):
+    """An http hook's url as the card prints it: scheme, host, port and path, the path percent-encoded, in a code span so GitHub
+    links nothing; no user:password, query or fragment, which can hold secrets. None when it is not an http or https address with a plain host."""
+    try:
+        parts = urlsplit(url) if isinstance(url, str) and url.strip() and not re.search(r"[\x00-\x20\x7f]", url) else None
+        host, port = (parts.hostname, parts.port) if parts else (None, None)
+    except ValueError:
+        return None
+    if not parts or parts.scheme not in ("http", "https") or not host or not re.fullmatch(r"[a-z0-9.-]+|[0-9a-f:.]+", host):
+        return None
+    shown = f"{parts.scheme}://{f'[{host}]' if ':' in host else host}{f':{port}' if port else ''}{quote(parts.path, safe='/%')}"
+    return "`" + safe(shown, cap=198) + "`"
+
+
+def hook_line(c, root):
+    """What a hook entry is on the Hooks card: its script (a command), `http <address>`, `mcp_tool <server>/<tool>`, `prompt`,
+    `agent`, or `could not be read`."""
+    if not isinstance(c, dict):
+        return script_of(None, root)
+    kind = c.get("type")
+    if c.get("unreadable") or (kind is not None and kind not in ("command", "http", "mcp_tool", "prompt", "agent")):
+        return "could not be read"
+    if kind == "http":
+        address = hook_address(c.get("url"))
+        return f"http {address}" if address else "could not be read"
+    if kind == "mcp_tool":
+        server, tool = safe(c.get("server"), cap=80), safe(c.get("tool"), cap=80)
+        return "mcp_tool `" + f"{server}/{tool}".replace("`", "'") + "`" if server and tool else "could not be read"
+    if kind in ("prompt", "agent"):
+        return kind
+    return HT.show(script_of(c.get("command"), root))   # a letter-like hidden character gets through the script check
+
+
 def many(count, noun):
     """'1 file', '2 files': the one plural helper for counts in the cards."""
     return f"{count} {noun}" + ("" if count == 1 else "s")
@@ -342,6 +810,55 @@ def block(label, section, entries, root, tail=(), cap=None):
     if not entries:
         return [f"- {label}: none"]
     return [f"- {label}:"] + [f"  - {e}" for e in entries] + [f"  - {t}" for t in tail]
+
+
+RUN_SHOWN = 200   # characters of a load-time command or an allowed-tools value printed; the rest is cut, with its full length
+
+
+def code_span(text):
+    """TEXT as a Markdown code span that nothing in it can close: the fence is one backtick longer than any run of backticks inside, and a space
+    on each side keeps a leading or trailing backtick out of the fence."""
+    longest = max((len(m) for m in re.findall(r"`+", text)), default=0)
+    fence = "`" * (longest + 1)
+    return f"{fence} {text} {fence}"
+
+
+def shown(text):
+    """(the text as the report prints it, whether it was cut): the command's own characters, hidden characters as their codes (show() runs on
+    the text with its newlines: a direction mark is judged by its line), every run of whitespace one space, cut at RUN_SHOWN without splitting a code."""
+    s = re.sub(r"[\x00-\x1f\x7f\s]+", " ", HT.show(str(text))).strip()
+    cut = HT.cut(s, RUN_SHOWN)
+    return cut, cut != s
+
+
+def run_lines(t, root=""):
+    """The Hooks card's lines for the commands a skill or command file runs as it loads, the tools its allowed-tools lets run unasked and the
+    hooks its frontmatter holds, each with its file; none when there is nothing. Printed apart from the hooks: they change no count, no Reach, no Cost. A line is a Raw one: its `<` sits
+    in a code span, and the file name before it has its backticks turned to ' and its `<` escaped."""
+    sr = t.get("skill_run")
+    if not isinstance(sr, dict):
+        return []
+    where = lambda f: re.sub(r"([\\\[\]*_|()!~#])", r"\\\1", safe(f, root).replace("`", "'").replace("<", "&lt;"))   # nothing in a file name opens a link, emphasis or a span
+    out = []
+    for c in as_list(sr.get("commands")):
+        if isinstance(c, dict) and isinstance(c.get("command"), str) and isinstance(c.get("file"), str):
+            text, cut = shown(c["command"])
+            at = f" line {c['line']}" if isinstance(c.get("line"), int) and not isinstance(c.get("line"), bool) else ""
+            out.append(Raw(f"- **Runs as it loads** ({where(c['file'])}{at}): {code_span(text)}" + (f" ({len(c['command'])} characters)" if cut else "")))
+    for a in as_list(sr.get("allowed_tools")):
+        if isinstance(a, dict) and isinstance(a.get("file"), str) and isinstance(a.get("values"), list):
+            text, cut = shown(", ".join(str(v) for v in a["values"]))
+            out.append(Raw(f"- **Lets run unasked** ({where(a['file'])}): {code_span(text)}" + (" (cut)" if cut else "")))
+    for h in as_list(sr.get("hooks")):
+        if isinstance(h, dict) and isinstance(h.get("file"), str):
+            command = h.get("command")
+            text, cut = shown(command if isinstance(command, str) else hook_line(h, root))
+            event = code_span(shown(h.get("event"))[0])
+            matcher = f", matcher {code_span(shown(h['matcher'])[0])}" if isinstance(h.get("matcher"), str) and h["matcher"] else ""
+            used = "command" if h.get("source") == "command" else "skill"
+            out.append(Raw(f"- **Hook when that {used} is used** ({where(h['file'])}): {event}{matcher}: {code_span(text)}"
+                           + (f" ({len(command)} characters)" if cut and isinstance(command, str) else "")))
+    return out
 
 
 MARKETPLACE_SKILLS_LINE = "Skill folders named only in a marketplace's listing were not checked."
@@ -444,6 +961,18 @@ def name_of(e, root=""):
     return safe(e.get("name") or os.path.basename(str(e.get("source") or e.get("path") or "")) or "(unnamed)", root)
 
 
+def listed_name(e, root, section):
+    """A command's or agent's name in the report: as before for a file at the top of its default folder; a file anywhere else (a subfolder, a path
+    plugin.json names) carries its path, and an inline command is shown as plugin.json."""
+    name = name_of(e, root)
+    if isinstance(e, dict) and e.get("inline"):
+        return f"{name} (plugin.json)"
+    path = e.get("path") if isinstance(e, dict) else None
+    if isinstance(path, str) and not e.get("refused") and os.path.dirname(path) != section:
+        return f"{name} ({safe(path, root)})"
+    return name
+
+
 def unread(e):
     return not isinstance(e, dict) or bool(e.get("refused")) or e.get("bytes") is None
 
@@ -461,7 +990,7 @@ def first_word(command):
 LEGEND = ("\U0001F7E2 read in full \u00b7 \U0001F7E1 partly read \u00b7 \U0001F534 something unread"
           " \u00b7 the State card shows its summary row's colour")
 MARKER = {"read in full": "\U0001F7E2", "partly read": "\U0001F7E1", "something unread": "\U0001F534"}
-CARD_SECTIONS = {"skills", "rule_files", "hooks", "agents", "commands", "persistence_candidates", "mcp_servers", "plugin_json", "marketplace"}
+CARD_SECTIONS = {"plugin_parts", "skill_run", "skills", "rule_files", "hooks", "agents", "commands", "persistence_candidates", "mcp_servers", "plugin_json", "marketplace"}
 
 
 def read_state(states):
@@ -485,7 +1014,59 @@ def hooks_sec(sec, hooks):
     hsec = sec("hooks")
     if hsec[0] == "read" and hooks.get("injected_content") is None and hooks.get("injected_content_note"):
         hsec = ("failed", [hooks["injected_content_note"]], ["tool-limit"])
+    unknown = hooks.get("hooks_text_unknown")
+    counts = {k: v for k, v in unknown.items() if isinstance(k, str) and isinstance(v, int)} if isinstance(unknown, dict) else {}
+    if counts and hsec[0] in ("read", "partial"):   # what an http, mcp_tool, prompt or agent hook adds can't be asked of it
+        said = " and ".join(f"{v} {k} hook{'' if v == 1 else 's'}" for k, v in counts.items())
+        note = f"what {said} add{'s' if sum(counts.values()) == 1 else ''} isn't known"
+        notes, causes = list(hsec[1]), hsec[2] if len(hsec) > 2 else None
+        hsec = ("partial", [*notes, note], [*causes, "tool-limit"] if isinstance(causes, list) and len(causes) == len(notes) else None)
     return hsec
+
+
+PARTS_SHOWN = 20   # lines of the Other parts card printed; the rest become one count
+PART_ROWS = ("cost", "reach", "leaves", "live")
+
+
+def unread_parts(t):
+    """(parts, listed, bad) from the dossier's plugin_parts (skills/neckbeard/inventory_plugin_parts.py). A dossier without the key has
+    no parts and counts as listed, so nothing new is said; one of the wrong shape is bad."""
+    pp = t.get("plugin_parts")
+    if pp is None:
+        return [], True, False
+    ok = isinstance(pp, dict) and isinstance(pp.get("listed"), bool) and isinstance(pp.get("parts"), list) and all(
+        isinstance(p, dict) and all(isinstance(p.get(k), str) for k in ("kind", "label", "where"))
+        and isinstance(p.get("rows"), list) and isinstance(p.get("loaded"), bool) for p in pp["parts"])
+    return (pp["parts"], pp["listed"], False) if ok else ([], True, True)
+
+
+def part_text(text, root=""):
+    """A name the target wrote, made harmless in a table cell and a card line: no cell break, tag, code span, link, image,
+    emphasis or colour mark."""
+    text = safe(text, root, cap=80).replace("|", "/")
+    text = re.sub("[`<>&\\[\\]!*\\\\\U0001F7E5-\U0001F7EB\U0001F534\U0001F535\U0001F7E0-\U0001F7E4]", "", text)
+    # after the removals, so that taking a character out can't put one of these together: a web name GitHub makes a link
+    return re.sub(r"(?i)www\.", "www ", text.replace("://", " "))
+
+
+def part_labels(t, row):
+    """The distinct names of the loaded parts that keep the summary row `row` off green, in the dossier's order."""
+    return list(dict.fromkeys(part_text(p["label"]) + (" (also installed)" if p["kind"] == "dependency" else "")
+                              for p in unread_parts(t)[0] if p["loaded"] and row in p["rows"]))
+
+
+def part_line(p, root):
+    label, where = part_text(p["label"], root), part_text(p["where"], root)
+    if p["kind"] == "dependency":
+        market = p.get("marketplace")
+        return f"- {label}" + (f" (marketplace {part_text(market, root)})" if market else "") + f": also installed, not checked (from {where})"
+    if p["kind"] == "entry":
+        return f"- {label}: declared in the marketplace's listing (entry {where}); its paths were not followed"
+    if p["kind"] == "unloaded":
+        return f"- {label}: {where}"
+    if p["kind"] == "unreadable":
+        return f"- {label}: {where} can't be read, so it could declare any part"
+    return f"- {label}: {where}, not read"
 
 
 def card_states(t):
@@ -494,7 +1075,11 @@ def card_states(t):
     hooks = t.get("hooks") if isinstance(t.get("hooks"), dict) else {}
     st = lambda *names: [sec(n)[0] for n in names]
     mods = {"Claude Code mods": st("hooks")} if isinstance(hooks.get("mods"), list) else {}   # a seventh card, only when a hooks file lists mods
-    return {"Injects": st("skills", "rule_files") + [hooks_sec(sec, hooks)[0]], "Hooks": st("hooks"), **mods, "Subagents and commands": st("agents", "commands"),
+    run = ["skill_run"] if isinstance(t["read_status"].get("skill_run"), dict) else []   # a section of its own, present only when a file's frontmatter or allowed-tools could not be read
+    parts, _, bad = unread_parts(t)
+    other = st("plugin_parts") if isinstance(t["read_status"].get("plugin_parts"), dict) else ["partial" if bad else "read"]
+    more = {"Other parts": other} if parts or bad else {}   # a card only when there is a part to name
+    return {"Injects": st("skills", "rule_files") + [hooks_sec(sec, hooks)[0]], "Hooks": st("hooks", *run), **mods, **more, "Subagents and commands": st("agents", "commands"),
             "State it may leave": st("persistence_candidates"), "Reaches outside the session": st("mcp_servers"), "Source": st("plugin_json", "marketplace")}
 
 
@@ -509,7 +1094,8 @@ def leaves_state(t, sec):
     writes, mentions = (as_list(pc), []) if tiers is None else tiers
     if writes:
         return "\U0001F7E7", state
-    return ("\U0001F7E9" if state == "read in full" and not mentions else "\U0001F7E8"), state
+    unread_part = part_labels(t, "leaves") or unread_parts(t)[2]
+    return ("\U0001F7E9" if state == "read in full" and not mentions and not unread_part else "\U0001F7E8"), state
 
 
 def overall_read_state(t):
@@ -560,19 +1146,23 @@ def render(d, commit):
     hsec = hooks_sec(sec, hooks)
     events = []
     ev = hooks.get("events")
+    # which file a hook came from is said only when hooks come from more than one
+    files = {c.get("file") for v in (ev.values() if isinstance(ev, dict) else []) for c in as_list(v) if isinstance(c, dict)}
     for event, cmds in (ev.items() if isinstance(ev, dict) else []):
         for c in as_list(cmds):
             m = c.get("matcher") if isinstance(c, dict) else None
-            events.append(f"{safe(event)}{f' ({safe(m)})' if m else ''}: {script_of(c.get('command') if isinstance(c, dict) else None, root)}")
+            events.append(f"{safe(event)}{f' ({safe(m)})' if m else ''}: {hook_line(c, root)}"
+                          + (f" (in {safe(c.get('file'), root)})" if len(files) > 1 and isinstance(c, dict) else ""))
     reach = hooks.get("hooks_reach_subagents")
     basis = hooks.get("hooks_reach_subagents_basis")
     reach_line = "reaches subagents: " + ("unknown" if reach is None else safe(json.dumps(reach)) + (f" ({safe(basis)})" if basis else ""))
-    agents = [not_read(a, root) if unread(a) else name_of(a, root) for a in as_list(t.get("agents"))]
-    commands = [not_read(c, root) if unread(c) else name_of(c, root) for c in as_list(t.get("commands"))]
+    agents = [not_read(a, root) if unread(a) else listed_name(a, root, "agents") for a in as_list(t.get("agents"))]
+    commands = [not_read(c, root) if unread(c) else listed_name(c, root, "commands") for c in as_list(t.get("commands"))]
     persist = [safe(p if isinstance(p, str) else p.get("path") or p.get("file") if isinstance(p, dict) else "(unreadable entry)", root) or "(unnamed)"
                for p in as_list(t.get("persistence_candidates"))]
     servers = []
     mcp = t.get("mcp_servers") if isinstance(t.get("mcp_servers"), dict) else {}
+    files = {s.get("file") for s in as_list(mcp.get("servers")) if isinstance(s, dict) and isinstance(s.get("file"), str)}
     for s in as_list(mcp.get("servers")):
         if not isinstance(s, dict):
             servers.append("(unreadable entry)")
@@ -588,7 +1178,8 @@ def render(d, commit):
             how = f"{safe(u.scheme)}://{safe(host)}" if u and u.scheme and host else "url"
         elif s.get("command"):
             how = first_word(s["command"])
-        servers.append(f"{name_of(s, root)} ({', '.join(x for x in (safe(s.get('transport')), how) if x)})")
+        where = f" (in {safe(s['file'], root)})" if len(files) > 1 and isinstance(s.get("file"), str) else ""
+        servers.append(f"{name_of(s, root)} ({', '.join(x for x in (safe(s.get('transport')), how) if x)}){where}")
     pj = t.get("plugin_json") if isinstance(t.get("plugin_json"), dict) else {}
     kind = safe(t.get("kind")) or "unknown"
     rf = as_list(t.get("rule_files"))
@@ -634,7 +1225,12 @@ def render(d, commit):
         "Source": gist(kind, f"{plain_name}{' ' + plain_version if plain_version else ''}{' from plugin.json' if pj.get('name') or pj.get('version') else ''}",
                        f"commit {safe(commit)[:7]}" if commit else "", marketplace_word),
     }
-    lines = {"Injects": [], "Hooks": [], "Claude Code mods": [], "Subagents and commands": [], "State it may leave": [], "Reaches outside the session": [], "Source": []}
+    lines = {"Other parts": [], "Injects": [], "Hooks": [], "Claude Code mods": [], "Subagents and commands": [], "State it may leave": [], "Reaches outside the session": [], "Source": []}
+    parts, _, bad_parts = unread_parts(t)
+    gists["Other parts"] = "the dossier's list can't be read" if bad_parts else gist(many(len(parts), "part") + " named, not read")
+    lines["Other parts"] += [part_line(p, root) for p in parts[:PARTS_SHOWN]]
+    if len(parts) > PARTS_SHOWN:
+        lines["Other parts"] += [f"- and {len(parts) - PARTS_SHOWN} more, not listed"]
     lines["Injects"] += block("Skills", sec("skills"), skills, root)
     if t.get("is_plugin") is True:
         # Not a read note: it changes no section's state, mark or count, and it prints even when the skills section is empty or failed.
@@ -642,8 +1238,13 @@ def render(d, commit):
     lines["Injects"] += block("Rule files", sec("rule_files"), rules, root)
     lines["Injects"] += block("Hook-injected text", hsec, injected, root, tail=built_note)
     lines["Hooks"] += block("Hooks", sec("hooks"), events, root, tail=[reach_line])
+    lines["Hooks"] += run_lines(t, root)
+    if isinstance(rs.get("skill_run"), dict):
+        lines["Hooks"] += block("Skill and command files", sec("skill_run"), [], root)
     lines["Claude Code mods"] += block("Mods", sec("hooks"), mod_entries, root, tail=[MODS_NOTE])
     lines["Subagents and commands"] += block("Agents", sec("agents"), agents, root) + block("Commands", sec("commands"), commands, root)
+    # Not read notes: a remark that changes no section's state (a key that is empty, a default folder that no key loads)
+    lines["Subagents and commands"] += [f"- {safe(i.get('text'), root)}" for i in as_list(t.get("commands_info")) if isinstance(i, dict) and isinstance(i.get("text"), str)]
     lines["State it may leave"] += state_lines
     lines["Reaches outside the session"] += block("MCP servers", sec("mcp_servers"), servers, root)
     lines["Source"] += [f"- Kind: {kind}", f"- Name: {name}", f"- Version: {version}"]

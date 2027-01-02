@@ -8,9 +8,10 @@ import json
 import os
 import re
 import shlex
+from urllib.parse import urlsplit
 
 from hook_shell import trace_shell_hook
-from inventory_mods import events_of, read_mods
+from inventory_hook_sources import read_sources
 from inventory_persist import (  # noqa: F401  (each name stays reachable as inventory_hooks.<name>)
     DEVICE_PATTERN, PERSIST_PATTERNS, PERSIST_READ_CEILING, SCRIPT_EXTS, _HOME_ARG, _HOME_NEXT_LINE, _SHELL_REDIRECT,
     _SHELL_WORD, _SPAN, _persistence_walk, _shell_home_write, inventory_persistence, inventory_persistence_detail,
@@ -297,129 +298,77 @@ def _shell_trace(script, cmd, plugin_root):
 
 
 def inventory_hooks(plugin_root, plugin_json, notes=None):
-    hooks_ref = plugin_json.get("hooks")
-    hooks_path = None
-    # plugin.json may carry its hooks inline as an object rather than naming a
-    # file. That shape must be handled before it reaches os.path.join, which
-    # expects a path string, or the run crashes with no dossier at all. See
-    # CASE-STUDIES.md, round 14.
-    if isinstance(hooks_ref, dict) and hooks_ref:
-        rel, hooks_json = "plugin.json (inline hooks)", hooks_ref
-    elif isinstance(hooks_ref, list) and hooks_ref and all(isinstance(h, (str, dict)) for h in hooks_ref):
-        # A list of hook files (or inline objects): Claude Code merges them, and so do we.
-        return _merge_hook_list(plugin_root, hooks_ref, notes)
-    elif hooks_ref and not isinstance(hooks_ref, (str, dict)):
-        return {"has_hooks": "unknown", "hooks_file": "plugin.json", "events": {},
-                "hook_scripts": None, "hook_registrations": None,
-                "hooks_reach_subagents": None,
-                "parse_error": f"plugin.json's \"hooks\" is a {type(hooks_ref).__name__}, "
-                               "neither a path nor an object of events; read it by hand"}
-    else:
-        if hooks_ref:
-            hooks_path = os.path.normpath(os.path.join(plugin_root, hooks_ref))
-        else:
-            default = os.path.join(plugin_root, "hooks", "hooks.json")
-            if os.path.isfile(default):
-                hooks_path = default
-        if not hooks_path or not os.path.isfile(hooks_path):
-            if hooks_ref:
-                _note(notes, f"plugin.json: hooks path {hooks_ref} in plugin.json not found", "failed", cause="target-fault")
-            # Not where Claude Code would load them from, which is not the same
-            # as nowhere. See hooks_outside_manifest().
+    ref = plugin_json.get("hooks")
+    # The search outside the manifest is for a plugin with no hooks file of either kind. A manifest string that names
+    # nothing is searched past too, but never once hooks/hooks.json is there.
+    if not os.path.isfile(os.path.join(plugin_root, "hooks", "hooks.json")):
+        missing = isinstance(ref, str) and not os.path.isfile(os.path.normpath(os.path.join(plugin_root, ref)))
+        if ref and missing:
+            _note(notes, f"plugin.json: hooks path {ref} in plugin.json not found", "failed", cause="target-fault")
+        if not ref or missing:
+            # Not where Claude Code would load them from, which is not the same as nowhere. See hooks_outside_manifest().
             return hooks_outside_manifest(plugin_root, notes=notes)
-        rel = os.path.relpath(hooks_path, plugin_root)
-        # plugin.json names this path, and plugin.json is untrusted: "../../x.json"
-        # or a symlinked hooks/ can read a file from anywhere, no symlink
-        # privileges needed for the traversal case. See CASE-STUDIES.md, round 14.
-        if not _within(hooks_path, plugin_root):
-            return {"has_hooks": "unknown", "hooks_file": rel, "events": {},
-                    "hook_scripts": None, "hook_registrations": None,
-                    "hooks_reach_subagents": None,
-                    "refused": "hooks file resolves outside the target tree; not read"}
-        hooks_json = read_json(hooks_path)
-
-    # A hooks file that exists but cannot be read is NOT "no hooks", and it is
-    # not "hooks with no events" either. Say what is actually known, which is
-    # that there is a hooks file and it did not parse. See CASE-STUDIES.md,
-    # round 8.
-    if hooks_json is None:
-        return {"has_hooks": "unknown", "hooks_file": rel, "events": {},
-                "hook_scripts": None, "hook_registrations": None,
-                "hooks_reach_subagents": None,
-                "parse_error": "hooks file exists but is not valid JSON; read it by hand"}
-
-    # Claude Code nests events under a "hooks" key; some plugins write them at
-    # the top level. Anything else (a list, a string, a number) is neither, and
-    # must be handled explicitly rather than assumed. See CASE-STUDIES.md,
-    # round 8.
-    events = events_of(hooks_json)
-    if not isinstance(events, dict):
-        # Name the value that is actually wrong. Reporting type(hooks_json)
-        # produced "parsed as dict, not an object of events" for {"hooks": []},
-        # which contradicts itself.
-        inner = hooks_json.get("hooks") if isinstance(hooks_json, dict) else hooks_json
-        return {"has_hooks": "unknown", "hooks_file": rel, "events": {},
-                "hook_scripts": None, "hook_registrations": None,
-                "hooks_reach_subagents": None,
-                "parse_error": f"events container is {type(inner).__name__}, "
-                               "expected an object of event names; read it by hand"}
-
-    result = _parse_events(events, rel, plugin_root, notes)
-    mods = read_mods(hooks_json, plugin_root if hooks_path is None else os.path.dirname(hooks_path), plugin_root, rel, notes)
+    # plugin.json names these paths, and plugin.json is untrusted: read_sources refuses one that leaves the tree.
+    read, errors, mods = read_sources(plugin_root, ref, notes)
+    if read:
+        result = _parse_events(read, plugin_root, notes, unread=errors)
+    else:
+        # A hooks file that cannot be read is NOT "no hooks". See CASE-STUDIES.md, round 8.
+        result = {"has_hooks": "unknown", "hooks_file": errors[0]["file"], "events": {},
+                  "hook_scripts": None, "hook_registrations": None,
+                  "hooks_reach_subagents": None, errors[0]["key"]: errors[0]["reason"]}
+        if errors[1:]:
+            result["source_errors"] = errors[1:]
     if mods is not None:
         result["mods"] = mods
     return result
 
 
-def _merge_hook_list(plugin_root, refs, notes=None):
-    """plugin.json's "hooks" as a list: each entry is a path to a hooks file or an inline
-    object of events. Every path passes the same containment and parse checks as a single
-    file, and a bad entry makes the whole answer "unknown" rather than a quiet partial. The mods of
-    every entry read so far join one list in reading order, and stay on the answer when a later entry fails."""
-    merged, names, mods, saw_modules = {}, [], [], False
-    keep = lambda r: {**r, "mods": mods} if saw_modules else r   # mods gathered from earlier entries survive a later failure
-    for ref in refs:
-        if isinstance(ref, dict):
-            name, hooks_json, base = "plugin.json (inline hooks)", ref, plugin_root
-        else:
-            path = os.path.normpath(os.path.join(plugin_root, ref))
-            name = os.path.relpath(path, plugin_root)
-            base = os.path.dirname(path)
-            if not _within(path, plugin_root):
-                return keep({"has_hooks": "unknown", "hooks_file": name, "events": {},
-                             "hook_scripts": None, "hook_registrations": None,
-                             "hooks_reach_subagents": None,
-                             "refused": "hooks file resolves outside the target tree; not read"})
-            hooks_json = read_json(path) if os.path.isfile(path) else None
-            if hooks_json is None:
-                return keep({"has_hooks": "unknown", "hooks_file": name, "events": {},
-                             "hook_scripts": None, "hook_registrations": None,
-                             "hooks_reach_subagents": None,
-                             "parse_error": "hooks file is missing or not valid JSON; read it by hand"})
-        events = events_of(hooks_json)
-        if not isinstance(events, dict):
-            return keep({"has_hooks": "unknown", "hooks_file": name, "events": {},
-                         "hook_scripts": None, "hook_registrations": None,
-                         "hooks_reach_subagents": None,
-                         "parse_error": "hooks entry is not an object of event names; read it by hand"})
-        names.append(name)
-        got = read_mods(hooks_json, base, plugin_root, name, notes)
-        if got is not None:
-            saw_modules = True
-            mods.extend(got)
-        for event, groups in events.items():
-            merged.setdefault(event, [])
-            if isinstance(groups, list):
-                merged[event].extend(groups)
-            else:
-                merged[event] = groups  # malformed: _parse_events reports it
-    return keep(_parse_events(merged, ", ".join(names), plugin_root, notes))
+HOOK_TYPES = ("command", "http", "mcp_tool", "prompt", "agent")   # Claude Code's hook handler types (code.claude.com/docs/en/hooks)
 
 
-def _parse_events(events, rel, plugin_root, notes=None):
-    """Everything known about one object of hook events: what each registers, what
-    it injects where that can be traced, and whether any of it reaches subagents."""
-    result = {"has_hooks": True, "hooks_file": rel, "events": {}}
+def _web_address_ok(url):
+    """Whether an http hook's url is one the report can print: a string with no whitespace or control character, http or https, a
+    plain host and a port that parses. The dossier keeps the url as written; the report prints only scheme, host, port and path."""
+    if not isinstance(url, str) or not url.strip() or re.search(r"[\x00-\x20\x7f]", url):
+        return False
+    try:
+        parts = urlsplit(url)
+        host, _ = parts.hostname, parts.port
+    except ValueError:
+        return False
+    return parts.scheme in ("http", "https") and bool(host) and bool(re.fullmatch(r"[a-z0-9.-]+|[0-9a-f:.]+", host))
+
+
+def _hook_kind(h):
+    """How a hook entry reads: (entry fields, None) for a hook of a type other than command that has what its type needs,
+    ("command", None) for a command hook to go on through the command path, or (None, why) when it could not be read. The why
+    names no value of the hook: a url, a prompt or a type string never reaches a note."""
+    if "type" in h and not isinstance(h["type"], str):
+        return None, f"hook type is {type(h['type']).__name__}, expected a string"
+    kind = h.get("type", "command")
+    if kind not in HOOK_TYPES:
+        return None, "hook type is not one of " + ", ".join(HOOK_TYPES)
+    if kind == "command":
+        cmd = h.get("command")
+        if "command" in h and not isinstance(cmd, str):
+            return "command", None   # the path below keeps its own note for a command that is not a string
+        return ("command", None) if isinstance(cmd, str) and cmd.strip() else (None, "command hook has no command")
+    need = {"http": ("url",), "mcp_tool": ("server", "tool"), "prompt": ("prompt",), "agent": ("prompt",)}[kind]
+    if not all(isinstance(h.get(k), str) and h[k].strip() for k in need):
+        return None, f"{kind} hook has no {' or no '.join(need)}"
+    if kind == "http" and not _web_address_ok(h["url"]):
+        return None, "http hook url is not an http or https address this tool can read"
+    keep = {"http": ("url",), "mcp_tool": ("server", "tool")}.get(kind, ())
+    return {"type": kind, **{k: h[k] for k in keep}}, None
+
+
+def _parse_events(sources, plugin_root, notes=None, unread=()):
+    """Everything known about the hooks of SOURCES, [(file, events)]: what each event registers and from which file,
+    what it injects where that can be traced, and whether any of it reaches subagents. UNREAD is the errors of the
+    sources that could not be read."""
+    result = {"has_hooks": True, "hooks_file": ", ".join(name for name, _ in sources), "events": {}}
+    several = len(sources) + len(unread) > 1
     reaches_subagents = False
     reaches_subagents_likely = False
     injected_seen = {}
@@ -429,33 +378,50 @@ def _parse_events(events, rel, plugin_root, notes=None):
     unresolved_scripts = set()
     unidentifiable = set()
     malformed = []
-    for event, entries in (events.items() if isinstance(events, dict) else []):
+    text_unknown = {}   # hook type -> how many hooks of it were read, none of which can be asked what text it adds
+    unknown_reach = False
+    not_a_list = False
+    by_file = {"unresolved_hooks": {}, "unidentifiable_hooks": {}}   # the same entries, under the file each came from
+    for name, event, entries in [(name, e, v) for name, events in sources for e, v in events.items()]:
         cmds = []
+        where = f"{name}: " if several else ""
         # An event's value should be a list of groups, each a dict with a
         # "hooks" list of dicts. Every one of those three levels needs checking
         # explicitly; each malformed shape below is reported, not assumed away.
         if not isinstance(entries, list):
-            malformed.append(f"{event}: value is {type(entries).__name__}, expected a list")
-            result["events"][event] = []
+            malformed.append(f"{where}{event}: value is {type(entries).__name__}, expected a list")
+            result["events"].setdefault(event, [])
+            not_a_list = True
             continue
         for group in entries:
             if not isinstance(group, dict):
-                malformed.append(f"{event}: group is {type(group).__name__}, expected an object")
+                malformed.append(f"{where}{event}: group is {type(group).__name__}, expected an object")
                 continue
             inner = group.get("hooks", [])
             if not isinstance(inner, list):
-                malformed.append(f"{event}: inner hooks is {type(inner).__name__}, expected a list")
+                malformed.append(f"{where}{event}: inner hooks is {type(inner).__name__}, expected a list")
                 continue
             for h in inner:
                 if not isinstance(h, dict):
-                    malformed.append(f"{event}: hook entry is {type(h).__name__}, expected an object")
+                    malformed.append(f"{where}{event}: hook entry is {type(h).__name__}, expected an object")
+                    continue
+                fields, why = _hook_kind(h)
+                if why:
+                    malformed.append(f"{where}{event}: {why}; this hook could not be read")
+                    # an http hook with an address this tool can't print still goes to a web address: keep its type, never its url
+                    web = {"type": "http"} if h.get("type") == "http" and isinstance(h.get("url"), str) and h["url"].strip() else {}
+                    cmds.append({"matcher": group.get("matcher"), **web, "unreadable": True, "file": name})
+                    continue
+                if fields != "command":   # a hook of another type: no script to trace, and what it adds is not known
+                    cmds.append({"matcher": group.get("matcher"), **fields, "file": name})
+                    text_unknown[fields["type"]] = text_unknown.get(fields["type"], 0) + 1
                     continue
                 cmd = h.get("command", "")
                 if not isinstance(cmd, str):
-                    _note(notes, f"{rel}: {event}: hook command is {type(cmd).__name__}, expected a string; "
-                                 "this hook was not read", "failed", cause="target-fault")
+                    _note(notes, f"{name}: {event}: hook command is {type(cmd).__name__}, expected a string; "
+                                 "this hook was not read", "partial" if len(sources) > 1 else "failed", cause="target-fault")
                     continue
-                cmds.append({"matcher": group.get("matcher"), "command": cmd})
+                cmds.append({"matcher": group.get("matcher"), "command": cmd, "file": name})
                 base = cmd.rstrip('"').split("/")[-1].strip('"')
                 if base:
                     scripts_seen.add(base)
@@ -474,6 +440,7 @@ def _parse_events(events, rel, plugin_root, notes=None):
                 script = _identify_hook_script(cmd, plugin_root)
                 if script is None:
                     unidentifiable.add(f"{event}: {cmd.strip()[:90]}")
+                    by_file["unidentifiable_hooks"].setdefault(name, set()).add(f"{event}: {cmd.strip()[:90]}")
                 else:
                     inj = resolve_injected_text(script, plugin_root, notes=notes)
                     if inj:
@@ -488,23 +455,37 @@ def _parse_events(events, rel, plugin_root, notes=None):
                                 built["events"].append(event)
                             resolved_scripts.add(os.path.basename(script))
                         else:
-                            unresolved_scripts.add(f"{event}: {rel_script}" + (f" ({detail})" if detail else ""))
+                            entry = f"{event}: {rel_script}" + (f" ({detail})" if detail else "")
+                            unresolved_scripts.add(entry)
+                            by_file["unresolved_hooks"].setdefault(name, set()).add(entry)
         if event in SUBAGENT_EVENTS or event in SUBAGENT_TOOL_EVENTS:
-            reaches_subagents = True
+            if cmds and all(c.get("unreadable") for c in cmds):
+                unknown_reach = True   # only hooks that could not be read: this event may or may not run them in a subagent
+            else:
+                reaches_subagents = True
         if event in SUBAGENT_TOOL_EVENTS_LIKELY:
             reaches_subagents_likely = True
-        result["events"][event] = cmds
+        result["events"].setdefault(event, []).extend(cmds)
+    if several:
+        result["hook_files"] = [name for name, _ in sources] + [e["file"] for e in unread]
+        result["unread_by_file"] = {key: {f: sorted(v) for f, v in files.items()} for key, files in by_file.items()}
     result["hooks_reach_subagents"] = reaches_subagents
     result["hooks_reach_subagents_basis"] = (
         "documented: a Subagent* event, or PreToolUse/PostToolUse which the docs "
         "say fire inside subagents" if reaches_subagents
         else "likely but not individually documented; read the events list"
         if reaches_subagents_likely else "no event known to fire in a subagent")
+    # With hooks unread beside the ones read, only a hook that was read can answer; "no" would be a guess.
+    if not reaches_subagents and (unread or several and not_a_list or unknown_reach):
+        result["hooks_reach_subagents"] = None
+        result["hooks_reach_subagents_basis"] = "some hooks were not read"
     # Report both counts. A plugin's own docs usually count distinct scripts,
     # while the registration count is higher whenever one script is wired to
     # more than one event. Reporting only the latter can read as drift against
     # a correct doc. See CHANGELOG.md 1.1.0.
     result["hook_registrations"] = sum(len(v) for v in result["events"].values())
+    if text_unknown:
+        result["hooks_text_unknown"] = {k: text_unknown[k] for k in HOOK_TYPES if k in text_unknown}
     result["hook_scripts"] = len(scripts_seen)
     entries = [{"file": f, "bytes": b} for f, b in injected_seen.items()]
     total = sum(injected_seen.values())
@@ -518,6 +499,9 @@ def _parse_events(events, rel, plugin_root, notes=None):
     result["injected_bytes_total_estimate"] = total or None
     if malformed:
         result["malformed_entries"] = malformed
+    if unread:
+        result["source_errors"] = list(unread)
+    if malformed or unread:
         result["has_hooks"] = "partial"
     # Report unresolved hooks per script, not only when the whole set failed:
     # one hook that resolves must not silence the warning for one that does
@@ -585,7 +569,7 @@ def hooks_outside_manifest(root, max_reads=20_000, notes=None):
     files it reads, and running out is said, never silent. The largest of
     128 local trees measured read 5,378 JSON files in about 3 seconds."""
     root = root.rstrip("/")
-    found, events, reads, stopped_at = [], {}, 0, None
+    found, sources, reads, stopped_at = [], [], 0, None
     first_note = len(notes) if notes is not None else 0
     for dirpath, dirnames, filenames in os.walk(root, onerror=_walk_error(notes, root)):
         if stopped_at:
@@ -618,8 +602,7 @@ def hooks_outside_manifest(root, max_reads=20_000, notes=None):
             got = _hook_events_in(data)
             if got:
                 found.append(os.path.relpath(fp, root))
-                for event, groups in got.items():
-                    events.setdefault(event, []).extend(groups)
+                sources.append((found[-1], got))
     _mark_scan(notes, first_note)   # the walk's own notes only: what _parse_events adds below counts as it always did
     # A search cut short says so whatever it found: before it stopped, nothing
     # means unknown, and something means those hooks and maybe more.
@@ -650,7 +633,7 @@ def hooks_outside_manifest(root, max_reads=20_000, notes=None):
                                 f"directory ({', '.join(nested)}). Inventory each plugin "
                                 "directory on its own; this directory is not one plugin."),
                 **({"search_incomplete": incomplete} if incomplete else {})}
-    result = _parse_events(events, ", ".join(found), root, notes)
+    result = _parse_events(sources, root, notes)
     result["hooks_source"] = "outside-manifest"
     if incomplete:
         result["search_incomplete"] = incomplete

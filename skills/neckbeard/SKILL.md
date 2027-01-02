@@ -27,7 +27,7 @@ The inventory script sits in this skill's own directory, next to this file.
 Claude Code shows the skill's base directory when the skill loads; use it:
 
 ```bash
-python3 <this skill's directory>/inventory.py <target> [--project-dir DIR] [--extra-rules PATH] [--out FILE]
+python3 -E -s <this skill's directory>/inventory.py <target> [--project-dir DIR] [--extra-rules PATH] [--out FILE]
 ```
 
 First stderr line: `tools: <folder>` or `tools: none`. Keep stderr; Step 3 uses it.
@@ -170,7 +170,7 @@ Path A's working files go beside the report as `<stem>.dossier.json`, `<stem>.un
 **Path A: the session judges, code reports.** Code gives the colours, counts and verdict; you write none.
 
 - **Target.** `tools/vet` takes a local directory: one goes as given; an installed `name@marketplace`, as the install directory the inventory resolved (the dossier's `target.path`); a git URL, as a shallow clone (`git clone --depth 1 -- <url> <temp dir>/<repo name>`) that you run Step 1 on as a local directory and delete when `tools/vet` ends, however it ends (for an `https://github.com/` URL also pass `--repo <url>`, so the header names it). A single rule file: path B.
-- **Units.** `python3 <tools>/rule-units <stem>.dossier.json <stem>.units.json` writes the units to that file: read it. Read `<tools>/vet-units.md`: each unit gets two answers, skill (keep or drop) and rules (new-standing, new-skill-text, duplicate or none), and its definitions are the mapping from Step 2. Step 2's buckets do not translate one to one, except conflict, below. Ignore its placeholders, its commands and its "write no conflicts field" line.
+- **Units.** `python3 -E -s <tools>/rule-units <stem>.dossier.json <stem>.units.json` writes the units to that file: read it. Read `<tools>/vet-units.md`: each unit gets two answers, skill (keep or drop) and rules (new-standing, new-skill-text, duplicate or none), and its definitions are the mapping from Step 2. Step 2's buckets do not translate one to one, except conflict, below. Ignore its placeholders, its commands and its "write no conflicts field" line.
 - **Answers.** Write `<stem>.answers.json` as `{"answers": [...]}`: one answer per unit, in that file's form (id, skill, rules, quote, why; covered_by and held_in for a duplicate; star on at most one kept unit), each with a `conflicts` list, `[]` when none. When `<stem>.units.json`'s `always_on` has a true flag, also a top-level `"carrying_cost"`: Step 2's three cases, `install` (at least one rule you'd have written yourself), `copy` (nothing worth carrying) or `reader-decides` (exactly one rule survives). Code gives COPY RULES, SKIP PLUGIN for the last two, and refuses answers without it.
 - **Conflicts.** No separate pass finds them here, so you do, as Step 2's conflict bucket. Each goes in its unit's `conflicts` list as `{"quote": "<its sentence>", "reader_rule": "<held_in>: <the rule it hits>", "held_in": "<its file>", "hard_stop": true}`, `hard_stop` true when that rule is a hard stop or safety rule. A conflict's and a duplicate's `held_in` is the name the report shows (`~/<path below home>`, or the path below the project), never an absolute path.
 - **Prose.** Write `<stem>.prose.json` as `{"why": "...", "do_this": ["..."], "patch": "..."}`: the Why this verdict paragraph, the Do this steps (they match your `carrying_cost`) and Step 4's patch.

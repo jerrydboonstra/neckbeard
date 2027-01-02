@@ -25,7 +25,10 @@ import tempfile
 
 # a caller that loads this file by path still finds its sibling modules
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import hidden_text
 import inventory_core
+import inventory_plugin_parts
+import inventory_skillrun
 from inventory_core import (  # noqa: F401  (each name stays reachable as inventory.<name>)
     READ_LIMIT, _Note, _name_from_path, _note, _prune_skipped, _rel, _walk_error, _walk_gaps, _within,
     find_files, find_project_root, frontmatter_errors, measure, note_frontmatter, read_json, read_text,
@@ -35,15 +38,16 @@ from inventory_core import find_up as _core_find_up
 from inventory_hooks import (  # noqa: F401  (each name stays reachable as inventory.<name>)
     SUBAGENT_EVENTS, SUBAGENT_TOOL_EVENTS, SUBAGENT_TOOL_EVENTS_LIKELY, PERSIST_PATTERNS, SCRIPT_EXTS, DEVICE_PATTERN,
     JS_REQUIRE_RE, PATH_JOIN_RE, _literal_path_candidates, resolve_injected_text, _expand_plugin_root,
-    _identify_hook_script, inventory_hooks, _merge_hook_list, _parse_events, HOOK_EVENTS, NOT_HOOK_CONFIG,
+    _identify_hook_script, inventory_hooks, _parse_events, HOOK_EVENTS, NOT_HOOK_CONFIG,
     _hook_events_in, settings_writers, hooks_outside_manifest, inventory_persistence, inventory_persistence_detail,
     persistence_keys,
 )
 from inventory_parts import (  # noqa: F401  (each name stays reachable as inventory.<name>)
     marketplace_listing, mcp_servers, contained_skill, COMPANION_LIMIT, skill_companions, inventory_skills,
-    plugin_skills, plugin_skill_files, inventory_commands_agents, IMPORT_MAX_HOPS, _CODE_RE, _IMPORT_RE, claude_md_imports,
+    plugin_skills, plugin_skill_files, IMPORT_MAX_HOPS, _CODE_RE, _IMPORT_RE, claude_md_imports,
     with_imports, target_rule_files,
 )
+from inventory_commands import inventory_commands_agents  # noqa: F401  (stays reachable as inventory.inventory_commands_agents)
 from inventory_dossier import (  # noqa: F401  (each name stays reachable as inventory.<name>)
     READ_SECTIONS, inventory_target, add_read_status,
 )
@@ -414,7 +418,14 @@ def main():
         if args.live_mcp:
             add_live_mcp(target_dossier, path, args.live_mcp, args.live_mcp_timeout, args.live_mcp_max_bytes,
                          args.live_mcp_max_pages, args.live_mcp_max_items)
+        inventory_plugin_parts.scan(target_dossier)   # before the fold: it adds the plugin_parts section's notes
+        skill_run = inventory_skillrun.scan(target_dossier)   # before the fold: it reads the notes' marks, and adds the skill_run section's notes
         add_read_status(target_dossier)
+        if skill_run:
+            target_dossier["skill_run"] = skill_run
+        hidden = hidden_text.scan(target_dossier, path if os.path.isdir(path) else os.path.dirname(path))
+        if hidden:
+            target_dossier["hidden_text"] = hidden   # a finding, not a read note: no section changes state
         target_dossier["resolved_via"] = resolution
         target_dossier["requested_target"] = args.target
         if classifiable_items(target_dossier):

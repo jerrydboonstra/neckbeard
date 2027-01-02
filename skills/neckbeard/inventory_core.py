@@ -9,6 +9,8 @@ import os
 import re
 import stat
 
+from repo_top import repo_top
+
 
 # ------------------------------------------------------------------ helpers
 # O_NONBLOCK: a pipe swapped in after the check cannot block the open. O_NOCTTY: a terminal cannot take this process over.
@@ -61,6 +63,9 @@ class _Note(str):
     level = "partial"
     from_scan = False   # set on a note the tree walk of hooks_outside_manifest or inventory_persistence added (declared fixtures)
     cause = None   # "tool-limit" (neckbeard's limit) or "target-fault" (the plugin's), set by _note and add
+    hides_files = False   # set where a search for SKILL.md did not look somewhere: a skill inside could hide from the report (skill_run.scan reads it)
+    gap = None   # set on the note of a SKILL.md or command file that was dropped because it could not be read ("unreadable"); `where` names it
+    where = None
 
     def __new__(cls, text, cap=400):
         return super().__new__(cls, " ".join(str(text).split())[:cap])
@@ -77,6 +82,7 @@ def _note(notes, text, level="partial", *, cause):
         n.level = level
         n.cause = cause
         notes.append(n)
+        return n
 
 
 def _mark_scan(notes, start):
@@ -169,6 +175,17 @@ def split_frontmatter(text):
     return fm, body.strip()
 
 
+def frontmatter_unclosed(text):
+    """Whether the text opens a frontmatter block (a first line of ---) that no later line closes: the one test for "the opening --- has
+    no closing ---", shared by frontmatter_errors and the skill_run scan so the two cannot disagree."""
+    if not text or not text.startswith("---"):
+        return False
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return False
+    return next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None) is None
+
+
 # A plain (unquoted) value may not start with these in strict YAML.
 _YAML_PLAIN_BAD_START = ("@", "`", "*", "%", "!", "- ", "? ")
 _BLOCK_HEADER_RE = re.compile(r"^[+\-0-9]*\s*(#.*)?$")
@@ -234,7 +251,7 @@ def frontmatter_errors(text):
     if not lines or lines[0].strip() != "---":
         return []
     close = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
-    if close is None:
+    if frontmatter_unclosed(text):
         return [{"line": 1, "message": "the opening --- has no closing ---"}]
     errs = []
 
@@ -336,18 +353,8 @@ def find_up(start, filename, home=None):
 
 
 def find_project_root(start):
-    """Find the nearest .git/HEAD or gitdir: marker without following the gitdir path."""
-    d = os.path.abspath(start)
-    while True:
-        marker = os.path.join(d, ".git")
-        if os.path.isfile(os.path.join(marker, "HEAD")):
-            return d
-        if os.path.isfile(marker) and read_text(marker, len("gitdir:")) == "gitdir:":
-            return d
-        parent = os.path.dirname(d)
-        if parent == d:
-            return os.path.abspath(start)
-        d = parent
+    """The repository's top at or above START (repo_top), else START itself."""
+    return repo_top(start) or os.path.abspath(start)
 
 
 def _name_from_path(path):
@@ -413,6 +420,7 @@ def find_files(root, names, max_depth=6, notes=None):
     out = []
     root = root.rstrip("/")
     base_depth = root.count(os.sep)
+    start = len(notes) if notes is not None else 0
     for dirpath, dirnames, filenames in os.walk(root, onerror=_walk_error(notes, root)):
         if dirpath.count(os.sep) - base_depth > max_depth:
             if dirnames or filenames:
@@ -425,4 +433,7 @@ def find_files(root, names, max_depth=6, notes=None):
         for fn in filenames:
             if fn in names:
                 out.append(os.path.join(dirpath, fn))
+    if notes is not None and "SKILL.md" in names:   # a folder this search did not look in could hold a skill: the mark is set here, not in the shared helpers
+        for n in notes[start:]:
+            n.hides_files, n.where = True, str(n).split(": ", 1)[0]
     return out

@@ -18,11 +18,14 @@ read in full is never 🟩: a 🟩 outcome becomes 🟨. A section that is not-a
                       found and the scan was not whole; 🟩 nothing found, full scan.
                       A dossier without persistence_detail counts its paths as "files that may write state" (🟧).
   Live surface        🟥 ssh, mosh, telnet, rsh or rlogin as a command word of a hook or MCP command; 🟧 any MCP server, any Claude
-                      Code mod, or a hook running curl, wget or nc or holding an http(s) URL; 🟨 any hook command; 🟩 none.
+                      Code mod, an http hook (a hook of type http, also one whose address could not be read), or a hook running curl, wget or nc or holding an http(s) URL; 🟨 any other hook
+                      (a command, mcp_tool, prompt or agent hook, or one that could not be read); 🟩 none. "local scripts only" is said only when every
+                      hook is a command hook that was read.
   Read completeness   tools/part1's overall read state, as its colour.
+  A part named in plugin_parts and not read keeps each row in its "rows" off 🟩 (Read completeness through the read_status section).
 
-A command word is the first word of each piece of the command, cut at newlines and at `|`, `&&`, `||`, `;` and `&` outside quotes, with
-leading NAME=value words skipped (tools/part1's words()), compared by basename; an MCP server's command is compared by its first
+A command word is the first word of each piece of the command, cut at newlines and at `|`, `&&`, `||`, `;` and `&` outside quotes (comments dropped;
+a # starts one only at the start of a word), with leading NAME=value words skipped (tools/part1's words()), compared by basename; an MCP server's command is compared by its first
 word and each of its args whole, by basename. Inline code (`bash -c`, `node -e`), hook script bodies and commands behind a wrapper (sudo, timeout, command,
 nohup, exec, xargs, subshells, `$( )`, backticks) are not searched. A hook command over tools/part1's MAX_COMMAND characters is too long to
 read and makes Live surface 🟧. A size that is not a whole number counts as an unread input, and so does a wrong-typed mcp_servers.servers, hooks.mods or
@@ -77,21 +80,33 @@ def size_of(v):
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
 
 
+PUNCTUATION = re.compile(r">&|<&|&>>|&>|>\||\|\||&&|\|&|.", re.S)
+SPLIT_AT = {";", "|", "||", "&&", "&", "|&"}
+
+
 def command_words(command):
-    """The first word of each piece of a command, as a basename. The command is cut at newlines, then at | && || ; and & outside
-    quotes (a piece the shell would not cut, such as 'cd /app && x' inside quotes, stays whole); a line shlex cannot parse is cut
-    at those characters wherever they stand. Each piece goes through tools/part1's words()."""
+    """The first word of each piece of a command, as a basename, in two readings. The first cuts the command at newlines, then at | && || ; and &
+    outside quotes (a piece the shell would not cut, such as 'cd /app && x' inside quotes, stays whole); a line shlex cannot parse is cut at those
+    characters wherever they stand. Comments are dropped first (tools/part1's uncommented(): a # starts one only at the start of a word). Each piece
+    goes through tools/part1's words(). The second reading takes the whole command in one pass, as a shell reads it (part1.shell_pieces): quoted text over
+    lines is one word, a backslash before a newline joins the lines, a heredoc's body is no command, and $( ), backticks, ${ }, (( )) and $'...' are read
+    to their own close. It gives the words the first reading gave, in their order, then each word only it finds, once. A command it cannot follow is read
+    line by line only: it adds nothing."""
     out = []
-    for line in command.split("\n") if isinstance(command, str) else []:
+    for line in part1.uncommented(command).split("\n") if isinstance(command, str) else []:
         try:
             lex = shlex.shlex(line, posix=True, punctuation_chars=True)
-            lex.whitespace_split = True
+            lex.whitespace_split, lex.commenters = True, ""
             toks, groups = list(lex), [[]]
             for t in toks:
-                if t and set(t) <= set("|&;"):
-                    groups.append([])
-                else:
+                if not (t and set(t) <= set("();<>|&")):
                     groups[-1].append(t)
+                    continue
+                for op in PUNCTUATION.findall(t):   # cut wherever a separator stands in the run, and keep a redirection whole
+                    if op in SPLIT_AT:
+                        groups.append([])
+                    else:
+                        groups[-1].append(op)
             pieces = [shlex.join(g) for g in groups if g]
         except ValueError:
             pieces = SEPARATORS.split(line)
@@ -99,6 +114,15 @@ def command_words(command):
             w = part1.words(piece)
             if w:
                 out.append(os.path.basename(w[0]))
+    seen, known = {}, set(out)
+    for piece in part1.shell_pieces(command) or []:
+        if piece not in seen:
+            w = part1.words(piece)
+            name = os.path.basename(w[0]) if w else ""
+            seen[piece] = name if name and part1.FOLLOWED not in name else None   # a name that is itself a $( ) or backticks gives no word; a path in front of it does not matter
+            if seen[piece] and seen[piece] not in known:
+                known.add(seen[piece])
+                out.append(seen[piece])
     return out
 
 
@@ -106,10 +130,91 @@ def too_long(command):
     return isinstance(command, str) and len(command) > part1.MAX_COMMAND
 
 
+SHELL_TOOLS = ("Bash", "PowerShell")   # the tools a pattern can let run a command; another name (BashOutput, Read) is another tool and changes no colour
+
+
+def allow_kind(value):
+    """What one allowed-tools value lets run unasked: "all" (every command: the bare tool, (*), (:*), a pattern starting with *, or nothing between
+    the brackets), "net" (a pattern whose first word, after any NAME=value or env, is a network program or a remote shell), "unread" (a pattern
+    whose words can't be told apart: an unclosed bracket or a quote that does not close), "pattern" (any other Bash or PowerShell pattern), or None
+    (another tool)."""
+    if not isinstance(value, str):
+        return None
+    v = value.strip()
+    if v == "*":
+        return "all"
+    name, paren, rest = v.partition("(")
+    if name.strip() not in SHELL_TOOLS:
+        return None
+    if not paren:
+        return "all"
+    if not rest.endswith(")"):
+        return "unread"
+    inner = rest[:-1].strip()
+    if inner.endswith(":*"):
+        inner = inner[:-2].rstrip()
+    if not inner or inner.startswith("*"):
+        return "all"
+    w = part1.words(inner)
+    if not w:
+        return "unread"
+    return "net" if os.path.basename(w[0]) in {*RULES["network"], *RULES["remote_shell"]} else "pattern"
+
+
+def run_parts(t):
+    """(the load-time commands, the allowed-tools values, whether skill_run is malformed) from the dossier's skill_run key."""
+    sr = t.get("skill_run")
+    if sr is None:
+        return [], [], False
+    if not isinstance(sr, dict) or any(not isinstance(sr.get(k, []), list) for k in ("commands", "allowed_tools", "gaps", "hooks")) \
+            or not all(isinstance(h, dict) for h in sr.get("hooks", [])):
+        return [], [], True
+    cmds = [c["command"] for c in sr.get("commands", []) if isinstance(c, dict) and isinstance(c.get("command"), str)]
+    tools = [a for a in sr.get("allowed_tools", []) if isinstance(a, dict) and isinstance(a.get("values"), list)]
+    return cmds, [v for a in tools for v in a["values"]], len(cmds) != len(sr.get("commands", [])) or len(tools) != len(sr.get("allowed_tools", []))
+
+
 def hook_commands(hooks):
     ev = hooks.get("events")
     return [c["command"] for cmds in (ev.values() if isinstance(ev, dict) else []) for c in as_list(cmds)
             if isinstance(c, dict) and isinstance(c.get("command"), str)]
+
+
+WEB_TYPES = ("mcp_tool", "prompt", "agent")   # hook types that are read and are not commands (http is the one that reaches the network)
+
+
+def hook_kinds(hooks):
+    """Each hook entry of the dossier's events as "command", "http", one of WEB_TYPES' names, or "unread" (it could not be read, or
+    has a type this tool does not know; "unread-http" is an http hook whose address could not be read); an entry with no usable command and no type is left out, as it always was."""
+    ev = hooks.get("events")
+    kinds = []
+    for cmds in (ev.values() if isinstance(ev, dict) else []):
+        for c in as_list(cmds):
+            if not isinstance(c, dict):
+                continue
+            kind = c.get("type")
+            if c.get("unreadable"):
+                kinds.append("unread-http" if kind == "http" else "unread")   # an unread http hook still reaches a web address
+            elif kind is None or kind == "command":
+                if isinstance(c.get("command"), str):
+                    kinds.append("command")
+            else:
+                kinds.append(kind if kind in ("http", *WEB_TYPES) else "unread")
+    return kinds
+
+
+def hidden_line(t):
+    """The line for characters a person can't see (hidden-text-marked), or None: a finding, so no row changes colour. At most 10
+    places (file, then line) are named; the total is always the full count, and "and N more" counts every place left out."""
+    h = t.get("hidden_text")
+    if not isinstance(h, dict) or not isinstance(h.get("total"), int) or isinstance(h.get("total"), bool) or not isinstance(h.get("places"), list):
+        return None
+    places = [p for p in h["places"] if isinstance(p, dict) and isinstance(p.get("line"), int) and isinstance(p.get("count"), int)]
+    more = h.get("more") if isinstance(h.get("more"), int) and not isinstance(h.get("more"), bool) else 0
+    left = len(h["places"]) - 10 + more if len(h["places"]) > 10 else more
+    named = ", ".join(f"{safe(p.get('file'))} line {p['line']} ({p['count']})" for p in places[:10])
+    line = f"- **Hidden characters**: {h['total']} in the text neckbeard read (not counted in any row's colour): {named}" + (f" and {left} more" if left else "") + "."
+    return line.replace("<", "&lt;")   # a body line of a card is escaped the same way
 
 
 def finish(colour, line, states):
@@ -120,8 +225,19 @@ def finish(colour, line, states):
     return (Y if colour == G else colour), f"{line} (not read in full)"
 
 
+def with_parts(t, key, colour, line):
+    """A row after the parts that were named and not read: never green beside one, and the row names up to three."""
+    labels = part1.part_labels(t, key)
+    if part1.unread_parts(t)[2]:
+        return (Y if colour == G else colour), f"{line} (the list of other parts can't be read)"
+    if not labels:
+        return colour, line
+    more = f" and {len(labels) - 3} more" if len(labels) > 3 else ""
+    return (Y if colour == G else colour), f"{line}; not read: {', '.join(labels[:3])}{more}"
+
+
 def cost(t, sec, hooks, hsec):
-    states = [sec("skills")[0], sec("agents")[0], sec("rule_files")[0], hsec[0]]
+    states = [sec("skills")[0], sec("agents")[0], sec("commands")[0], sec("rule_files")[0], hsec[0]]   # a command not read keeps the row off green: its description loads like a skill's
     desc = lambda e: len(str(e.get("description") or "")) if isinstance(e, dict) and not e.get("refused") else 0
     # a skill that sets disable-model-invocation loads only when called by name; a dossier with no model_invocable field counts as invocable
     skills = sum(desc(s) for s in as_list(t.get("skills")) if not (isinstance(s, dict) and s.get("model_invocable") is False))
@@ -179,6 +295,8 @@ def reach(t, sec, hooks):
         colour, line = Y, f"{', '.join(what)} in every main session" + (", subagent reach unknown" if has_hook and r is None else "")
     else:
         colour, line = G, "on demand only"
+        if part1.part_labels(t, "reach") or part1.unread_parts(t)[2]:
+            line = "nothing that was read runs on its own"
     return finish(colour, line, states)
 
 
@@ -205,36 +323,83 @@ def leaves(t, sec):
     return colour, "nothing found" + short
 
 
+def run_phrases(runs, kinds, net=False):
+    """The Live surface line's words for the load-time commands and allowed-tools, each kind said by name."""
+    out = [many(len(runs), "command") + " a skill or command file runs as it loads" + (", some that may reach the network" if net else "")] if runs else []
+    if "all" in kinds:
+        out.append("allowed-tools lets every Bash or PowerShell command run unasked")
+    if "net" in kinds:
+        out.append("allowed-tools lets a network program or remote shell run unasked")
+    if "unread" in kinds:
+        out.append("allowed-tools lets a Bash or PowerShell command run that can't be read")
+    if "pattern" in kinds and not {"all", "net", "unread"} & set(kinds):
+        out.append("allowed-tools lets some Bash or PowerShell commands run unasked")
+    return out
+
+
 def live(t, sec, hooks):
     cmds = hook_commands(hooks)
     mods = as_list(hooks.get("mods"))
     mcp = t.get("mcp_servers")
     states = [sec("hooks")[0], sec("mcp_servers")[0]]
+    runs, allowed, bad = run_parts(t)
+    sr = t.get("skill_run") if isinstance(t.get("skill_run"), dict) else {}
+    if bad or as_list(sr.get("gaps")):   # a file not read in full can hide a command or an allowed-tools; only these gaps count, not the skills section's whole state
+        states.append("partial")
+    if isinstance(t["read_status"].get("skill_run"), dict):
+        states.append(sec("skill_run")[0])
     if isinstance(mcp, dict) and not isinstance(mcp.get("servers"), (list, type(None))) or mcp is not None and not isinstance(mcp, dict) \
             or "mods" in hooks and not isinstance(hooks["mods"], list):
         states.append("failed")
     servers = [s for s in as_list(mcp.get("servers")) if isinstance(s, dict)] if isinstance(mcp, dict) else []
+    own = {"events": {"": [] if bad else sr.get("hooks", [])}}   # the hooks a skill or command file brings, judged as the plugin's own are
+    own_cmds, own_kinds = hook_commands(own), hook_kinds(own)
+    own_words = {w for c in own_cmds if not too_long(c) for w in command_words(c)}
+    own_long = any(too_long(c) for c in own_cmds)
+    own_net = "http" in own_kinds or "unread-http" in own_kinds or bool(own_words & set(RULES["network"])) or any(URL.search(c) for c in own_cmds) or own_long
+    brings = [many(len(own_kinds), "hook") + " a skill or command file brings"] if own_kinds else []
     long_cmd = any(too_long(c) for c in cmds)
     hook_words = {w for c in cmds if not too_long(c) for w in command_words(c)}
-    words = set(hook_words)
+    run_words = {w for c in runs if not too_long(c) for w in command_words(c)}
+    run_net = bool(run_words & set(RULES["network"])) or any(URL.search(c) or too_long(c) for c in runs)
+    kinds_allowed = [k for k in map(allow_kind, allowed) if k]
+    allow_orange = any(k != "pattern" for k in kinds_allowed)
+    words = set(hook_words) | run_words | own_words
     for s in servers:
         args = s.get("args")
         if args is not None and not isinstance(args, list):
             states.append("failed")
         first = [] if too_long(s.get("command")) else command_words(s.get("command"))[:1]
         words |= {os.path.basename(str(a)) for a in [*first, *as_list(args)]}
+    kinds = hook_kinds(hooks)
+    web = "http" in kinds or "unread-http" in kinds
     net = bool(hook_words & set(RULES["network"])) or any(URL.search(c) for c in cmds) or long_cmd
     if words & set(RULES["remote_shell"]):
         colour, line = R, "runs " + ", ".join(sorted(words & set(RULES["remote_shell"]))) + " (a remote shell)"
-    elif servers or mods or net:
+        if own_words & set(RULES["remote_shell"]):
+            line += ", in a hook a skill or command file brings"
+    elif servers or mods or net or web or run_net or allow_orange or own_net:
         what = [many(len(servers), "MCP server")] if servers else []
         what += [many(len(mods), "Claude Code mod")] if mods else []
-        what += ["hook commands that may reach the network" + (" (one too long to read)" if long_cmd else "")] if net else []
+        what += [("a hook may reach the network" if web else "hook commands that may reach the network") + (" (one too long to read)" if long_cmd else "")] if net or web else []
+        what += ["a hook a skill or command file brings may reach the network" + (" (one too long to read)" if own_long else "")] if own_net else brings
+        what += run_phrases(runs, kinds_allowed, run_net)
         colour, line = O, ", ".join(what)
-    elif cmds:
-        colour, line = Y, f"{many(len(cmds), 'hook command')}, local scripts only"
+    elif runs or kinds_allowed:
+        hook = [many(len(cmds), "hook command")] if kinds and set(kinds) == {"command"} else [many(len(kinds), "hook")] if kinds else []
+        colour, line = Y, ", ".join(hook + brings + run_phrases(runs, kinds_allowed))
+    elif own_kinds:
+        hook = [many(len(cmds), "hook command")] if kinds and set(kinds) == {"command"} else [many(len(kinds), "hook")] if kinds else []
+        colour, line = Y, ", ".join(hook + brings)
+    elif kinds and set(kinds) == {"command"}:
+        kept = part1.part_labels(t, "live") or part1.unread_parts(t)[2]
+        colour, line = Y, many(len(cmds), 'hook command') + ("" if kept else ", local scripts only")
+    elif kinds:
+        colour, line = Y, many(len(kinds), "hook")   # a hook that is not a command, or one not read: not "local scripts only"
     else:
         colour, line = G, "no hook commands, MCP servers or mods found"
+        if part1.part_labels(t, "live") or part1.unread_parts(t)[2]:
+            line = "no hook commands, MCP servers or mods in what was read"
     return finish(colour, line, states)
 
 
@@ -256,10 +421,18 @@ def footer():
         "or config path, or nothing found and the scan was partial or failed; 🟩 nothing found by a full scan. device: a write to a device, such as "
         "the null device, not to a file. unknown: a write whose target this scan can't work out from the code's text.",
         f"- Live surface: 🟥 a hook or MCP command runs {', '.join(RULES['remote_shell'])} (each a remote shell); "
-        f"🟧 any MCP server, any Claude Code mod, a hook running {', '.join(RULES['network'])} or holding an http:// or https:// URL, or a hook command too long to read; 🟨 any hook command; 🟩 none. "
-        "A command word is the first word of each piece, cut at newlines and at | && || ; & outside quotes, after NAME=value words, by basename; an MCP server's command is compared by its first word and each of its args whole, by basename. "
+        f"🟧 any MCP server, any Claude Code mod, an http hook (a hook of type http, also one whose address could not be read), a hook running {', '.join(RULES['network'])} or holding an http:// or https:// URL, or a hook command too long to read; 🟨 any other hook (a command, mcp_tool, prompt or agent hook, or one that could not be read); 🟩 none. 'local scripts only' is said only when every hook is a command hook that was read. "
+        "A command word is the first word of each piece, cut at newlines and at | && || ; & outside quotes, comments dropped (a # starts one only at the start of a word), after NAME=value words, by basename; an MCP server's command is compared by its first word and each of its args whole, by basename. "
+        "The command is also read as a whole, as a shell reads it: quoted text over lines, a backslash before a newline and heredocs (their text is no command) are read, and $( ), backticks, ${ } and $'...' are read to their own close. A command this second reading cannot follow (a quote or heredoc that never closes, say) is read line by line only. "
         "The scan does not search inline code (bash -c, node -e), hook script bodies, or commands behind a wrapper (sudo, timeout, command, nohup, exec, xargs, ( ), { }, !, $( ) or backticks).",
+        "A command a skill or command file runs as it loads (an inline !`...` or a ```! block in its Markdown) is judged as a hook command is. "
+        "A hook in a skill's or command file's frontmatter is judged as a hook in hooks/hooks.json is, and said to be one a skill or command file brings. "
+        "allowed-tools is 🟧 when it lets every Bash or PowerShell command run (the bare tool, (*), (:*), a pattern starting with *), when a pattern's first word is a network program or a remote shell, "
+        "or when a pattern can't be read, and 🟨 for any other Bash or PowerShell pattern; another tool changes no colour; allowed-tools is never 🟥. "
+        "A SKILL.md or command file that was refused, could not be read, was cut, has frontmatter that never closes or an allowed-tools or hooks value that can't be read, or a folder searched for skills that was not searched, keeps this row from 🟩.",
         "- Read completeness: 🟩 read in full; 🟨 partly read; 🟥 something unread.",
+        "- A part the plugin or its marketplace listing declares and this tool does not read is named, and no row it could change is 🟩: "
+        "for a theme, Read completeness; for programs in bin/, Leaves state, Live surface and Read completeness; for any other, all five.",
     ]
 
 
@@ -269,8 +442,11 @@ def render(d):
     hooks = t.get("hooks") if isinstance(t.get("hooks"), dict) else {}
     hsec = part1.hooks_sec(sec, hooks)
     state = part1.overall_read_state(t)
-    result = [("Cost", *cost(t, sec, hooks, hsec)), ("Reach", *reach(t, sec, hooks)), ("Leaves state", *leaves(t, sec)),
-              ("Live surface", *live(t, sec, hooks)), ("Read completeness", READ_COLOUR[state], state)]
+    if part1.unread_parts(t)[2] and state == "read in full":
+        state = "partly read"
+    result = [("Cost", *with_parts(t, "cost", *cost(t, sec, hooks, hsec))), ("Reach", *with_parts(t, "reach", *reach(t, sec, hooks))),
+              ("Leaves state", *with_parts(t, "leaves", *leaves(t, sec))), ("Live surface", *with_parts(t, "live", *live(t, sec, hooks))),
+              ("Read completeness", READ_COLOUR[state], state)]
     out = ["| | Row | In short |", "|---|---|---|"]
     out += [f"| {c} | {name} | {line} |" for name, c, line in result]
     notes = []
@@ -281,6 +457,11 @@ def render(d):
     unread = sorted(k for k, v in t["read_status"].items() if state_of(v) not in ("read", "not-applicable"))
     if unread:
         notes.append(("- **Read completeness**: not read in full: " + ", ".join(f"{safe(k)} ({safe(state_of(t['read_status'][k]))})" for k in unread) + ".").replace("<", "&lt;"))   # a body line of a card is escaped the same way (tools/cards.py)
+    if not part1.unread_parts(t)[1]:
+        notes.append("- **Marketplace listing**: If a marketplace lists this plugin, its listing may add parts. No listing was checked.")
+    found = hidden_line(t)
+    if found:
+        notes.append(found)
     out += ([""] + notes if notes else []) + [""] + card("", "How the colours are set", "", footer()) + [""]
     return "\n".join(out)
 
