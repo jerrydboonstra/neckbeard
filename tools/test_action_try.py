@@ -205,6 +205,14 @@ for given, want_code in (("fresh", 0), ("differs", 1)):
     chk(f"expect fresh {given}: exit {want_code}, and both results are printed when they differ",
         p and (p.returncode, want_code == 0 or ("fresh" in p.stdout + p.stderr and "differs" in p.stdout + p.stderr)), (want_code, True))
 
+print("-- a workspace that already holds a .git --")
+for kind in ("folder", "file"):
+    ws_held = scratch("aot-held-")
+    (os.mkdir if kind == "folder" else lambda p: open(p, "w").write("gitdir: elsewhere\n"))(os.path.join(ws_held, ".git"))
+    p = subprocess.run([try_tool, "setup"], env=dict(os.environ, GITHUB_WORKSPACE=ws_held), capture_output=True, text=True, timeout=60)
+    chk(f"setup in a workspace holding a .git {kind}: exit 1, the same words, and nothing written",
+        (p.returncode, p.stderr.strip(), sorted(os.listdir(ws_held))), (1, f"action-try: {ws_held} is already a git repo", [".git"]))
+
 print("-- a report made in the workspace and not in a clean clone --")
 
 

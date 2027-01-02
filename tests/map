@@ -74,7 +74,7 @@ tools/report-fresh test_report_fresh test_action_report_check
 tools/test_report_fresh.py test_report_fresh
 tools/report_compare.py test_report_fresh test_action_report_check test_action_try
 tools/action-report-check test_action_report_check test_action_try
-tools/action-try test_action_try test_release
+tools/action-try test_action_try test_release test_repo_top
 tools/test_action_try.py test_action_try
 tools/action_report_check.py test_action_report_check test_action_try
 tools/test_action_report_check.py test_action_report_check
