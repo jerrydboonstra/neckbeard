@@ -127,6 +127,7 @@ for cmd, want in [("grep ssh log", Y), ("FOO=1 ssh h", R), ("echo hi && ssh h", 
                   ("true; ssh h", R), ("false || ssh h", R), ("run.sh http://example.com/x", O), ("wget x", O), ("run.sh https://example.com/x", O), ("run.sh | nc h 1", O), ("bash -c 'ssh h'", Y), ("run.sh", Y)]:
     chk(f"2a hook command {cmd!r}", colours(hook_cmd(cmd))["Live surface"] == want, colours(hook_cmd(cmd))["Live surface"])
 chk("2a MCP server running ssh: red", colours(edit("mcp-local", lambda t: t["mcp_servers"]["servers"][0].update(command="ssh")))["Live surface"] == R)
+chk("2a MCP server whose command starts with a keyword word: its first word is the one judged (orange)", colours(edit("mcp-local", lambda t: t["mcp_servers"]["servers"][0].update(command="if ssh h")))["Live surface"] == O)
 chk("2a MCP server with an ssh arg: red", colours(edit("mcp-local", lambda t: t["mcp_servers"]["servers"][0].update(args=["/usr/bin/ssh", "h"])))["Live surface"] == R)
 
 # swarm round 1: quotes, newlines, honest lines, wrong types, odd sizes, long commands, Read completeness
