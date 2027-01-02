@@ -124,7 +124,7 @@ def run_job(event, mutate=None):
     if mutate:
         mutate(nba)
     ref = "refs/pull/7/merge" if event == "pull_request" else "refs/heads/release/2.2.0"
-    base = dict(clean, HOME=home, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, CI="true", GITHUB_ACTIONS="true", GITHUB_WORKSPACE=ws,
+    base = dict(clean, HOME=home, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="user.useConfigOnly", GIT_CONFIG_VALUE_0="true", CI="true", GITHUB_ACTIONS="true", GITHUB_WORKSPACE=ws,
                 GITHUB_REPOSITORY="jerrydboonstra/neckbeard-dev", GITHUB_SHA="0123456789abcdef0123456789abcdef01234567", GITHUB_REF=ref,
                 GITHUB_EVENT_NAME=event, GITHUB_SERVER_URL="https://github.com", RUNNER_TEMP=runner_temp)
     inputs, action_env, action_run = action_parts()
