@@ -3,7 +3,7 @@
 # tools/action_report_check.py. A missing or old python3 is a setup mistake: one ::error:: line, exit 2, whatever `fail` says.
 # Nothing here reads the checkout. Its own folder, not the checkout, holds every script that runs.
 set -eu
-here=$(dirname -- "$0")
+here=${0%/*}   # not dirname: the PATH may hold nothing
 if ! command -v python3 >/dev/null 2>&1; then
   echo "::error::action-report-check: no python3 found; this needs python3 3.11 or later"
   exit 2

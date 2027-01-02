@@ -1,0 +1,33 @@
+name: neckbeard report check
+description: Says when a plugin's committed neckbeard report and badge file do not match the commit that is checked out. It runs no model and needs no key or write access.
+inputs:
+  path:
+    description: The plugin's folder, from the repo's root. Default is the root.
+    default: '.'
+  report:
+    description: The committed report, from the repo's root. Default is docs/neckbeard-report.md under path. The badge file, neckbeard-badge.json, is beside it.
+    default: ''
+  repo:
+    description: The public address, https://github.com/OWNER/NAME. Default is the repo the workflow runs in.
+    default: ''
+  fail:
+    description: 'true makes any result but fresh fail the step; false only warns.'
+    default: 'false'
+outputs:
+  result:
+    description: fresh, differs, missing or unchecked.
+    value: ${{ steps.check.outputs.result }}
+  fresh-report:
+    description: The path of the fresh report, outside the checkout. Empty when none was made.
+    value: ${{ steps.check.outputs.fresh-report }}
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      env:
+        NB_INPUT_PATH: ${{ inputs.path }}
+        NB_INPUT_REPORT: ${{ inputs.report }}
+        NB_INPUT_REPO: ${{ inputs.repo }}
+        NB_INPUT_FAIL: ${{ inputs.fail }}
+      run: exec "$GITHUB_ACTION_PATH/tools/action-report-check"

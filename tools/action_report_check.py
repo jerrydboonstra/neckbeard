@@ -45,7 +45,7 @@ def prop(text):
 
 
 def md(text):
-    return re.sub(r"([\\`*_{}\[\]<>()#+\-.!|~&:])", r"\\\1", clean(text).replace("\r", " ").replace("\n", " "))
+    return re.sub(r"([\\`*_{}\[\]<>()#+!|~&])", r"\\\1", clean(text).replace("\r", " ").replace("\n", " "))
 
 
 def cut(text, n=100):
@@ -167,7 +167,7 @@ def run_check(ctx):
     try:
         plugin_name(clone, path)
     except Unchecked as e:
-        return "unchecked", f"could not compare: {e}", ""
+        return "unchecked", f"could not compare: {e}. To make the report again: {command(repo, path, report, None, version)}", ""
     old, old_badge = read_file(clone, report), read_file(clone, badge)
     if old is None and old_badge is None:
         return "missing", "", ""
