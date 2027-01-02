@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """tools/action-report-check (action-report-check): the step action.yml runs says whether a plugin's committed report and badge
-match the commit. Each case runs the launcher the way GitHub does (GITHUB_* and the four inputs in the environment) on a small
-plugin repo whose report the real tools/vet made. No model is run.
+match the commit. Each case runs the launcher action.yml's run line calls, with the environment GitHub sets (GITHUB_* and the four
+inputs; action.yml itself is only read as text, until action-own-ci-job runs it) on a small plugin repo whose report the real tools/vet made. No model is run.
 
     python3 tools/test_action_report_check.py
 """
@@ -130,7 +130,7 @@ write(tree, "skills/x/SKILL.md", "---\nname: x\ndescription: does x and y\n---\n
 commit(tree)
 a = both(tree, "1. a later commit that changes a skill", "differs", 1)
 chk("1. ... one warning that says the report doesn't match this commit, names a line and the command",
-    (len(warnings(a[1])), "doesn't match this commit" in a[1], "line " in a[1], "neckbeard/tools/vet plugin-repo/." in a[1],
+    (len(warnings(a[1])), "doesn't match this commit" in a[1], "line " in a[1], "neckbeard/tools/vet plugin-repo/. plugin-repo/docs/neckbeard-report.md --facts --repo " + REPO in a[1],
      "--release-tag v0.1.0" in a[1], "stale" in a[1]), (1, True, True, True, True, False))
 chk("1. ... and a fresh report is kept for a later step", os.path.isfile(a[2]["fresh-report"]), True)
 
@@ -207,13 +207,6 @@ chk("2. the row order: a bad header beats a missing badge file", run(tree)[2]["r
 tree = plugin_repo()
 
 
-def mistake(label, want, **kw):
-    a, b = (run(kw.pop("tree", tree), fail_on=f, **kw) for f in ("false", "true"))
-    chk(f"3. {label}: an ::error:: that says so, exit 2, with fail off and on",
-        (a[0], b[0], bool(re.search(r"^::error::.*" + want, a[1], re.M)), a[2].get("result")), (2, 2, True, None))
-
-
-mistake("fail is not true or false", "fail must be", **{"fail_on": None}) if False else None
 for value in ("yes", "True", "1"):
     a = run(tree, fail_on=value)
     chk(f"3. fail={value!r}: an ::error:: that says so, exit 2", (a[0], "fail must be" in a[1]), (2, True))
@@ -245,6 +238,17 @@ for rel in ("docs/neckbeard-report.md", ".claude-plugin/plugin.json"):
 t = plugin_repo(); os.symlink(outside, os.path.join(t, "link")); commit(t)
 a = run(t, path="link")
 chk("3. a path that is a symlink out of the repo: an ::error::, exit 2", (a[0], "symlink" in a[1]), (2, True))
+t = plugin_repo(); os.symlink(outside, os.path.join(t, "skills", "x", "out")); commit(t)
+a = run(t)
+chk("3. a symlink below path that leaves the repo: an ::error::, exit 2", (a[0], "symlink" in a[1], a[2].get("fresh-report")), (2, True, None))
+fifo = os.path.join(outside, "fifo"); os.mkfifo(fifo)
+t = plugin_repo(); os.remove(os.path.join(t, "docs/neckbeard-report.md")); os.symlink(fifo, os.path.join(t, "docs/neckbeard-report.md")); commit(t)
+try:
+    a = subprocess.run(["/bin/sh", LAUNCH], cwd=home, capture_output=True, text=True, timeout=20,
+        env=dict(ENV, GITHUB_WORKSPACE=t, GITHUB_REPOSITORY="o/demo", GITHUB_EVENT_NAME="push"))
+    chk("3. a report that is a symlink to a fifo outside the repo is refused before it is opened: exit 2", (a.returncode, "symlink" in a.stdout), (2, True))
+except subprocess.TimeoutExpired:
+    chk("3. a report that is a symlink to a fifo outside the repo is refused before it is opened", "opened", "refused")
 # python3 of 3.11 or later: the launcher, run by /bin/sh with a PATH that holds no python3, then an old one
 empty = scratch("arc-path-")
 a = run(tree, env_path=empty)
@@ -268,7 +272,7 @@ chk("4. a differing line with ::error:: and Markdown: one warning, no output lin
     (a[2].get("result"), len(warnings(a[1])), [l for l in lines if l.startswith("::") and not l.startswith("::warning ")]), ("differs", 1, []))
 chk("4. ... the quoted text holds no raw ::error:: , and the summary holds the Markdown only escaped",
     ("::error::pwned" in a[1], "**bold**" in a[3], "<b>" in a[3], "[x](http" in a[3]), (False, False, False, False))
-chk("4. ... a file name with ::error:: and a percent sign is escaped in the property", ("file=" in a[1], "::error::b" in a[1]), (True, False))
+chk("4. ... a file name with ::error:: and a percent sign is escaped in the property", ("file=p a%3A %3Aerror%3A %3Ab%250A" in a[1], "::error::b" in a[1]), (True, False))
 # a checkout with its own tools/vet, json.py and a .gitattributes that names a filter
 tree = plugin_repo("plugins/demo")
 marker = os.path.join(scratch("arc-mark-"), "ran")

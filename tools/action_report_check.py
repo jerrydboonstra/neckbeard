@@ -89,6 +89,15 @@ def inside(root, rel):
     return real
 
 
+def no_links_out(root, rel):
+    """Setup mistake when any symlink below the folder REL leads out of the repo: vet reads every file there."""
+    for here, dirs, files in os.walk(os.path.join(root, rel), followlinks=False):
+        for name in dirs + files:
+            full = os.path.join(here, name)
+            if os.path.islink(full):
+                inside(root, os.path.relpath(full, root))
+
+
 def read_file(root, rel):
     """(bytes or None when it is not there). A path that leaves the repo is a setup mistake; nothing is opened first."""
     real = inside(root, rel)
@@ -253,6 +262,7 @@ def main():
         real_path = inside(clone, path)
         if not os.path.isdir(real_path):
             raise Setup(f"path {clean(path)} is not a folder in the commit")
+        no_links_out(clone, path)
         inside(clone, report)
         ctx = dict(path=path, report=report, repo=repo, work=work, clone=clone, home=home, fresh_dir=fresh_dir, version=nb_version())
         result, message, fresh = run_check(ctx)
