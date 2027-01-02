@@ -30,3 +30,33 @@ jobs:
       # the committed report and badge against a fresh run of this tree's own vet; one leg, the newest Python
       - if: matrix.python-version == '3.13'
         run: tools/report-fresh
+
+  # This repo's own Action, run on a small plugin it makes (tools/action-try): the result is fresh, then differs after a change.
+  # The checkout goes to neckbeard-action, so the small plugin's repo can be the workspace itself.
+  action-report:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: neckbeard-action
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: neckbeard-action/tools/action-try setup
+      - id: first
+        uses: ./neckbeard-action
+        with:
+          repo: https://github.com/example/small-plugin
+      - run: neckbeard-action/tools/action-try expect fresh "$RESULT"
+        env:
+          RESULT: ${{ steps.first.outputs.result }}
+      - run: neckbeard-action/tools/action-try change
+      - id: second
+        uses: ./neckbeard-action
+        with:
+          repo: https://github.com/example/small-plugin
+      - run: neckbeard-action/tools/action-try expect differs "$RESULT"
+        env:
+          RESULT: ${{ steps.second.outputs.result }}

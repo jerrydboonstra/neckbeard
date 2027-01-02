@@ -46,7 +46,8 @@ def mapping(lines, indent):
     for line in lines:
         m = re.match(r" {%d}([\w-]+):(?: (.*))?$" % indent, line)
         if m:
-            out[m.group(1)] = (m.group(2) or "").strip().strip("\"'")
+            value = (m.group(2) or "").strip()
+            out[m.group(1)] = value[1:-1] if len(value) > 1 and value[0] == value[-1] and value[0] in "\"'" else value
     return out
 
 
